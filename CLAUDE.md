@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 DFUVR is a VR mod for [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity), shipped as a **BepInEx 5 plugin** (`DFUVR.dll`). It does not modify Daggerfall Unity's source. It patches the shipped game at runtime with Harmony. Targets .NET Framework 4.7.2, Windows x64, SteamVR.
 
+## Workflow
+
+Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks.
+
 ## Build
 
 ```
