@@ -56,6 +56,28 @@ namespace DFUVR
         // Wheel ticks per second at full stick deflection
         const float ScrollTicksPerSecond = 12f;
 
+        // Finger poke: a fingertip within reach of the panel's front side takes over from the laser
+        public static bool PokeActive { get; private set; }
+        public static VRHand PokeHand { get; private set; }
+        // The panel's facing (viewing direction) while poking, for drawing the fingertip dot
+        public static Vector3 PokeNormal { get; private set; }
+        static bool pokePressed;
+        static float lastPokeDepth = float.MaxValue;
+        static Vector2 pressCursor;
+        static Vector3 pressPoint;
+        static bool cursorFrozen;
+        // Meters. Poke mode starts within PokeEnter in front of the panel and ends past PokeExit
+        const float PokeEnter = 0.15f;
+        const float PokeExit = 0.20f;
+        // A press releases once the fingertip is back out this far
+        const float PokeRelease = 0.008f;
+        // Fingertip this far behind the surface no longer counts (reaching through the panel)
+        const float PokeBehind = 0.06f;
+        // Slack around the panel edges, as a fraction of its size
+        const float PokeMargin = 0.05f;
+        // The cursor stays where the press started until the finger has moved this far along the panel
+        const float FreezeDistance = 0.01f;
+
         static int lastPolledFrame = -1;
         static float scrollAccumulator;
         static Collider panelCollider;
@@ -82,15 +104,20 @@ namespace DFUVR
                 activeHandChosen = true;
             }
 
-            bool pressed = VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
-            bool pressed1 = VRControls.Get(VRAction.MenuInfo);
+            bool wasPoking = PokeActive;
+            PokeActive = false;
+            Collider col = Var.isCalibrated && IsUIOpen() ? GetPanelCollider() : null;
+            bool panelUsable = col != null && col.enabled && col.gameObject.activeInHierarchy;
 
-            if (Pointer != null && Var.isCalibrated && IsUIOpen())
+            if (panelUsable)
+                UpdatePoke(col, wasPoking);
+            else
+                ResetPoke();
+
+            if (!PokeActive && panelUsable && Pointer != null)
             {
-                Collider col = GetPanelCollider();
                 RaycastHit hit;
-                if (col != null && col.enabled && col.gameObject.activeInHierarchy &&
-                    col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance))
+                if (col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance))
                 {
                     Vector2 uv = HitToUV(hit.point);
                     Cursor = new Vector2(uv.x * Screen.width, (1f - uv.y) * Screen.height);
@@ -98,6 +125,9 @@ namespace DFUVR
                     Active = true;
                 }
             }
+
+            bool pressed = (PokeActive && pokePressed) || VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
+            bool pressed1 = VRControls.Get(VRAction.MenuInfo);
 
             // A press only starts while pointing at the panel, but a held press
             // survives sliding off it so drags (scrollbars, sliders) end cleanly.
@@ -126,6 +156,91 @@ namespace DFUVR
             {
                 scrollAccumulator = 0;
             }
+        }
+
+        static void ResetPoke()
+        {
+            pokePressed = false;
+            lastPokeDepth = float.MaxValue;
+        }
+
+        // Picks the fingertip nearest the panel's front within reach, then runs the press state machine:
+        // a press starts when the fingertip crosses the surface from the front (never from behind or the
+        // side) and ends when it comes back out past PokeRelease.
+        static void UpdatePoke(Collider col, bool wasPoking)
+        {
+            Transform panel = col.transform;
+            // Viewers look along the panel's +Z, so its front faces -Z
+            Vector3 normal = -panel.forward;
+            Vector3 origin = panel.TransformPoint(panelBounds.center);
+            PokeNormal = panel.forward;
+
+            bool found = false;
+            VRHand best = VRHand.Right;
+            float bestDepth = float.MaxValue;
+            Vector3 bestPoint = Vector3.zero;
+            Vector2 bestUV = Vector2.zero;
+            for (int h = 0; h < 2; h++)
+            {
+                Vector3 tip;
+                if (!HandSkeleton.TryGetFingertip((VRHand)h, out tip)) continue;
+                bool continuing = wasPoking && PokeHand == (VRHand)h;
+                float depth = Vector3.Dot(tip - origin, normal);
+                if (depth > (continuing ? PokeExit : PokeEnter) || depth < -PokeBehind) continue;
+                // A new poke has to start in front of the panel
+                if (!continuing && depth <= 0f) continue;
+                Vector3 onPanel = tip - normal * depth;
+                Vector2 uv = HitToUV(onPanel);
+                if (uv.x < -PokeMargin || uv.x > 1f + PokeMargin || uv.y < -PokeMargin || uv.y > 1f + PokeMargin) continue;
+                if (depth < bestDepth)
+                {
+                    found = true;
+                    best = (VRHand)h;
+                    bestDepth = depth;
+                    bestPoint = onPanel;
+                    bestUV = uv;
+                }
+            }
+
+            if (!found)
+            {
+                ResetPoke();
+                return;
+            }
+            if (!wasPoking || PokeHand != best)
+            {
+                pokePressed = false;
+                lastPokeDepth = bestDepth;
+            }
+
+            PokeHand = best;
+            PokeActive = true;
+            activeHand = best;
+            activeHandChosen = true;
+
+            Vector2 cursor = new Vector2(Mathf.Clamp01(bestUV.x) * Screen.width, (1f - Mathf.Clamp01(bestUV.y)) * Screen.height);
+            if (!pokePressed && lastPokeDepth > 0f && bestDepth <= 0f)
+            {
+                pokePressed = true;
+                pressCursor = cursor;
+                pressPoint = bestPoint;
+                cursorFrozen = true;
+                VRControls.Haptic(best, 0.02f, 0.5f);
+            }
+            else if (pokePressed && bestDepth > PokeRelease)
+            {
+                pokePressed = false;
+            }
+            if (pokePressed && cursorFrozen)
+            {
+                if ((bestPoint - pressPoint).magnitude > FreezeDistance) cursorFrozen = false;
+                else cursor = pressCursor;
+            }
+            lastPokeDepth = bestDepth;
+
+            Cursor = cursor;
+            HitPoint = bestPoint;
+            Active = true;
         }
 
         // Any window above the HUD (title menu, inventory, pause, dialogs...) counts as open UI

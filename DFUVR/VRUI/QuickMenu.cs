@@ -59,6 +59,13 @@ namespace DFUVR
         static bool hovering;
         static Vector3 hitPoint;
         static Entry hovered;
+        static bool pokeClicked;
+        static bool poking;
+        static float lastPokeDepth = float.MaxValue;
+        const float PokeReach = 0.06f;
+        const float PokeBehind = 0.04f;
+        // True while the dominant fingertip, not the laser, is on the menu
+        public static bool Poking { get { Poll(); return poking && hovering; } }
 
         public static void Create()
         {
@@ -261,7 +268,7 @@ namespace DFUVR
                 entry.background.color = entry == hovered ? HoverColor : active ? ActiveColor : ButtonColor;
             }
 
-            if (hovered != null && VRControls.TriggerDown(VRControls.Dominant))
+            if (hovered != null && (VRControls.TriggerDown(VRControls.Dominant) || pokeClicked))
             {
                 Entry clicked = hovered;
                 VRControls.Haptic(VRControls.Dominant, 0.04f, 0.6f);
@@ -291,17 +298,36 @@ namespace DFUVR
             Entry previous = hovered;
             hovering = false;
             hovered = null;
+            pokeClicked = false;
 
             QuickMenu menu = Instance;
             Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
             if (menu == null || pointer == null || !menu.gameObject.activeSelf) return;
 
-            Ray ray = new Ray(pointer.position, pointer.forward);
-            Plane plane = new Plane(menu.transform.forward, menu.transform.position);
-            float distance;
-            if (!plane.Raycast(ray, out distance) || distance > 3f) return;
-
-            Vector3 point = ray.GetPoint(distance);
+            // A fingertip near the menu wins over the laser; crossing its surface from the front clicks
+            Vector3 point;
+            Vector3 tip;
+            Vector3 front = -menu.transform.forward;
+            float depth = HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)
+                ? Vector3.Dot(tip - menu.transform.position, front) : float.MaxValue;
+            if (depth <= PokeReach && depth >= -PokeBehind &&
+                menu.panel.rect.Contains(menu.panel.InverseTransformPoint(tip - front * depth)))
+            {
+                point = tip - front * depth;
+                pokeClicked = lastPokeDepth > 0f && depth <= 0f;
+                lastPokeDepth = depth;
+                poking = true;
+            }
+            else
+            {
+                lastPokeDepth = float.MaxValue;
+                poking = false;
+                Ray ray = new Ray(pointer.position, pointer.forward);
+                Plane plane = new Plane(menu.transform.forward, menu.transform.position);
+                float distance;
+                if (!plane.Raycast(ray, out distance) || distance > 3f) return;
+                point = ray.GetPoint(distance);
+            }
             if (!menu.panel.rect.Contains(menu.panel.InverseTransformPoint(point))) return;
 
             hovering = true;

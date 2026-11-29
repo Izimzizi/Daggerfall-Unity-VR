@@ -49,6 +49,7 @@ namespace DFUVR
             meshRenderer.material = wMat;
             MeshCollider collider = vrui.AddComponent<MeshCollider>();
             collider.convex = true;
+            vrui.AddComponent<PanelGrab>();
             if (!Var.fStartMenu)
             {
                 if (Var.isFirst)

@@ -31,6 +31,10 @@ namespace DFUVR
         static ulong moveHandle, turnHandle, scrollHandle;
         static ulong triggerHandle, grabHandle, pointerPoseHandle, rawPoseHandle, hapticHandle;
         static readonly ulong[] handSource = new ulong[2];
+        // Optional per-hand skeletal actions (finger tracking / hand pose around the controller)
+        static readonly ulong[] skeletonHandles = new ulong[2];
+        public const int BoneCount = 31;
+        static readonly VRBoneTransform_t[] boneBuffer = new VRBoneTransform_t[BoneCount];
 
         static readonly VRActiveActionSet_t[] activeSets = new VRActiveActionSet_t[2];
         static readonly uint activeSetSize = (uint)Marshal.SizeOf(typeof(VRActiveActionSet_t));
@@ -123,6 +127,10 @@ namespace DFUVR
                 ok &= GetAction("/actions/hands/in/pointer", out pointerPoseHandle);
                 ok &= GetAction("/actions/hands/in/raw_pose", out rawPoseHandle);
                 ok &= GetAction("/actions/hands/out/haptic", out hapticHandle);
+                // Skeletons are optional: older manifests or runtimes without them still get full input
+                if (!GetAction("/actions/hands/in/skeleton_left", out skeletonHandles[(int)VRHand.Left]) |
+                    !GetAction("/actions/hands/in/skeleton_right", out skeletonHandles[(int)VRHand.Right]))
+                    skeletonHandles[0] = skeletonHandles[1] = 0;
                 ok &= input.GetInputSourceHandle("/user/hand/left", ref handSource[(int)VRHand.Left]) == EVRInputError.None;
                 ok &= input.GetInputSourceHandle("/user/hand/right", ref handSource[(int)VRHand.Right]) == EVRInputError.None;
                 if (!ok)
@@ -195,6 +203,37 @@ namespace DFUVR
             Quaternion inverseRaw = Quaternion.Inverse(rawRot);
             rotation = inverseRaw * tipRot;
             position = inverseRaw * (tipPos - rawPos);
+            return true;
+        }
+
+        // Hand bones, relative to the controller's raw pose (the space Var.leftHand/rightHand track).
+        // The skeleton is posed around the controller (WithController), like SteamVR's own hands.
+        // Conversion matches the SteamVR Unity plugin: the skeleton action's pose places the root,
+        // bones are in model space under it with X mirrored.
+        public static bool TryGetHandSkeleton(VRHand hand, Vector3[] positions, Quaternion[] rotations)
+        {
+            if (!ready) return false;
+            ulong action = skeletonHandles[(int)hand];
+            if (action == 0) return false;
+
+            Vector3 rootPos, rawPos;
+            Quaternion rootRot, rawRot;
+            if (!GetPose(action, hand, out rootPos, out rootRot) || !GetPose(rawPoseHandle, hand, out rawPos, out rawRot))
+                return false;
+            if (input.GetSkeletalBoneData(action, EVRSkeletalTransformSpace.Model, EVRSkeletalMotionRange.WithController, boneBuffer) != EVRInputError.None)
+                return false;
+
+            Quaternion inverseRaw = Quaternion.Inverse(rawRot);
+            Quaternion rootRotation = inverseRaw * rootRot;
+            Vector3 rootPosition = inverseRaw * (rootPos - rawPos);
+            for (int i = 0; i < BoneCount; i++)
+            {
+                VRBoneTransform_t bone = boneBuffer[i];
+                Vector3 p = new Vector3(-bone.position.v0, bone.position.v1, bone.position.v2);
+                Quaternion q = new Quaternion(bone.orientation.x, -bone.orientation.y, -bone.orientation.z, bone.orientation.w);
+                positions[i] = rootPosition + rootRotation * p;
+                rotations[i] = rootRotation * q;
+            }
             return true;
         }
 

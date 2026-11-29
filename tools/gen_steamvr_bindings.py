@@ -41,6 +41,8 @@ actions += [
     {'name': H + 'pointer', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': H + 'raw_pose', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': HAPTIC, 'type': 'vibration', 'requirement': 'optional'},
+    {'name': H + 'skeleton_left', 'type': 'skeleton', 'skeleton': '/skeleton/hand/left', 'requirement': 'optional'},
+    {'name': H + 'skeleton_right', 'type': 'skeleton', 'skeleton': '/skeleton/hand/right', 'requirement': 'optional'},
 ]
 
 loc = {
@@ -51,6 +53,7 @@ loc = {
     M + 'info': 'Menu Info (right click)', M + 'scroll': 'Menu Scroll',
     H + 'trigger': 'Trigger (attack, bow, UI click)', H + 'grab': 'Grab (weapon, activate, climb)',
     H + 'pointer': 'Laser Pointer Pose', H + 'raw_pose': 'Controller Raw Pose', HAPTIC: 'Haptics',
+    H + 'skeleton_left': 'Left Hand Skeleton', H + 'skeleton_right': 'Right Hand Skeleton',
 }
 for n, label in GAME_BOOL:
     loc[G + n] = label
@@ -92,6 +95,8 @@ def hands(grip_mode, grip_input):
         'poses': [{'output': H + action, 'path': '/user/hand/%s/pose/%s' % (side, component)}
                   for side in ('left', 'right') for action, component in (('pointer', 'tip'), ('raw_pose', 'raw'))],
         'haptics': [{'output': HAPTIC, 'path': '/user/hand/%s/output/haptic' % side} for side in ('left', 'right')],
+        'skeleton': [{'output': H + 'skeleton_%s' % side, 'path': '/user/hand/%s/input/skeleton/%s' % (side, side)}
+                     for side in ('left', 'right')],
     }
 
 

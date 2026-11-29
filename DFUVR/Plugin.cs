@@ -316,6 +316,9 @@ namespace DFUVR
             GameObject vrui = GameObject.Find("VRUI");
             //delay is strictly necessary.
             yield return new WaitForSecondsRealtime(0.2f);
+            // In front of the player, pulled in front of walls (triggers and the mod's own objects don't count)
+            PanelGrab.PlaceInFront(vrui.transform, Var.VRCamera.transform, 1.5f);
+            /*
             Transform vrCameraTransform = Var.VRCamera.transform;
             Vector3 forwardFlat = Vector3.ProjectOnPlane(vrCameraTransform.forward, Vector3.up).normalized;
             Vector3 uiPositionInFront = vrCameraTransform.position + forwardFlat * 1.5f;
@@ -324,6 +327,7 @@ namespace DFUVR
             lookDirection.y = 0; 
             vrui.transform.rotation = Quaternion.LookRotation(lookDirection);
             FixObstruction(vrui);
+            */
 
 
             GameObject tempObject = new GameObject("tempObject");
