@@ -78,10 +78,14 @@ namespace DFUVR
                 VRUIInput.Poll();
                 if (VRUIInput.Active)
                     lineEnd = VRUIInput.HitPoint;
+                else if (QuickMenu.Hovering)
+                    lineEnd = QuickMenu.HitPoint; // QuickMenu handles its own clicks
                 else if (clicked)
                     ClickUGUIButton(lineStart, pointer.forward);
             }
 
+            // Only draw the laser when there is something to point at
+            lineRenderer.enabled = Var.fStartMenu || !Var.isCalibrated || VRUIInput.IsUIOpen() || QuickMenu.IsOpen;
             lineRenderer.SetPosition(0, lineStart);
             lineRenderer.SetPosition(1, lineEnd);
         }

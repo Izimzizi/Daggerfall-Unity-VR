@@ -509,10 +509,10 @@ namespace DFUVR
                 }
 
                 vrui.transform.SetParent(idleParent.transform);
-                laserPointer.transform.SetParent(idleParent.transform);
                 vrui.transform.localPosition=Vector3.zero;
                 vrui.transform.localRotation = Quaternion.identity;
-                laserPointer.transform.localPosition = Vector3.zero;
+                // The laser stays on the hand (its tracked pose is relative to VRParent) so the
+                // wrist quick menu can use it; SPC hides the line when nothing needs pointing at.
             }
 
         }
@@ -523,6 +523,45 @@ namespace DFUVR
     public class ControllerPatch : MonoBehaviour
     {
         public static bool isChanging = false;
+        public static bool calibrating = false;
+
+        const float CalibrationDeadzone = 0.3f;
+        // Meters per second and degrees per second at full stick
+        const float HeightSpeed = 0.25f;
+        const float LaserTiltSpeed = 30f;
+
+        public static void StartCalibration()
+        {
+            calibrating = true;
+        }
+
+        // Moves the VR rig so the headset sits at the character's eye height. DFU keeps its flat-screen
+        // camera there (it lowers it when crouched, so this needs the player standing), and that camera
+        // shares SmoothFollower with VRParent, so the world-space difference is the offset change.
+        public static void AutoHeight()
+        {
+            Camera flatCamera = GameManager.Instance.MainCamera;
+            if (flatCamera == null || Var.VRCamera == null) return;
+            if (GameManager.Instance.PlayerMotor.IsCrouching)
+            {
+                Plugin.LoggerInstance.LogInfo("Auto height skipped: player is crouching");
+                return;
+            }
+            float change = flatCamera.transform.position.y - Var.VRCamera.transform.position.y;
+            Var.heightOffset += change;
+            GameObject vrparent = GameObject.Find("VRParent");
+            vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
+            Plugin.LoggerInstance.LogInfo("Auto height: offset " + Var.heightOffset.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // Saving happens on the next ControllerPatch run, when isChanging is cleared
+        public static void StopCalibration()
+        {
+            calibrating = false;
+            // The B / Quick Menu press that ended calibration must not also open the inventory or the menu
+            VRControls.SuppressUntilReleased(VRAction.Inventory);
+            VRControls.SuppressUntilReleased(VRAction.QuickMenu);
+        }
         private static bool changedCam = false;
         public static bool bindingCalibrated=false;
         [HarmonyPrefix]
@@ -568,21 +607,26 @@ namespace DFUVR
             //    Plugin.LoggerInstance.LogInfo("Sent");
             //}
 
-            // Calibration mode: held via the VR quick-menu input (temporary until the quick menu exists).
-            // Right stick Y adjusts height, right stick X tilts the laser, Jump toggles the skybox.
-            // The sheath follows the off hand and everything is saved on release.
-            if (VRControls.CalibrationHeld && Var.sphereObject != null)
+            // Calibration mode: started from the quick menu, ended with B, the Quick Menu input or its
+            // Save & Exit button (QuickMenu.cs). The right stick adjusts one thing at a time: up/down
+            // fine-tunes height, left/right tilts the laser. The sheath follows the off hand. Saved on exit.
+            if (calibrating && VRControls.Down(VRAction.Inventory))
+                StopCalibration();
+            if (calibrating && Var.sphereObject != null)
             {
                 isChanging = true;
-                if (VRControls.Down(VRAction.Jump))
-                {
-                    Var.skyboxToggle = !Var.skyboxToggle;
-                    Plugin.LoggerInstance.LogInfo("Skybox: " + Var.skyboxToggle);
-                }
                 Vector2 stick = VRControls.Turn;
-                Var.heightOffset += stick.y / 100;
-                if (Mathf.Abs(stick.x) > 0.2f)
-                    Var.laserPitchOffset = Mathf.Clamp(Var.laserPitchOffset + stick.x * 30f * Time.unscaledDeltaTime, -90f, 90f);
+                float dt = Time.unscaledDeltaTime;
+                // Only the axis pushed furthest counts, so a diagonal doesn't change both
+                if (Mathf.Abs(stick.y) >= Mathf.Abs(stick.x))
+                {
+                    if (Mathf.Abs(stick.y) > CalibrationDeadzone)
+                        Var.heightOffset += stick.y * HeightSpeed * dt;
+                }
+                else if (Mathf.Abs(stick.x) > CalibrationDeadzone)
+                {
+                    Var.laserPitchOffset = Mathf.Clamp(Var.laserPitchOffset + stick.x * LaserTiltSpeed * dt, -90f, 90f);
+                }
                 Var.sheathOffset = (VRControls.OffHand == VRHand.Left ? Var.leftHand : Var.rightHand).transform.position;
                 Var.sphereObject.transform.position = Var.sheathOffset;
                 GameObject vrparent = GameObject.Find("VRParent");
@@ -875,7 +919,7 @@ namespace DFUVR
             if (!__instance.Sheathed) {
                 if (__instance.ScreenWeapon.WeaponType == WeaponTypes.Bow)
                 {
-                    if (VRControls.TriggerDown(VRControls.Dominant))
+                    if (VRControls.TriggerDown(VRControls.Dominant) && !QuickMenu.Hovering)
                     {
                         
                         DaggerfallMissile missile = Instantiate(__instance.ArrowMissilePrefab);

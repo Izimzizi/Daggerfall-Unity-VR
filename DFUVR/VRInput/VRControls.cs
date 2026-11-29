@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace DFUVR
@@ -60,8 +60,12 @@ namespace DFUVR
         public static Vector2 Turn { get { Update(); return rawTurn; } }
         public static Vector2 MenuScroll { get { Update(); return rawMenuScroll; } }
 
-        // Temporary until the quick menu exists: holding the quick-menu input enters calibration
-        public static bool CalibrationHeld { get { return Get(VRAction.QuickMenu); } }
+        // Ignore an action until its button is released (e.g. the press that closed something)
+        public static void SuppressUntilReleased(VRAction action)
+        {
+            Update();
+            suppressed[(int)action] = true;
+        }
 
         public static bool Get(VRAction action) { Update(); return held[(int)action]; }
         public static bool Down(VRAction action) { Update(); return held[(int)action] && !prevHeld[(int)action]; }

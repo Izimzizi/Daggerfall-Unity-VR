@@ -96,6 +96,7 @@ namespace DFUVR
             Var.body.AddComponent<BodyRotationController>();
 
             Var.body.AddComponent<SheathController>();
+            QuickMenuDriver.Ensure();
             assetBundle.Unload(false);
             try
             {
