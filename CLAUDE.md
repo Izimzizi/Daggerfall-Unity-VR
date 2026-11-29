@@ -8,7 +8,7 @@ DFUVR is a VR mod for [Daggerfall Unity](https://github.com/Interkarma/daggerfal
 
 ## Workflow
 
-Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks.
+Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks. Player-facing changes get an entry under `[Unreleased]` in `CHANGELOG.md`.
 
 ## Build
 
