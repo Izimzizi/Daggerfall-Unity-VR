@@ -208,8 +208,10 @@ namespace DFUVR
 
         // Hand bones, relative to the controller's raw pose (the space Var.leftHand/rightHand track).
         // The skeleton is posed around the controller (WithController), like SteamVR's own hands.
-        // Conversion matches the SteamVR Unity plugin: the skeleton action's pose places the root,
-        // bones are in model space under it with X mirrored.
+        // The skeleton action's pose places the root; bones are in model space under it. Bones are
+        // converted the same way as poses (Z mirrored, see ToUnity). The SteamVR Unity plugin mirrors X
+        // instead, which only suits its own hand models: mixed with Z-mirrored poses it turns the hand
+        // 180 degrees about the root and puts it in front of the controller.
         public static bool TryGetHandSkeleton(VRHand hand, Vector3[] positions, Quaternion[] rotations)
         {
             if (!ready) return false;
@@ -229,8 +231,8 @@ namespace DFUVR
             for (int i = 0; i < BoneCount; i++)
             {
                 VRBoneTransform_t bone = boneBuffer[i];
-                Vector3 p = new Vector3(-bone.position.v0, bone.position.v1, bone.position.v2);
-                Quaternion q = new Quaternion(bone.orientation.x, -bone.orientation.y, -bone.orientation.z, bone.orientation.w);
+                Vector3 p = new Vector3(bone.position.v0, bone.position.v1, -bone.position.v2);
+                Quaternion q = new Quaternion(-bone.orientation.x, -bone.orientation.y, bone.orientation.z, bone.orientation.w);
                 positions[i] = rootPosition + rootRotation * p;
                 rotations[i] = rootRotation * q;
             }

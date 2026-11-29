@@ -56,11 +56,15 @@ namespace DFUVR
         // Wheel ticks per second at full stick deflection
         const float ScrollTicksPerSecond = 12f;
 
-        // Finger poke: a fingertip within reach of the panel's front side takes over from the laser
+        // Finger poke: with grip held (a pointing hand), a fingertip within reach of the panel's front
+        // side takes over from the laser
         public static bool PokeActive { get; private set; }
         public static VRHand PokeHand { get; private set; }
         // The panel's facing (viewing direction) while poking, for drawing the fingertip dot
         public static Vector3 PokeNormal { get; private set; }
+        // Fingertip distance in front of the panel (negative = pushed in), and whether it is over the panel
+        public static float PokeDepth { get; private set; }
+        public static bool PokeOverPanel { get; private set; }
         static bool pokePressed;
         static float lastPokeDepth = float.MaxValue;
         static Vector2 pressCursor;
@@ -119,8 +123,7 @@ namespace DFUVR
                 RaycastHit hit;
                 if (col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance))
                 {
-                    Vector2 uv = HitToUV(hit.point);
-                    Cursor = new Vector2(uv.x * Screen.width, (1f - uv.y) * Screen.height);
+                    Cursor = ToCursor(HitToUV(hit.point));
                     HitPoint = hit.point;
                     Active = true;
                 }
@@ -172,7 +175,9 @@ namespace DFUVR
             Transform panel = col.transform;
             // Viewers look along the panel's +Z, so its front faces -Z
             Vector3 normal = -panel.forward;
-            Vector3 origin = panel.TransformPoint(panelBounds.center);
+            // The board mesh has some thickness: measure from its visible front face, not its middle,
+            // or the finger sinks into the picture before a press registers
+            Vector3 origin = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
             PokeNormal = panel.forward;
 
             bool found = false;
@@ -183,6 +188,8 @@ namespace DFUVR
             for (int h = 0; h < 2; h++)
             {
                 Vector3 tip;
+                // Only a pointing hand (grip held) pokes; an open hand on the panel does nothing
+                if (!VRControls.Grip((VRHand)h)) continue;
                 if (!HandSkeleton.TryGetFingertip((VRHand)h, out tip)) continue;
                 bool continuing = wasPoking && PokeHand == (VRHand)h;
                 float depth = Vector3.Dot(tip - origin, normal);
@@ -218,7 +225,7 @@ namespace DFUVR
             activeHand = best;
             activeHandChosen = true;
 
-            Vector2 cursor = new Vector2(Mathf.Clamp01(bestUV.x) * Screen.width, (1f - Mathf.Clamp01(bestUV.y)) * Screen.height);
+            Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
             if (!pokePressed && lastPokeDepth > 0f && bestDepth <= 0f)
             {
                 pokePressed = true;
@@ -237,6 +244,8 @@ namespace DFUVR
                 else cursor = pressCursor;
             }
             lastPokeDepth = bestDepth;
+            PokeDepth = bestDepth;
+            PokeOverPanel = bestUV.x >= 0f && bestUV.x <= 1f && bestUV.y >= 0f && bestUV.y <= 1f;
 
             Cursor = cursor;
             HitPoint = bestPoint;
@@ -278,6 +287,16 @@ namespace DFUVR
             float u = Mathf.InverseLerp(panelBounds.min.x, panelBounds.max.x, local.x);
             float v = Mathf.InverseLerp(panelBounds.min.y, panelBounds.max.y, local.y);
             return new Vector2(u, v);
+        }
+
+        // Panel UV -> DFU layout pixels (top-left origin). The panel may show only part of the UI
+        // texture (PanelGrab crops away the black bars beside DFU's native panel).
+        static Vector2 ToCursor(Vector2 panelUV)
+        {
+            Rect crop = PanelGrab.Crop;
+            float u = crop.x + panelUV.x * crop.width;
+            float v = crop.y + panelUV.y * crop.height;
+            return new Vector2(u * Screen.width, (1f - v) * Screen.height);
         }
 
         #region Transpiler shims

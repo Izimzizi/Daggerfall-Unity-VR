@@ -236,13 +236,8 @@ namespace DFUVR
             }
             if (poking)
             {
-                // Fingertip on the surface: just the dot, facing the way the surface is viewed
-                dot.gameObject.SetActive(true);
-                if (direction == Vector3.zero) direction = (hitPoint - origin).normalized;
-                dot.position = hitPoint - direction * 0.002f;
-                dot.rotation = Quaternion.LookRotation(direction);
-                dot.localScale = Vector3.one * (pressed ? DotSize * 0.6f : DotSize * 0.8f);
-                dotMaterial.color = pressed ? DotPressedColor : DotColor;
+                // Finger poke: no beam and no dot
+                dot.gameObject.SetActive(false);
                 return;
             }
 
@@ -274,7 +269,8 @@ namespace DFUVR
             {
                 Vector3 tip;
                 Collider touching = null;
-                if (HandSkeleton.TryGetFingertip((VRHand)h, out tip))
+                // Only a pointing hand (grip held) pokes
+                if (VRControls.Grip((VRHand)h) && HandSkeleton.TryGetFingertip((VRHand)h, out tip))
                 {
                     int count = Physics.OverlapSphereNonAlloc(tip, PokeRadius, pokeOverlap, ~0, QueryTriggerInteraction.Collide);
                     for (int i = 0; i < count && touching == null; i++)

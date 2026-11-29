@@ -306,9 +306,10 @@ namespace DFUVR
 
             // A fingertip near the menu wins over the laser; crossing its surface from the front clicks
             Vector3 point;
-            Vector3 tip;
+            Vector3 tip = Vector3.zero;
             Vector3 front = -menu.transform.forward;
-            float depth = HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)
+            // Only a pointing hand (grip held) pokes
+            float depth = VRControls.Grip(VRControls.Dominant) && HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)
                 ? Vector3.Dot(tip - menu.transform.position, front) : float.MaxValue;
             if (depth <= PokeReach && depth >= -PokeBehind &&
                 menu.panel.rect.Contains(menu.panel.InverseTransformPoint(tip - front * depth)))
