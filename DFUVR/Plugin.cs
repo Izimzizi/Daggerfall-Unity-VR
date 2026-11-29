@@ -505,9 +505,7 @@ namespace DFUVR
                 {
                     idleParent = new GameObject("IdleParent");
                     idleParent.transform.position = Vector3.zero;
-
-                    //This is the HUD
-                    idleParent.AddComponent<HUDSpawner>();
+                    // The wrist HUD (WristHUD) reads DFU's UI texture directly; nothing films this spot
                 }
                 else
                 {

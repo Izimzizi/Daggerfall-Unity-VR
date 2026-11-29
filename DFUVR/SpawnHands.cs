@@ -121,6 +121,7 @@ namespace DFUVR
             rHand = CreateControllerModel("RightControllerModel", Var.rightHand.transform, VRHand.Right, controllerPrefab);
             lHand = CreateControllerModel("LeftControllerModel", Var.leftHand.transform, VRHand.Left, controllerPrefab);
             CreateHandSkeletons(Var.leftHand.transform, Var.rightHand.transform, controllerPrefab);
+            WristHUD.Spawn(Var.leftHand.transform, Var.rightHand.transform, Var.VRCamera.transform);
             Var.InitModels();
 
 
