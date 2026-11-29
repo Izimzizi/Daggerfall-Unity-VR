@@ -24,20 +24,11 @@ namespace DFUVR
             }
         }
 
+        // Keys go straight into DFU (see VRKeyboardInput), not through the OS
         public void Add(string x)
         {
-            System.Windows.Forms.Keys keyValue;
-            if (Enum.TryParse(x, true, out keyValue))
-            {
-                KeySender.PressKey(keyValue, false);
-                KeySender.PressKey(keyValue, true);
-            }
-            else
-            {
-                Plugin.LoggerInstance.LogInfo("Not A valid key: "+keyValue);
-            }
-
-
+            if (!VRKeyboardInput.Enqueue(x))
+                Plugin.LoggerInstance.LogInfo("Not a valid key: " + x);
         }
     }
 }

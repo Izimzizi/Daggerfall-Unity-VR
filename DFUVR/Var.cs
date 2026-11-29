@@ -37,8 +37,8 @@ namespace DFUVR
         public static bool charControllerCalibrated=false;
         public static bool isCalibrated=false;
         public static bool uiActive = true;
-        public static int windowHeight = 1080;
-        public static int windowWidth = 1920;
+        // Vertical resolution of the VR UI render texture (Settings.txt line 9); width follows the screen aspect
+        public static int uiTextureHeight = 1440;
         public static double heightOffset;
         public static Vector3 sheathOffset;
 
@@ -352,6 +352,12 @@ namespace DFUVR
                 Plugin.LoggerInstance.LogInfo("Smooth turn: "+Var.smoothTurn);
                 if (lines[7].Trim() == "none") { Var.noTurn = true; }
                 bool.TryParse(lines[8],out toggleRun);
+
+                // Optional lines added later. Settings files from older versions don't have them, so default quietly.
+                int parsedHeight;
+                if (lines.Length > 9 && int.TryParse(lines[9].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedHeight) && parsedHeight > 0)
+                    uiTextureHeight = parsedHeight;
+                Plugin.LoggerInstance.LogInfo("UI texture height: " + uiTextureHeight);
 
 
             }

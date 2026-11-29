@@ -114,7 +114,6 @@
     <Compile Include="HapticsController.cs" />
     <Compile Include="HUD.cs" />
     <Compile Include="KeyboardController.cs" />
-    <Compile Include="KeySender.cs" />
     <Compile Include="MenuTransition.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -126,9 +125,12 @@
     <Compile Include="SpawnHands.cs" />
     <Compile Include="SpawnUI.cs" />
     <Compile Include="SPC.cs" />
-    <Compile Include="sTx.cs" />
     <Compile Include="TriggerProvider.cs" />
     <Compile Include="Var.cs" />
+    <Compile Include="VRUI\UIInputPatches.cs" />
+    <Compile Include="VRUI\UITextureBinder.cs" />
+    <Compile Include="VRUI\VRKeyboardInput.cs" />
+    <Compile Include="VRUI\VRUIInput.cs" />
     <Compile Include="WatchController.cs" />
     <Compile Include="WeaponCollision.cs" />
     <Compile Include="WinAPIMonitor.cs" />

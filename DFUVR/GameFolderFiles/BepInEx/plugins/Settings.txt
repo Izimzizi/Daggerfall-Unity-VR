@@ -7,3 +7,4 @@ false
 right
 snap
 true
+1440

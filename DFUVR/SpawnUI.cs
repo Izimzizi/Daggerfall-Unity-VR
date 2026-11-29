@@ -126,7 +126,9 @@ namespace DFUVR
 
                     //vrui.transform.parent = GameObject.Find("SmoothFollower").transform;
                     vrui.transform.parent = vrparent.transform;
-                    vrui.transform.localScale = new Vector3((float)Var.windowWidth / 1000f, (float)Var.windowHeight / 1000f, 1);
+                    // Keep the panel height and follow the screen aspect, which is the aspect DFU lays its UI out in
+                    float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+                    vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
 
                     //Var.keyboard.
                     Hands.Spawn();
@@ -288,6 +290,15 @@ namespace DFUVR
 
 
         }
+        // Height of the in-game UI panel in meters; width follows the screen aspect
+        public const float UIPanelHeight = 1.08f;
+
+        public static IEnumerator CalibrateDelayed()
+        {
+            yield return new WaitForSecondsRealtime(1);
+            yield return Calibrate();
+        }
+
         public static IEnumerator Calibrate()
         {
 
@@ -319,18 +330,11 @@ namespace DFUVR
             {
                 directionField.SetValue(daggerfallUI, newTarget);
             }
-            //Plugin.LoggerInstance.LogInfo(directionField.GetValue(daggerfallUI));
-            //daggerfallUI.customRenderTarget = newTarget;
-            sTx stx = daggerfallUI.gameObject.GetComponent<sTx>();
-
             MeshRenderer meshRenderer = vrui.GetComponent<MeshRenderer>();
             Material cMat = new Material(uIShader);
-            cMat.mainTexture = stx.sTxx;
-            //cMat.mainTexture = newTarget.TargetTexture;
-            //stx.sTxx=newTarget.TargetTexture;
-            //Shader shader = cMat.shader;
-
             meshRenderer.material = cMat;
+            // The render texture is recreated when the screen aspect changes, so keep the material in sync
+            vrui.AddComponent<UITextureBinder>().Init(newTarget, cMat);
             //vrui.SetActive(true);
             Var.isCalibrated = true;
 

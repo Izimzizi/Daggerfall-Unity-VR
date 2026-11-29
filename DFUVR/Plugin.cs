@@ -44,8 +44,6 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(DaggerfallUI __instance)
         {
-            __instance.gameObject.AddComponent<sTx>();
-            
             __instance.StartCoroutine(UI.Spawn());
             
             
@@ -59,7 +57,7 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(GameManager __instance)
         {
-            __instance.StartCoroutine(GameObject.Find("DaggerfallUI").GetComponent<sTx>().UICal());
+            __instance.StartCoroutine(UI.CalibrateDelayed());
 
         }
     }
@@ -1892,63 +1890,57 @@ namespace DFUVR
 
 
 
-    //fixes UI
+    // Owns the UI render texture so it no longer depends on the monitor resolution.
+    // DFU draws its IMGUI in screen-pixel layout space and Unity stretches that over the whole
+    // active render texture, so the texture only needs the screen's *aspect ratio*, not its size.
+    // Its height comes from Settings.txt (Var.uiTextureHeight) and its width follows the aspect.
     [HarmonyPatch(typeof(UserInterfaceRenderTarget), "CheckTargetTexture")]
-    public class UIPatch : MonoBehaviour
+    public class UIPatch
     {
+        static readonly AccessTools.FieldRef<UserInterfaceRenderTarget, RenderTexture> targetTextureRef =
+            AccessTools.FieldRefAccess<UserInterfaceRenderTarget, RenderTexture>("targetTexture");
+        static readonly AccessTools.FieldRef<UserInterfaceRenderTarget, Vector2> targetSizeRef =
+            AccessTools.FieldRefAccess<UserInterfaceRenderTarget, Vector2>("targetSize");
+        static readonly AccessTools.FieldRef<UserInterfaceRenderTarget, Panel> parentPanelRef =
+            AccessTools.FieldRefAccess<UserInterfaceRenderTarget, Panel>("parentPanel");
+        static readonly MethodInfo raiseOnCreate = AccessTools.Method(typeof(UserInterfaceRenderTarget), "RaiseOnCreateTargetTexture");
+
         [HarmonyPrefix]
-        static void Prefix(UserInterfaceRenderTarget __instance)
+        static bool Prefix(UserInterfaceRenderTarget __instance)
         {
-            #region Fields
-            
-            int customWidth = (int)AccessTools.Field(typeof(UserInterfaceRenderTarget), "customWidth").GetValue(__instance);
-            int customHeight = (int)AccessTools.Field(typeof(UserInterfaceRenderTarget), "customHeight").GetValue(__instance);
-            Vector2 targetSize = (Vector2)AccessTools.Field(typeof(UserInterfaceRenderTarget), "targetSize").GetValue(__instance);
-            Panel parentPanel = (Panel)AccessTools.Field(typeof(UserInterfaceRenderTarget), "parentPanel").GetValue(__instance);
-            RenderTexture targetTexture = (RenderTexture)AccessTools.Field(typeof(UserInterfaceRenderTarget), "targetTexture").GetValue(__instance);
-            FilterMode filterMode = (FilterMode)AccessTools.Field(typeof(UserInterfaceRenderTarget), "filterMode").GetValue(__instance);
-            int createCount = (int)AccessTools.Field(typeof(UserInterfaceRenderTarget), "createCount").GetValue(__instance);
-            #endregion
-            int width = (customWidth == 0) ? Screen.width : customWidth;
-            int height = (customHeight == 0) ? Screen.height : customHeight;
-            targetSize = new Vector2(width, height);
+            int height = Mathf.Max(240, Var.uiTextureHeight);
+            float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+            int width = Mathf.RoundToInt(height * aspect);
 
-            
-            float scaleX = (float)Screen.width / (float)customWidth;
-            float scaleY = (float)Screen.height / (float)customHeight;
-            parentPanel.RootSize = targetSize;
-            parentPanel.Scale = new Vector2(scaleX, scaleY);
-            parentPanel.AutoSize = AutoSizeModes.None;
-
-            
-            bool isReady = (bool)AccessTools.Method(typeof(UserInterfaceRenderTarget), "IsReady").Invoke(__instance, null);
-
-            
-            if (!isReady || targetTexture.width != width || targetTexture.height != height)
+            // Custom panel stack is laid out in texture pixels; compensate for Unity's screen-space stretch
+            targetSizeRef(__instance) = new Vector2(width, height);
+            Panel parentPanel = parentPanelRef(__instance);
+            if (parentPanel != null)
             {
-                
-                RenderTexture rTexture = GameObject.Find("DaggerfallUI").GetComponent<sTx>().sTxx;
-
-                
-                targetTexture = rTexture;
-                targetTexture.filterMode = filterMode;
-                targetTexture.name = string.Format("DaggerfallUI RenderTexture {0}", createCount++);
-                targetTexture.Create();
-
-                
-                AccessTools.Field(typeof(UserInterfaceRenderTarget), "targetTexture").SetValue(__instance, targetTexture);
-                AccessTools.Field(typeof(UserInterfaceRenderTarget), "createCount").SetValue(__instance, createCount);
-
-                
-                //Plugin.LoggerInstance.LogInfo($"Created UI RenderTexture with dimensions {width}, {height}");
-
-                
-                if (__instance.OutputImage)
-                    __instance.OutputImage.texture = targetTexture;
-
-                
-                AccessTools.Method(typeof(UserInterfaceRenderTarget), "RaiseOnCreateTargetTexture").Invoke(__instance, null);
+                parentPanel.RootSize = new Vector2(width, height);
+                parentPanel.Scale = new Vector2((float)Screen.width / width, (float)Screen.height / height);
+                parentPanel.AutoSize = AutoSizeModes.None;
             }
+
+            RenderTexture targetTexture = targetTextureRef(__instance);
+            if (targetTexture != null && targetTexture.IsCreated() && targetTexture.width == width && targetTexture.height == height)
+                return false;
+
+            if (targetTexture != null)
+                targetTexture.Release();
+
+            targetTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
+            targetTexture.filterMode = __instance.FilterMode;
+            targetTexture.name = "DFUVR UI RenderTexture";
+            targetTexture.Create();
+            targetTextureRef(__instance) = targetTexture;
+            Plugin.LoggerInstance.LogInfo($"Created VR UI RenderTexture {width}x{height}");
+
+            if (__instance.OutputImage)
+                __instance.OutputImage.texture = targetTexture;
+
+            raiseOnCreate.Invoke(__instance, null);
+            return false;
         }
     }
     //[HarmonyPatch(typeof(Application),nameof(Application.Quit))]
