@@ -1,0 +1,112 @@
+﻿using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.UserInterface;
+using HarmonyLib;
+using UnityEngine;
+
+namespace DFUVR
+{
+    // Feeds the VR pointer into DFU's own input layer (no OS mouse involved).
+
+    [HarmonyPatch(typeof(DaggerfallUI), "Awake")]
+    public class VRUITrackInstancePatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(DaggerfallUI __instance)
+        {
+            VRUIInput.TrackedUI = __instance;
+        }
+    }
+
+    // DFU copies DaggerfallUI.CustomMousePosition into the top window's panel each Update,
+    // and every BaseScreenComponent then uses it instead of the real mouse.
+    [HarmonyPatch(typeof(DaggerfallUI), "Update")]
+    public class VRUICursorPatch
+    {
+        [HarmonyPrefix]
+        static void Prefix(DaggerfallUI __instance)
+        {
+            VRUIInput.Poll();
+            __instance.CustomMousePosition = VRUIInput.Active ? VRUIInput.Cursor : (Vector2?)null;
+        }
+    }
+
+    // All DFU UI clicks and drags go through these three InputManager methods.
+    // Postfixes OR the VR state in, so a real mouse keeps working for desktop debugging.
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetMouseButtonDown))]
+    public class VRUIMouseDownPatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(int button, ref bool __result)
+        {
+            if (__result) return;
+            VRUIInput.Poll();
+            __result = button == 0 ? VRUIInput.ButtonDown : button == 1 && VRUIInput.Button1Down;
+        }
+    }
+
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetMouseButton))]
+    public class VRUIMouseHeldPatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(int button, ref bool __result)
+        {
+            if (__result) return;
+            VRUIInput.Poll();
+            __result = button == 0 ? VRUIInput.Button : button == 1 && VRUIInput.Button1;
+        }
+    }
+
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetMouseButtonUp))]
+    public class VRUIMouseUpPatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(int button, ref bool __result)
+        {
+            if (__result) return;
+            VRUIInput.Poll();
+            __result = button == 0 ? VRUIInput.ButtonUp : button == 1 && VRUIInput.Button1Up;
+        }
+    }
+
+    // A few windows (automap, exterior automap) read InputManager.MousePosition directly.
+    // That is in Unity screen space (bottom-left origin), so flip Y back.
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.MousePosition), MethodType.Getter)]
+    public class VRUIMousePositionPatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(ref Vector3 __result)
+        {
+            VRUIInput.Poll();
+            if (VRUIInput.Active)
+                __result = new Vector3(VRUIInput.Cursor.x, Screen.height - VRUIInput.Cursor.y, 0);
+        }
+    }
+
+    // BaseScreenComponent.Update reads the mouse wheel with Input.GetAxis directly,
+    // so swap that call for a shim that also returns thumbstick scroll ticks.
+    [HarmonyPatch(typeof(BaseScreenComponent), nameof(BaseScreenComponent.Update))]
+    public class VRUIScrollWheelPatch
+    {
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo getAxis = AccessTools.Method(typeof(Input), nameof(Input.GetAxis), new[] { typeof(string) });
+            MethodInfo shim = AccessTools.Method(typeof(VRUIInput), nameof(VRUIInput.GetAxisShim));
+            int replaced = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.opcode == OpCodes.Call && instruction.operand as MethodInfo == getAxis)
+                {
+                    instruction.operand = shim;
+                    replaced++;
+                }
+                yield return instruction;
+            }
+            // Plugin.LoggerInstance is not assigned yet while PatchAll runs
+            if (replaced == 0)
+                Debug.LogWarning("VRUIScrollWheelPatch: Input.GetAxis not found in BaseScreenComponent.Update; thumbstick UI scrolling disabled");
+        }
+    }
+}

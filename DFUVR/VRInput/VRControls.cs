@@ -1,0 +1,210 @@
+﻿using System;
+using UnityEngine;
+
+namespace DFUVR
+{
+    public enum VRHand { Left = 0, Right = 1 }
+
+    // Named VR actions. With SteamVR Input each one is a named, rebindable action in SteamVR's
+    // controller-binding screen (see BepInEx/plugins/DFUVR_Input/actions.json), so none of this
+    // touches the player's DFU keyboard bindings.
+    public enum VRAction
+    {
+        // Gameplay (active while no DFU window is open)
+        Run, Crouch, Jump, Inventory, CastSpell, RecastSpell, UseMagicItem,
+        Pause, QuickMenu, PauseOrQuickMenu,
+        TravelMap, AutoMap, Journal, CharacterSheet, Rest, Transport,
+        CycleInteractionMode, StealMode, GrabMode, InfoMode, TalkMode,
+        QuickSave, QuickLoad,
+        // Menus (active while a DFU window is open)
+        MenuSelect, MenuBack, MenuInfo,
+        Count
+    }
+
+    // Single place every part of the mod reads controller input from.
+    // Backends: SteamVR Input (preferred: named actions, per-controller default bindings, tip pose)
+    // or Unity XR CommonUsages as a fallback for non-OpenVR runtimes.
+    public static class VRControls
+    {
+        public const float TriggerPressThreshold = 0.8f;
+        public const float TriggerReleaseThreshold = 0.3f;
+        // Holding PauseOrQuickMenu this long opens the quick menu instead of pausing
+        const float LongPressSeconds = 0.5f;
+
+        // Raw per-frame state written by the backends
+        internal static readonly bool[] rawActions = new bool[(int)VRAction.Count];
+        internal static Vector2 rawMove, rawTurn, rawMenuScroll;
+        internal static readonly float[] rawTrigger = new float[2];
+        internal static readonly bool[] rawGrip = new bool[2];
+
+        static readonly bool[] held = new bool[(int)VRAction.Count];
+        static readonly bool[] prevHeld = new bool[(int)VRAction.Count];
+        // Set when the active action set switches while a button is held, so that the press
+        // which opened (or closed) a window doesn't also fire in the newly active set
+        static readonly bool[] suppressed = new bool[(int)VRAction.Count];
+        static readonly bool[] triggerHeld = new bool[2], prevTriggerHeld = new bool[2];
+        static readonly bool[] grip = new bool[2], prevGrip = new bool[2];
+
+        static int lastUpdateFrame = -1;
+        static bool menuSetActive;
+        static float pauseOrQuickMenuPressTime = -1;
+        static bool pauseTap, quickMenuFromHold;
+        static bool loggedBackend;
+
+        public static bool UsingSteamVRInput { get { return SteamVRInputBackend.Ready; } }
+
+        public static VRHand Dominant { get { return Var.leftHanded ? VRHand.Left : VRHand.Right; } }
+        public static VRHand OffHand { get { return Var.leftHanded ? VRHand.Right : VRHand.Left; } }
+
+        public static Vector2 Move { get { Update(); return rawMove; } }
+        public static Vector2 Turn { get { Update(); return rawTurn; } }
+        public static Vector2 MenuScroll { get { Update(); return rawMenuScroll; } }
+
+        // Ignore an action until its button is released (e.g. the press that closed something)
+        public static void SuppressUntilReleased(VRAction action)
+        {
+            Update();
+            suppressed[(int)action] = true;
+        }
+
+        public static bool Get(VRAction action) { Update(); return held[(int)action]; }
+        public static bool Down(VRAction action) { Update(); return held[(int)action] && !prevHeld[(int)action]; }
+        public static bool Up(VRAction action) { Update(); return !held[(int)action] && prevHeld[(int)action]; }
+
+        public static float Trigger(VRHand hand) { Update(); return rawTrigger[(int)hand]; }
+        public static bool TriggerHeld(VRHand hand) { Update(); return triggerHeld[(int)hand]; }
+        public static bool TriggerDown(VRHand hand) { Update(); return triggerHeld[(int)hand] && !prevTriggerHeld[(int)hand]; }
+
+        public static bool Grip(VRHand hand) { Update(); return grip[(int)hand]; }
+        public static bool GripDown(VRHand hand) { Update(); return grip[(int)hand] && !prevGrip[(int)hand]; }
+
+        // Rotation and position of the pointing direction relative to the controller's raw pose.
+        // SteamVR defines a "tip" pose per controller model, which is what fixes the laser angle.
+        // The manual pitch from calibration (Var.laserPitchOffset) is added on top.
+        public static void GetPointerOffset(VRHand hand, out Vector3 position, out Quaternion rotation)
+        {
+            Update();
+            if (!SteamVRInputBackend.TryGetPointerOffset(hand, out position, out rotation))
+            {
+                position = Vector3.zero;
+                rotation = Quaternion.identity;
+            }
+            rotation = rotation * Quaternion.Euler(Var.laserPitchOffset, 0, 0);
+        }
+
+        public static void Haptic(VRHand hand, float durationSeconds, float amplitude = 0.5f)
+        {
+            try
+            {
+                if (SteamVRInputBackend.Ready)
+                    SteamVRInputBackend.Haptic(hand, durationSeconds, amplitude);
+                else
+                    XRInputBackend.Haptic(hand, durationSeconds, amplitude);
+            }
+            catch (Exception e)
+            {
+                Plugin.LoggerInstance.LogError("Haptics failed: " + e.Message);
+            }
+        }
+
+        // Safe to call many times per frame; only the first call reads the hardware
+        public static void Update()
+        {
+            if (lastUpdateFrame == Time.frameCount)
+                return;
+            lastUpdateFrame = Time.frameCount;
+
+            Array.Copy(held, prevHeld, held.Length);
+            Array.Copy(triggerHeld, prevTriggerHeld, 2);
+            Array.Copy(grip, prevGrip, 2);
+
+            bool uiOpen = VRUIInput.IsUIOpen();
+
+            Array.Clear(rawActions, 0, rawActions.Length);
+            rawMove = rawTurn = rawMenuScroll = Vector2.zero;
+            rawTrigger[0] = rawTrigger[1] = 0;
+            rawGrip[0] = rawGrip[1] = false;
+
+            if (SteamVRInputBackend.TryInit() && SteamVRInputBackend.Read(uiOpen))
+            {
+                LogBackend("SteamVR Input");
+            }
+            else
+            {
+                XRInputBackend.Read(uiOpen);
+                LogBackend("Unity XR (fallback)");
+            }
+
+            ResolvePauseOrQuickMenu();
+
+            // Switching between gameplay and menu actions: ignore whatever is still held until it's released
+            if (uiOpen != menuSetActive)
+            {
+                menuSetActive = uiOpen;
+                for (int i = 0; i < rawActions.Length; i++)
+                    if (rawActions[i] || held[i]) suppressed[i] = true;
+            }
+            for (int i = 0; i < rawActions.Length; i++)
+            {
+                if (suppressed[i] && !rawActions[i]) suppressed[i] = false;
+                held[i] = rawActions[i] && !suppressed[i];
+            }
+
+            for (int h = 0; h < 2; h++)
+            {
+                if (!triggerHeld[h] && rawTrigger[h] >= TriggerPressThreshold) triggerHeld[h] = true;
+                else if (triggerHeld[h] && rawTrigger[h] <= TriggerReleaseThreshold) triggerHeld[h] = false;
+                grip[h] = rawGrip[h];
+            }
+        }
+
+        // One input that pauses on a tap and opens the quick menu on a hold, for controllers
+        // with few buttons. Folded into the plain Pause / QuickMenu actions.
+        static void ResolvePauseOrQuickMenu()
+        {
+            bool pressed = rawActions[(int)VRAction.PauseOrQuickMenu];
+            float now = Time.unscaledTime;
+            pauseTap = false;
+            if (pressed)
+            {
+                if (pauseOrQuickMenuPressTime < 0) pauseOrQuickMenuPressTime = now;
+                if (now - pauseOrQuickMenuPressTime >= LongPressSeconds) quickMenuFromHold = true;
+            }
+            else
+            {
+                if (pauseOrQuickMenuPressTime >= 0 && !quickMenuFromHold)
+                    pauseTap = true;
+                pauseOrQuickMenuPressTime = -1;
+                quickMenuFromHold = false;
+            }
+            rawActions[(int)VRAction.Pause] |= pauseTap;
+            rawActions[(int)VRAction.QuickMenu] |= quickMenuFromHold;
+        }
+
+        static void LogBackend(string name)
+        {
+            if (loggedBackend) return;
+            loggedBackend = true;
+            Plugin.LoggerInstance.LogInfo("VR input backend: " + name);
+        }
+    }
+
+    // Drives VRControls.Update every frame even while DFU's InputManager is paused (menus open)
+    public class VRControlsDriver : MonoBehaviour
+    {
+        static VRControlsDriver instance;
+
+        public static void Ensure()
+        {
+            if (instance != null) return;
+            GameObject go = new GameObject("DFUVR_VRControls");
+            DontDestroyOnLoad(go);
+            instance = go.AddComponent<VRControlsDriver>();
+        }
+
+        void Update()
+        {
+            VRControls.Update();
+        }
+    }
+}

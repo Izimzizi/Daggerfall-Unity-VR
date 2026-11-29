@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+DFUVR is a VR mod for [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity), shipped as a **BepInEx 5 plugin** (`DFUVR.dll`). It does not modify Daggerfall Unity's source. It patches the shipped game at runtime with Harmony. Targets .NET Framework 4.7.2, Windows x64, SteamVR.
+
+## Workflow
+
+Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks.
+
+## Build
+
+```
+nuget restore DFUVR.sln
+msbuild DFUVR.sln /m /p:Configuration=Release   # or Debug → DFUVR/bin/Debug/DFUVR.dll
+```
+
+- The game assemblies it compiles against (`Assembly-CSharp.dll`, the UnityEngine modules, BepInEx/0Harmony) are checked in under `dependencies/Windows/x64/` and referenced by relative `HintPath` in `DFUVR/DFUVR.csproj`. When you need a Daggerfall Unity API, look it up in those assemblies or in the upstream DFU source. It is not in this repo.
+- There are no tests and no linter. CI (`.github/workflows/windows64.yml`) only builds Release and packages a release: it copies `DFUVR/GameFolderFiles/*`, puts `DFUVR.dll` into `BepInEx/plugins`, and adds `docs/README.html`.
+- To test, copy the built DLL to `<game>/BepInEx/plugins/` and the contents of `DFUVR/GameFolderFiles/` to the game root, then run the game with SteamVR and a headset. The game cannot be run headless.
+
+## Architecture
+
+- **Entry point**: `Plugin` (bottom of `DFUVR/Plugin.cs`) calls `harmony.PatchAll()`, then `Var.Initialize()`.
+- **Harmony patches**: almost all of them live in `Plugin.cs`, one `[HarmonyPatch]` class per patched DFU method. Many are declared `: MonoBehaviour` only so they can start coroutines. Private DFU fields are reached with `AccessTools.Field(...)`. The file contains a lot of commented-out experimental patches; leave them unless asked.
+  - `InputManager.Update` (`ControllerPatch`) handles most VR controller input and calibration mode.
+  - `InputManager.FindKeyboardActions` (`BindingPatch`) overwrites the user's DFU key bindings (`KeyBinds.txt`), which is why the README warns users to back them up.
+  - `UserInterfaceManager.PushWindow`/`PopWindow` and `UserInterfaceRenderTarget.CheckTargetTexture` drive the VR UI panel.
+  - `WeaponManager.*`, `DaggerfallMissile.*`, `FrictionMotor`, `ClimbingMotor`, and `LevitateMotor` replace flat-screen combat, aiming and movement with hand- and head-based versions.
+- **Global state**: `Var.cs` is one large static bag. It holds camera, hand and body references, controller button and axis mappings, calibration values, and the currently equipped weapon object. Components talk to each other through `Var`, not by direct references.
+- **UI rendering and input**: DFU's UI renders into a render texture shown on a world-space quad (`VRUI`, created in `SpawnUI.cs`). `UI.Calibrate` attaches a `UserInterfaceRenderTarget` and sets `DaggerfallUI.customRenderTarget`. `UIPatch` (`Plugin.cs`) owns that texture: its height comes from settings and its width follows the screen *aspect*. DFU lays its IMGUI out in screen-pixel space, and Unity stretches that over the active render texture, so only the aspect ratio matters.
+  - Laser input never touches the OS cursor. `VRUI/VRUIInput.cs` raycasts the panel and maps the hit to layout coordinates `(u*Screen.width, (1-v)*Screen.height)`. `VRUI/UIInputPatches.cs` injects that through DFU's own hooks: `DaggerfallUI.CustomMousePosition`, postfixes on `InputManager.GetMouseButton*`/`MousePosition`, and a transpiler that swaps `Input.GetAxis` in `BaseScreenComponent.Update` for thumbstick scrolling. `SPC.cs` draws the laser (one per hand; the last hand to pull its trigger on a window is `VRUIInput.ActiveHand`, the quick menu always uses the dominant hand) and clicks the uGUI-with-BoxCollider objects (VR keyboard, first-start setup menu). The laser lives under the head's tracking space: `VRParent` in game. On the title menu (no VR rig) the camera's position doesn't follow its parent, so `SPC` derives a `TitleTrackingSpace` from the camera's world pose minus the headset's tracked pose, and parents the laser and the title-screen controller models to it.
+  - VR keyboard keys go straight into DFU too (`VRUI/VRKeyboardInput.cs`). A queued key is written into `DaggerfallUI.lastCharacterTyped`/`lastKeyCode` (which `TextBox` reads) at the start of `DaggerfallUI.Update`. A transpiler redirects the direct `Input.GetKeyDown/GetKeyUp(KeyCode)` calls in dialog `Update` methods (Enter in message boxes, save and name entry) to shims. Keyboard button names follow `System.Windows.Forms.Keys` naming (`A`, `D1`, `Back`, `Enter`).
+  - DFU runs two scenes and `DaggerfallUI.Start` (`MenuPatch`) spawns once in each. On the startup screen (`Var.isFirst`) `UI.Spawn` builds the panel and calls `Calibrate` itself; in the game scene `GameManager.Start` (`CalibratePatch`) does. Nothing reads the OS mouse or captures the desktop.
+  - The wrist HUD (`HUD.cs`) films the `VRUI` quad with cameras at hardcoded positions while it is parked at `IdleParent`, so changing the quad's geometry or scale moves the HUD framing.
+- **Controller input**: everything reads controllers through `VRInput/VRControls.cs`; never read `InputDevices` or joystick `KeyCode`s directly. VR actions become DFU actions by being added to `InputManager.currentActions` (`VRInput/VRActionPatches.cs`), and windows close through a `GetBackButtonDown/Up` postfix. The player's DFU key bindings are never written; don't call `InputManager.SetBinding`.
+  - The preferred backend is SteamVR Input (`VRInput/SteamVRInputBackend.cs`), through Valve's vendored bindings in `ThirdParty/OpenVR/` (don't edit those). It loads `BepInEx/plugins/DFUVR_Input/actions.json` and gives every action a name, so players can rebind them in SteamVR's binding UI.
+  - There are three action sets: `/actions/hands` is always active (per-hand trigger, grab, tip and raw poses, haptics), `/actions/game` is active while no window is open, and `/actions/menu` is active while one is. When the active set switches, held buttons are suppressed until released, so the press that opens a window doesn't also close it.
+  - The laser points along SteamVR's per-controller `tip` pose (expressed relative to the raw pose), plus the calibration pitch in `Var.laserPitchOffset`.
+  - The manifest and the default per-controller binding files are generated by `tools/gen_steamvr_bindings.py`. Edit that script, not the JSON, and rerun it from the repo root; it cross-checks action paths against the C#.
+  - If the runtime isn't OpenVR, `VRInput/XRInputBackend.cs` maps Unity XR usages to the Quest layout. That fallback can't be rebound.
+  - The game is Unity 2019.4 with built-in OpenVR and Oculus VR, enabled by `VRPatcher` in `globalgamemanagers`. OpenXR isn't available on that Unity version.
+  - The wrist quick menu (`VRUI/QuickMenu.cs`) is a world-space uGUI canvas above the off hand, toggled by the Quick Menu action. It hit-tests the laser with ray-vs-rect math (no colliders) and sends DFU actions through `Var.actionList`. Calibration is started from it (`ControllerPatch.StartCalibration`) and its instructions show on it.
+  - Never call `DaggerfallUI.Instance` from code that can run before the game UI exists: it *creates* a DaggerfallUI when none is found. Use `VRUIInput.TrackedUI`.
+- **Hands and weapons**: `SpawnHands.cs` creates the hand rigs. `HandObjectLoadList.cs` is the table that maps DFU `WeaponTypes` to 3D models, loaded either from the bundled WISA mod's assets (Daggerfall resource IDs) or from the plugin's own asset bundles. Each entry carries position and rotation offsets for the sheathed and unsheathed states, plus the collision component to attach (`WeaponCollision`, etc.). `Sheath.cs`/`Slots.cs` handle drawing weapons from body-mounted slots.
+- **Assets**: Unity asset bundles (UI, hands, keyboard, watch, weapons, first-spawn menu) are in `DFUVR/GameFolderFiles/BepInEx/plugins/AssetBundles/` and are loaded at runtime with `AssetBundle.LoadFromFile(Path.Combine(Paths.PluginPath, ...))`. Their source Unity project is not in this repo. The WISA DFU mod is bundled under `GameFolderFiles/DaggerfallUnity_Data/StreamingAssets/Mods/`. `GameFolderFiles` also ships BepInEx itself plus `VRPatcher` (a preloader patcher that turns on VR in the game's Unity build).
+
+## Settings.txt
+
+`BepInEx/plugins/Settings.txt` is a **positional, line-indexed** file. It is parsed in `Var.Initialize()` and rewritten in `Var.cs` and `MenuTransition.cs`. Adding or reordering lines breaks every index, so append new settings at the end and update all readers and writers. The outer `try` in `Var.Initialize()` returns early on any exception, so parse optional lines with a length check (see line 9) so that settings files from older versions keep working.
+
+| Line | Meaning |
+|---|---|
+| 0 | Height offset (float, InvariantCulture) |
+| 1 | Headset refresh rate (sets the fixed timestep) |
+| 2 | Controller profile: `Oculus/Meta`, `HTC Vive Wands`, `Other` |
+| 3 | Sheath offset `x,y,z` |
+| 4 | Connected joystick count |
+| 5 | First-start menu already shown (bool) |
+| 6 | Hand: `right`/`left` |
+| 7 | Turn: `snap`/`smooth`/`none` |
+| 8 | Toggle run (bool) |
+| 9 | VR UI render-texture height in pixels (optional; default 1440, width follows the screen aspect) |
+| 10 | Extra laser pitch in degrees (optional; default 0, set in calibration) |
+
+Line 2 (controller profile) no longer affects button mapping; SteamVR Input does that now.
+
+## Notes
+
+- `DFUVR/Dev.txt` holds the developer's TODO list and some camera placement notes.
+- Known limitations: the README says there is no left-handed mode, though `Var.leftHanded` (Settings line 6) is partly wired up. UI precision gets worse toward the edges of the UI because of the mouse-emulation approach.

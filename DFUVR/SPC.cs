@@ -1,246 +1,293 @@
-﻿using System.Runtime.InteropServices;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.SpatialTracking;
 using UnityEngine.UI;
-using UnityEngine.XR;
-using uWindowCapture;
 
 namespace DFUVR
 {
+    // Laser pointer for both hands. VRUIInput decides which hand is active on DFU windows
+    // (the last one whose trigger was pressed); the quick menu always uses the dominant hand.
+    // Only the active laser is drawn: a soft beam that ends at what it hits, with a dot there.
+    // DFU windows get their input from VRUIInput/UIInputPatches; this class handles the uGUI
+    // objects (VR keyboard, first-start setup menu) through their colliders.
     public class SPC : MonoBehaviour
     {
-        private LineRenderer lineRenderer;
-        private TrackedPoseDriver trackedPoseDriver;
-        private GraphicRaycaster graphicRaycaster;
+        // Pointing poses per hand: children of the tracked controllers, at SteamVR's "tip" pose
+        readonly Transform[] tips = new Transform[2];
+        // This object tracks the dominant hand; a sibling tracks the off hand
+        Transform offHandTracker;
 
-        public GraphicRaycaster raycaster;
+        LineRenderer lineRenderer;
+        Transform dot;
+        Material dotMaterial;
+        Gradient hitGradient, missGradient;
+
         public float raycastDistance = 20f;
+        // Length of the beam when it points at nothing
+        const float MissLength = 2.5f;
+        const float DotSize = 0.014f;
 
-        // Window properties
-        public int windowPosX;
-        public int windowPosY;
-        public int windowWidth;
-        public int windowHeight;
+        static readonly Color BeamColor = new Color(0.72f, 0.88f, 1f);
+        static readonly Color DotColor = new Color(0.85f, 0.95f, 1f, 1f);
+        static readonly Color DotPressedColor = new Color(1f, 0.85f, 0.45f, 1f);
 
-        private bool isClicking = false;
-
-        private UwcWindowTexture wTexture;
-
-        [DllImport("user32.dll")]
-        private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, int dwExtraInfo);
-
-        private const uint MOUSEEVENTF_LEFTDOWN = 0x02;
-        private const uint MOUSEEVENTF_LEFTUP = 0x04;
-        private const uint MOUSEEVENTF_WHEEL = 0x0800;
-
-        [DllImport("user32.dll")]
-        private static extern bool SetCursorPos(int X, int Y);
-
-        public void Initialize(LineRenderer line, GraphicRaycaster graphicRaycaster, TrackedPoseDriver tracked)
+        public void Initialize(LineRenderer line, TrackedPoseDriver tracked)
         {
-            if (!Var.fStartMenu)
+            lineRenderer = line;
+
+            VRHand dominant = VRControls.Dominant;
+            VRHand offHand = VRControls.OffHand;
+            tips[(int)dominant] = CreateTip(tracked.transform);
+
+            GameObject offObject = new GameObject("LaserPointerOffHand");
+            offObject.transform.SetParent(transform.parent, false);
+            TrackedPoseDriver offDriver = offObject.AddComponent<TrackedPoseDriver>();
+            offDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController,
+                offHand == VRHand.Left ? TrackedPoseDriver.TrackedPose.LeftPose : TrackedPoseDriver.TrackedPose.RightPose);
+            offHandTracker = offObject.transform;
+            tips[(int)offHand] = CreateTip(offHandTracker);
+
+            VRUIInput.Pointers[0] = tips[0];
+            VRUIInput.Pointers[1] = tips[1];
+
+            StyleBeam();
+            CreateDot();
+            Plugin.LoggerInstance.LogInfo("Laser ready under '" + (transform.parent != null ? transform.parent.name : "world") + "'");
+        }
+
+        Transform titleSpace;
+
+        // Tracking space = camera's world pose with the headset's own tracked pose taken back out.
+        // Everything tracked (laser, controller models) is parented to it, so it lines up with the view.
+        void UpdateTitleTrackingSpace()
+        {
+            Camera head = Camera.main;
+            if (head == null) return;
+            if (titleSpace == null)
             {
-                if (Var.isFirst)
+                titleSpace = new GameObject("TitleTrackingSpace").transform;
+                transform.SetParent(titleSpace, false);
+                Hands.SpawnTitleControllers(titleSpace);
+                Plugin.LoggerInstance.LogInfo("Laser and controllers using a tracking space derived from the camera");
+            }
+            Vector3 headPosition = UnityEngine.XR.InputTracking.GetLocalPosition(UnityEngine.XR.XRNode.CenterEye);
+            Quaternion headRotation = UnityEngine.XR.InputTracking.GetLocalRotation(UnityEngine.XR.XRNode.CenterEye);
+            Quaternion spaceRotation = head.transform.rotation * Quaternion.Inverse(headRotation);
+            titleSpace.SetPositionAndRotation(head.transform.position - spaceRotation * headPosition, spaceRotation);
+        }
+
+        static Transform CreateTip(Transform tracked)
+        {
+            Transform tip = new GameObject("LaserTip").transform;
+            tip.SetParent(tracked, false);
+            return tip;
+        }
+
+        static Shader TransparentShader()
+        {
+            Shader shader = Shader.Find("Sprites/Default");
+            return shader != null ? shader : Shader.Find("UI/Default");
+        }
+
+        void StyleBeam()
+        {
+            lineRenderer.material = new Material(TransparentShader());
+            lineRenderer.useWorldSpace = true;
+            lineRenderer.positionCount = 2;
+            lineRenderer.startWidth = 0.004f;
+            lineRenderer.endWidth = 0.0025f;
+            lineRenderer.numCapVertices = 4;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+
+            hitGradient = MakeGradient(0.85f, 0.6f);
+            missGradient = MakeGradient(0.6f, 0f);
+            lineRenderer.colorGradient = missGradient;
+        }
+
+        static Gradient MakeGradient(float startAlpha, float endAlpha)
+        {
+            Gradient gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(BeamColor, 0f), new GradientColorKey(BeamColor, 1f) },
+                new[] { new GradientAlphaKey(startAlpha, 0f), new GradientAlphaKey(endAlpha, 1f) });
+            return gradient;
+        }
+
+        // A small round glow where the laser hits, drawn on a quad facing the laser
+        void CreateDot()
+        {
+            GameObject dotObject = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            dotObject.name = "LaserDot";
+            DestroyImmediate(dotObject.GetComponent<Collider>());
+            dotMaterial = new Material(TransparentShader());
+            dotMaterial.mainTexture = MakeDotTexture(64);
+            dotMaterial.color = DotColor;
+            MeshRenderer renderer = dotObject.GetComponent<MeshRenderer>();
+            renderer.material = dotMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            dot = dotObject.transform;
+            dot.SetParent(transform, false);
+            dot.localScale = Vector3.one * DotSize;
+            dotObject.SetActive(false);
+        }
+
+        static Texture2D MakeDotTexture(int size)
+        {
+            Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.wrapMode = TextureWrapMode.Clamp;
+            float radius = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
                 {
-                    wTexture = GameObject.Find("VRUI").GetComponent<UwcWindowTexture>();
-                    wTexture.type = WindowTextureType.Window;
-                    wTexture.partialWindowTitle = "Daggerfall";
-                }
-                else
-                {
-                    //wTexture = GameObject.Find("VRUI").GetComponent<UwcWindowTexture>();
-                    windowHeight = Var.windowHeight;
-                    windowWidth = Var.windowWidth;
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(radius, radius)) / radius;
+                    // Solid core with a soft falloff
+                    float alpha = d < 0.45f ? 1f : Mathf.Clamp01(1f - (d - 0.45f) / 0.55f);
+                    alpha *= alpha;
+                    texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
                 }
             }
-
-            lineRenderer = line;
-            trackedPoseDriver = tracked;
-            this.graphicRaycaster = graphicRaycaster;
+            texture.Apply();
+            return texture;
         }
 
         void Update()
         {
-            //foreach (KeyCode kcode in Enum.GetValues(typeof(KeyCode)))
-            //{
-            //    if (Input.GetKey(kcode))
-            //        Plugin.LoggerInstance.LogInfo("KeyCode down: " + kcode);
-            //}
-            //float input = Input.GetAxis("Axis" + Var.debugInt2);
+            if (lineRenderer == null || tips[0] == null || tips[1] == null)
+                return;
 
-            //Plugin.LoggerInstance.LogInfo("Input:" + input);
-            //Plugin.LoggerInstance.LogInfo("Axis:" + Var.debugInt2);
-            //Debug.Log(Var.heightOffset);
+            // Without the game's VR rig (title menu) the scene hierarchy can't be trusted to hold the
+            // tracking space, so derive it from where the headset camera actually is
+            if (Var.VRCamera == null)
+                UpdateTitleTrackingSpace();
 
-            //if (Input.GetKeyDown(Var.acceptButton)) { Var.debugInt2 += 1; }
-            //Plugin.LoggerInstance.LogInfo(wTexture);
-            //DaggerfallUI daggerfallUI = GameObject.Find("DaggerfallUI").GetComponent<DaggerfallUI>();
-            //FieldInfo directionField = AccessTools.Field(typeof(DaggerfallUI), "customRenderTarget");
-            //Plugin.LoggerInstance.LogInfo(directionField.GetValue(daggerfallUI));
-            //if (Input.GetKeyDown(KeyCode.K))
-            //{
-            //    Plugin.LoggerInstance.LogInfo("Pressed");
-            //    StartCoroutine(SpawnUI.Calibrate());
-            //}
-            //wTexture = GameObject.Find("VRUI").GetComponent<UwcWindowTexture>();
-            //if (wTexture != null)
-            //{
-            //    windowPosX = wTexture.window.x;
-            //    windowPosY = wTexture.window.y;
-            //    windowWidth = wTexture.window.width;
-            //    windowHeight = wTexture.window.height;
-            //    Plugin.LoggerInstance.LogInfo(windowWidth+", "+windowHeight);
-            //}
-            TriggerProvider.CheckPressedRight();
-            bool clicked = Input.GetKeyDown(Var.acceptButton) || TriggerProvider.pressedDone;
+            // The window code re-parents this object; keep the off-hand tracker in the same tracking space
+            if (offHandTracker.parent != transform.parent)
+                offHandTracker.SetParent(transform.parent, false);
 
-            if (trackedPoseDriver != null && lineRenderer != null)
+            for (int h = 0; h < 2; h++)
             {
-                Vector3 controllerPosition = trackedPoseDriver.transform.localPosition;
-                Quaternion controllerRotation = trackedPoseDriver.transform.localRotation;
-
-                Vector3 lineStart = trackedPoseDriver.transform.position;
-                Vector3 lineEnd = trackedPoseDriver.transform.position + trackedPoseDriver.transform.forward * 10f;
-
-                lineRenderer.SetPosition(0, lineStart);
-                lineRenderer.SetPosition(1, lineEnd);
-
-                if (!Var.fStartMenu)
-                {
-                    if (!Var.isCalibrated)
-                    {
-                        if (clicked)
-                        {
-                            var result = UwcWindowTexture.RayCast(lineStart, trackedPoseDriver.transform.forward, raycastDistance, -1);
-                            if (result.hit)
-                            {
-                                //uWindowCapture really needs a proper documentation. I wish I knew sooner that it had a precise raycast function built in before making one myself...
-                                //windowCoord = result.windowCoord;
-                                Vector2 desktopCoord = result.desktopCoord;
-                                SetCursorPos((int)desktopCoord.x, (int)desktopCoord.y);
-                                mouse_event(MOUSEEVENTF_LEFTDOWN, (uint)desktopCoord.x, (uint)desktopCoord.y, 0, 0);
-                                mouse_event(MOUSEEVENTF_LEFTUP, (uint)desktopCoord.x, (uint)desktopCoord.y, 0, 0);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        //RaycastHit hit;
-
-                        //if (Physics.Raycast(lineStart, trackedPoseDriver.transform.forward, out hit, raycastDistance))
-                        //{
-                        //    if (hit.collider.gameObject.name == "VRUI")
-                        //    {
-                        //        if (Input.GetKeyDown(Var.acceptButton))
-                        //        {
-                        //            Plugin.LoggerInstance.LogInfo("Raycast Hit: " + hit.point);
-                        //            SimulateMouseClick(hit.point);
-                        //        }
-                        //    }
-                        //    if (Input.GetKeyDown(Var.acceptButton))
-                        //    {
-                        //        if (hit.collider.gameObject.name != "VRUI")
-                        //        { Plugin.LoggerInstance.LogInfo("Hit " + hit.collider.gameObject.name); }
-                        //    }
-                        //}
-                        RaycastHit[] hits = Physics.RaycastAll(lineStart, trackedPoseDriver.transform.forward, raycastDistance);
-
-                        foreach (var hit in hits)
-                        {
-                            Plugin.LoggerInstance.LogInfo("clicked");
-                            if (hit.collider.gameObject.name == "VRUI")
-                            {
-                                Plugin.LoggerInstance.LogInfo("Raycast Hit: " + hit.point);
-                                SimulateMouseClick(hit.point);
-                                break;
-                            }
-
-                            if (Input.GetKeyDown(Var.acceptButton) || Var.rTriggerDone || Var.lTriggerDone)
-                                hit.collider.gameObject.GetComponent<Button>()?.onClick.Invoke();
-                        }
-
-                        // scroll
-                        InputDevice hand = Var.leftHanded ? InputDevices.GetDeviceAtXRNode(XRNode.LeftHand) : InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-
-                        Vector2 rThumbStick;
-                        hand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out rThumbStick);
-
-                        float inputY = rThumbStick.y;
-                        mouse_event(MOUSEEVENTF_WHEEL, 0, 0, (uint)(inputY * Var.scrollSpeed), 0);
-                    }
-                }
-                else if (clicked)
-                {
-                    RaycastHit[] hits = Physics.RaycastAll(lineStart, trackedPoseDriver.transform.forward, raycastDistance);
-
-                    foreach (var hit in hits)
-                    {
-                        Plugin.LoggerInstance.LogInfo("clicked");
-                        if (hit.collider.gameObject.GetComponent<Button>() != null)
-                        {
-                            hit.collider.gameObject.GetComponent<Button>().onClick.Invoke();
-                        }
-                        else if (hit.collider.gameObject.GetComponent<Dropdown>() != null)
-                        {
-                            Dropdown dropdown = hit.collider.gameObject.GetComponent<Dropdown>();
-
-                            dropdown.value = (dropdown.value + 1) % dropdown.options.Count;
-                            dropdown.RefreshShownValue();
-                        }
-                    }
-                }
+                Vector3 offsetPosition;
+                Quaternion offsetRotation;
+                VRControls.GetPointerOffset((VRHand)h, out offsetPosition, out offsetRotation);
+                tips[h].localPosition = offsetPosition;
+                tips[h].localRotation = offsetRotation;
             }
 
-            if (isClicking && !clicked)
+            VRUIInput.Poll();
+            bool quickMenu = QuickMenu.IsOpen && !VRUIInput.IsUIOpen();
+            VRHand hand = quickMenu ? VRControls.Dominant : VRUIInput.ActiveHand;
+            Transform pointer = tips[(int)hand];
+
+            // Press edges only, so held buttons don't repeat keyboard keys every frame
+            bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);
+            bool pressed = VRControls.TriggerHeld(hand);
+
+            Vector3 origin = pointer.position;
+            Vector3 direction = pointer.forward;
+            bool hit = false;
+            Vector3 hitPoint = Vector3.zero;
+
+            if (Var.fStartMenu)
             {
-                Plugin.LoggerInstance.LogInfo("clicked false inside!");
-                isClicking = false;
-                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                hit = RaycastUGUI(origin, direction, out hitPoint);
+                if (clicked)
+                    ClickSetupMenu(origin, direction);
+            }
+            else if (quickMenu)
+            {
+                // QuickMenu handles its own clicks
+                if (QuickMenu.Hovering)
+                {
+                    hit = true;
+                    hitPoint = QuickMenu.HitPoint;
+                }
+            }
+            else if (VRUIInput.Active)
+            {
+                hit = true;
+                hitPoint = VRUIInput.HitPoint;
+            }
+            else if (Var.isCalibrated)
+            {
+                hit = RaycastUGUI(origin, direction, out hitPoint);
+                if (clicked)
+                    ClickUGUIButton(origin, direction);
+            }
+
+            bool visible = Var.fStartMenu || !Var.isCalibrated || VRUIInput.IsUIOpen() || quickMenu;
+            lineRenderer.enabled = visible;
+            if (!visible)
+            {
+                dot.gameObject.SetActive(false);
+                return;
+            }
+
+            Vector3 end = hit ? hitPoint : origin + direction * MissLength;
+            lineRenderer.colorGradient = hit ? hitGradient : missGradient;
+            lineRenderer.SetPosition(0, origin);
+            lineRenderer.SetPosition(1, end);
+
+            dot.gameObject.SetActive(hit);
+            if (hit)
+            {
+                // Slightly in front of the surface so it never z-fights with it
+                dot.position = hitPoint - direction * 0.002f;
+                dot.rotation = Quaternion.LookRotation(direction);
+                dot.localScale = Vector3.one * (pressed ? DotSize * 0.75f : DotSize);
+                dotMaterial.color = pressed ? DotPressedColor : DotColor;
             }
         }
 
-        //deprecated
-        private void SimulateMouseClick(Vector3 hitPoint)
+        // Nearest uGUI Button or Dropdown carrying a BoxCollider (VR keyboard, setup menu)
+        bool RaycastUGUI(Vector3 origin, Vector3 direction, out Vector3 point)
         {
-            GameObject vrui = GameObject.Find("VRUI");
-            Vector3 localHitPoint = vrui.transform.InverseTransformPoint(hitPoint);
-            Plugin.LoggerInstance.LogInfo($"Local Hit Point: {localHitPoint}");
-            Plugin.LoggerInstance.LogInfo("Width: " + windowWidth);
-            Plugin.LoggerInstance.LogInfo("Height: " + windowHeight);
-            double asp = (double)windowWidth / windowHeight;
-            Plugin.LoggerInstance.LogInfo("Aspect ratio: " + asp);
-
-            double normalizedX = (localHitPoint.x * asp + (vrui.transform.localScale.x * 0.5f)) / vrui.transform.localScale.x;//(1.77f)
-            double normalizedY = (localHitPoint.y + (vrui.transform.localScale.y * 0.5f)) / vrui.transform.localScale.y;
-            //double normalizedX = (localHitPoint.x * 1.60f + (vrui.transform.localScale.x * 0.5f)) / vrui.transform.localScale.x;//(1.77f)
-            //double normalizedY = (localHitPoint.y *0.9f + (vrui.transform.localScale.y * 0.5f)) / vrui.transform.localScale.y;
-            Plugin.LoggerInstance.LogInfo($"Normalized Hit Point: ({normalizedX}, {normalizedY})");
-
-            int screenX = (int)(normalizedX * windowWidth); //+ windowPosX;
-            int screenY = (int)((1 - normalizedY) * windowHeight);// + windowPosY; 
-            Plugin.LoggerInstance.LogInfo($"Screen Coordinates: ({screenX}, {screenY})");
-
-            MouseClick((uint)screenX, (uint)screenY);
-            SetCursorPos((int)screenX, (int)screenY);
-            //Plugin.LoggerInstance.LogInfo($"Simulated mouse click at ({screenX}, {screenY})");
+            point = Vector3.zero;
+            float best = float.MaxValue;
+            foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))
+            {
+                GameObject target = hit.collider.gameObject;
+                if ((target.GetComponent<Button>() != null || target.GetComponent<Dropdown>() != null) && hit.distance < best)
+                {
+                    best = hit.distance;
+                    point = hit.point;
+                }
+            }
+            return best < float.MaxValue;
         }
 
-        private bool MouseClick(uint x, uint y)
+        // VR keyboard keys carry BoxColliders (see Var.InitKeyboard)
+        void ClickUGUIButton(Vector3 origin, Vector3 direction)
         {
-            if (!isClicking && (Input.GetKeyDown(Var.acceptButton) || TriggerProvider.pressedDone))
+            foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))
             {
-                mouse_event(MOUSEEVENTF_LEFTDOWN, x, y, 0, 0);
-                isClicking = true;
+                Button button = hit.collider.gameObject.GetComponent<Button>();
+                if (button != null)
+                {
+                    button.onClick.Invoke();
+                    return;
+                }
             }
-            else if (isClicking && (!Input.GetKeyDown(Var.acceptButton) && !TriggerProvider.pressedDone))
+        }
+
+        void ClickSetupMenu(Vector3 origin, Vector3 direction)
+        {
+            foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))
             {
-                isClicking = false;
-                mouse_event(MOUSEEVENTF_LEFTUP, x, y, 0, 0);
+                Button button = hit.collider.gameObject.GetComponent<Button>();
+                if (button != null)
+                {
+                    button.onClick.Invoke();
+                    continue;
+                }
+                Dropdown dropdown = hit.collider.gameObject.GetComponent<Dropdown>();
+                if (dropdown != null)
+                {
+                    dropdown.value = (dropdown.value + 1) % dropdown.options.Count;
+                    dropdown.RefreshShownValue();
+                }
             }
-            return isClicking;
         }
     }
 }
-
-
-

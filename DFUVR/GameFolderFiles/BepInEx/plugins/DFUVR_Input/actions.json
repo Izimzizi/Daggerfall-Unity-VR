@@ -1,0 +1,248 @@
+{
+  "actions": [
+    {
+      "name": "/actions/game/in/move",
+      "type": "vector2",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/game/in/turn",
+      "type": "vector2",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/run",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/crouch",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/jump",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/inventory",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/cast_spell",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/recast_spell",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/use_magic_item",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/pause",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/quick_menu",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/pause_or_quick_menu",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/travel_map",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/automap",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/journal",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/character_sheet",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/rest",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/transport",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/cycle_interaction_mode",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/game/in/steal_mode",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/grab_mode",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/info_mode",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/talk_mode",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/quick_save",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/game/in/quick_load",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/menu/in/select",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/menu/in/back",
+      "type": "boolean",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/menu/in/info",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/menu/in/scroll",
+      "type": "vector2",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/hands/in/trigger",
+      "type": "vector1",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/hands/in/grab",
+      "type": "boolean",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/hands/in/pointer",
+      "type": "pose",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/hands/in/raw_pose",
+      "type": "pose",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/hands/out/haptic",
+      "type": "vibration",
+      "requirement": "optional"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/game",
+      "usage": "single"
+    },
+    {
+      "name": "/actions/menu",
+      "usage": "single"
+    },
+    {
+      "name": "/actions/hands",
+      "usage": "leftright"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "frame_controller",
+      "binding_url": "bindings_frame_controller.json"
+    },
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "bindings_oculus_touch.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings_knuckles.json"
+    },
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "bindings_vive_controller.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/game": "Gameplay",
+      "/actions/menu": "Menus",
+      "/actions/hands": "Hands",
+      "/actions/game/in/move": "Move",
+      "/actions/game/in/turn": "Turn",
+      "/actions/menu/in/select": "Menu Select (click)",
+      "/actions/menu/in/back": "Menu Back / Close",
+      "/actions/menu/in/info": "Menu Info (right click)",
+      "/actions/menu/in/scroll": "Menu Scroll",
+      "/actions/hands/in/trigger": "Trigger (attack, bow, UI click)",
+      "/actions/hands/in/grab": "Grab (weapon, activate, climb)",
+      "/actions/hands/in/pointer": "Laser Pointer Pose",
+      "/actions/hands/in/raw_pose": "Controller Raw Pose",
+      "/actions/hands/out/haptic": "Haptics",
+      "/actions/game/in/run": "Run",
+      "/actions/game/in/crouch": "Crouch",
+      "/actions/game/in/jump": "Jump",
+      "/actions/game/in/inventory": "Inventory",
+      "/actions/game/in/cast_spell": "Cast Spell",
+      "/actions/game/in/recast_spell": "Recast Last Spell",
+      "/actions/game/in/use_magic_item": "Use Magic Item",
+      "/actions/game/in/pause": "Pause Menu",
+      "/actions/game/in/quick_menu": "Quick Menu",
+      "/actions/game/in/pause_or_quick_menu": "Pause (tap) / Quick Menu (hold)",
+      "/actions/game/in/travel_map": "Travel Map",
+      "/actions/game/in/automap": "Automap",
+      "/actions/game/in/journal": "Journal",
+      "/actions/game/in/character_sheet": "Character Sheet",
+      "/actions/game/in/rest": "Rest",
+      "/actions/game/in/transport": "Transport",
+      "/actions/game/in/cycle_interaction_mode": "Cycle Interaction Mode",
+      "/actions/game/in/steal_mode": "Steal Mode",
+      "/actions/game/in/grab_mode": "Grab Mode",
+      "/actions/game/in/info_mode": "Info Mode",
+      "/actions/game/in/talk_mode": "Talk Mode",
+      "/actions/game/in/quick_save": "Quick Save",
+      "/actions/game/in/quick_load": "Quick Load"
+    }
+  ]
+}

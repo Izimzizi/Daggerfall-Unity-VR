@@ -8,7 +8,6 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.SpatialTracking;
 using UnityEngine.UI;
-using uWindowCapture;
 using HarmonyLib;
 using System.Reflection;
 using HarmonyLib.Tools;
@@ -31,6 +30,7 @@ namespace DFUVR
         }
         public static IEnumerator Spawn()
         {
+            bool startupScreen = !Var.fStartMenu && Var.isFirst;
             
             string assetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles", "assetbundle0");
 
@@ -74,14 +74,15 @@ namespace DFUVR
 
 
 
-                    vrui.transform.position = Camera.main.transform.position + new Vector3(0, 0, 2f);
-
-
-
-                    UwcWindowTexture wTexture = vrui.AddComponent<UwcWindowTexture>();
-                    vrui.AddComponent<UwcWindowTextureChildrenManager>();
-                    wTexture.partialWindowTitle = "Daggerfall";
-                    wTexture.childWindowPrefab = vrui;
+                    // Same panel as in game: DFU's UI is rendered into it (Calibrate below), sized by screen aspect
+                    Transform head = Camera.main.transform;
+                    Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+                    if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+                    forward.Normalize();
+                    vrui.transform.position = head.position + forward * StartupPanelDistance;
+                    vrui.transform.rotation = Quaternion.LookRotation(forward);
+                    float startupAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+                    vrui.transform.localScale = new Vector3(UIPanelHeight * startupAspect, UIPanelHeight, 1);
 
                     try
                     {
@@ -126,7 +127,9 @@ namespace DFUVR
 
                     //vrui.transform.parent = GameObject.Find("SmoothFollower").transform;
                     vrui.transform.parent = vrparent.transform;
-                    vrui.transform.localScale = new Vector3((float)Var.windowWidth / 1000f, (float)Var.windowHeight / 1000f, 1);
+                    // Keep the panel height and follow the screen aspect, which is the aspect DFU lays its UI out in
+                    float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+                    vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
 
                     //Var.keyboard.
                     Hands.Spawn();
@@ -285,9 +288,23 @@ namespace DFUVR
                 Var.isFirst = false;
             }
 
+            if (startupScreen)
+                yield return Calibrate();
+
 
 
         }
+        // Height of the in-game UI panel in meters; width follows the screen aspect
+        public const float UIPanelHeight = 1.08f;
+        // Distance of the startup-screen panel from the head, in meters
+        const float StartupPanelDistance = 1.6f;
+
+        public static IEnumerator CalibrateDelayed()
+        {
+            yield return new WaitForSecondsRealtime(1);
+            yield return Calibrate();
+        }
+
         public static IEnumerator Calibrate()
         {
 
@@ -303,7 +320,8 @@ namespace DFUVR
             assetBundle.Unload(false);
             //Debug.Log("Entered Coroutine");
             GameObject vrui = GameObject.Find("VRUI");
-            //UwcWindowTexture wTexture = vrui.GetComponent<UwcWindowTexture>();
+            if (vrui == null || vrui.GetComponent<UserInterfaceRenderTarget>() != null)
+                yield break;
             UserInterfaceRenderTarget newTarget = vrui.AddComponent<UserInterfaceRenderTarget>();
             //wTexture.type = WindowTextureType.Desktop;
             
@@ -319,18 +337,11 @@ namespace DFUVR
             {
                 directionField.SetValue(daggerfallUI, newTarget);
             }
-            //Plugin.LoggerInstance.LogInfo(directionField.GetValue(daggerfallUI));
-            //daggerfallUI.customRenderTarget = newTarget;
-            sTx stx = daggerfallUI.gameObject.GetComponent<sTx>();
-
             MeshRenderer meshRenderer = vrui.GetComponent<MeshRenderer>();
             Material cMat = new Material(uIShader);
-            cMat.mainTexture = stx.sTxx;
-            //cMat.mainTexture = newTarget.TargetTexture;
-            //stx.sTxx=newTarget.TargetTexture;
-            //Shader shader = cMat.shader;
-
             meshRenderer.material = cMat;
+            // The render texture is recreated when the screen aspect changes, so keep the material in sync
+            vrui.AddComponent<UITextureBinder>().Init(newTarget, cMat);
             //vrui.SetActive(true);
             Var.isCalibrated = true;
 
@@ -343,34 +354,16 @@ namespace DFUVR
         {
             try
             {
-                GameObject vrparent = GameObject.Find("VRParent");
-
-
                 GameObject emptyObject = new GameObject("LaserPointer");
-                if (!Var.isFirst && !Var.fStartMenu)
-                {
-                    emptyObject.transform.parent = vrparent.transform;
-
-                }
-                //emptyObject.transform.parent=GameObject.Find("CamParent").transform;
+                // Tracked poses are relative to the parent, so the laser must share the head's tracking space:
+                // VRParent in game, CamParent on the startup and first-start screens
+                Camera head = Var.VRCamera != null ? Var.VRCamera : Camera.main;
+                Transform trackingSpace = head != null ? head.transform.parent : null;
+                if (trackingSpace != null)
+                    emptyObject.transform.SetParent(trackingSpace, false);
+                Plugin.LoggerInstance.LogInfo("Laser tracking space: " + (trackingSpace != null ? trackingSpace.name : "world") + " (camera " + (head != null ? head.name : "none") + ")");
+                // SPC styles the beam
                 LineRenderer lineRenderer = emptyObject.AddComponent<LineRenderer>();
-                GraphicRaycaster raycaster = emptyObject.AddComponent<GraphicRaycaster>();
-                lineRenderer.useWorldSpace = true;
-                lineRenderer.startWidth = 0.01f;
-                lineRenderer.endWidth = 0.01f;
-                lineRenderer.positionCount = 2;
-
-                
-                Material newMaterial = new Material(Shader.Find("Sprites/Default"));
-                newMaterial.SetFloat("_Mode", 1);
-
-                newMaterial.color = Color.grey;
-
-                //actually, the material less magenta is a pretty good choice for this
-                //lineRenderer.material = newMaterial;
-
-
-
 
                 TrackedPoseDriver trackedPoseDriver = emptyObject.AddComponent<TrackedPoseDriver>();
                 trackedPoseDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController, TrackedPoseDriver.TrackedPose.RightPose);
@@ -378,7 +371,7 @@ namespace DFUVR
                 if (Var.leftHanded) { trackedPoseDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController, TrackedPoseDriver.TrackedPose.LeftPose); }
 
                 SPC spcScript = emptyObject.AddComponent<SPC>();
-                spcScript.Initialize(lineRenderer, raycaster, trackedPoseDriver);
+                spcScript.Initialize(lineRenderer, trackedPoseDriver);
             }
             catch (Exception e)
             {

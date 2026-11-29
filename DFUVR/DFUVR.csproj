@@ -96,9 +96,6 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.XRModule.dll</HintPath>
     </Reference>
-    <Reference Include="uWindowCapture.Runtime">
-      <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\uWindowCapture.Runtime.dll</HintPath>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="BodyRotationController.cs" />
@@ -111,10 +108,10 @@
     <Compile Include="HandLabel.cs" />
     <Compile Include="HandObject.cs" />
     <Compile Include="HandObjectLoadList.cs" />
+    <Compile Include="CanStandPatch.cs" />
     <Compile Include="HapticsController.cs" />
     <Compile Include="HUD.cs" />
     <Compile Include="KeyboardController.cs" />
-    <Compile Include="KeySender.cs" />
     <Compile Include="MenuTransition.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -126,9 +123,18 @@
     <Compile Include="SpawnHands.cs" />
     <Compile Include="SpawnUI.cs" />
     <Compile Include="SPC.cs" />
-    <Compile Include="sTx.cs" />
-    <Compile Include="TriggerProvider.cs" />
     <Compile Include="Var.cs" />
+    <Compile Include="ThirdParty\OpenVR\openvr_api.cs" />
+    <Compile Include="VRInput\ControllerRenderModel.cs" />
+    <Compile Include="VRInput\SteamVRInputBackend.cs" />
+    <Compile Include="VRInput\VRActionPatches.cs" />
+    <Compile Include="VRInput\VRControls.cs" />
+    <Compile Include="VRInput\XRInputBackend.cs" />
+    <Compile Include="VRUI\QuickMenu.cs" />
+    <Compile Include="VRUI\UIInputPatches.cs" />
+    <Compile Include="VRUI\UITextureBinder.cs" />
+    <Compile Include="VRUI\VRKeyboardInput.cs" />
+    <Compile Include="VRUI\VRUIInput.cs" />
     <Compile Include="WatchController.cs" />
     <Compile Include="WeaponCollision.cs" />
     <Compile Include="WinAPIMonitor.cs" />

@@ -37,8 +37,10 @@ namespace DFUVR
         public static bool charControllerCalibrated=false;
         public static bool isCalibrated=false;
         public static bool uiActive = true;
-        public static int windowHeight = 1080;
-        public static int windowWidth = 1920;
+        // Vertical resolution of the VR UI render texture (Settings.txt line 9); width follows the screen aspect
+        public static int uiTextureHeight = 1440;
+        // Extra laser pitch in degrees on top of the controller's tip pose (Settings.txt line 10, set in calibration)
+        public static float laserPitchOffset = 0f;
         public static double heightOffset;
         public static Vector3 sheathOffset;
 
@@ -351,7 +353,20 @@ namespace DFUVR
                 if (lines[7].Trim() == "smooth") { Var.smoothTurn = true;}
                 Plugin.LoggerInstance.LogInfo("Smooth turn: "+Var.smoothTurn);
                 if (lines[7].Trim() == "none") { Var.noTurn = true; }
-                bool.TryParse(lines[8],out toggleRun);
+                // Shipped default is toggle run; a missing or blank line (older settings files) keeps it
+                if (!bool.TryParse(lines.Length > 8 ? lines[8].Trim() : "", out toggleRun))
+                    toggleRun = true;
+                Plugin.LoggerInstance.LogInfo("Toggle run: " + toggleRun);
+
+                // Optional lines added later. Settings files from older versions don't have them, so default quietly.
+                int parsedHeight;
+                if (lines.Length > 9 && int.TryParse(lines[9].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedHeight) && parsedHeight > 0)
+                    uiTextureHeight = parsedHeight;
+                Plugin.LoggerInstance.LogInfo("UI texture height: " + uiTextureHeight);
+                float parsedPitch;
+                if (lines.Length > 10 && float.TryParse(lines[10].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsedPitch))
+                    laserPitchOffset = parsedPitch;
+                Plugin.LoggerInstance.LogInfo("Laser pitch offset: " + laserPitchOffset);
 
 
             }
@@ -366,10 +381,27 @@ namespace DFUVR
         {
             string filePath = Path.Combine(Paths.PluginPath, "Settings.txt");
             string[] lines = File.ReadAllLines(filePath);
+            // Older settings files stop at line 8; pad optional lines with their defaults before writing line 10
+            if (lines.Length < 11)
+            {
+                string[] padded = new string[11];
+                lines.CopyTo(padded, 0);
+                lines = padded;
+            }
+            // Never write a blank line for a setting that was missing; write its current value
+            string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
+                Var.noTurn ? "none" : Var.smoothTurn ? "smooth" : "snap", toggleRun ? "true" : "false",
+                uiTextureHeight.ToString(CultureInfo.InvariantCulture), null };
+            for (int i = 0; i < lines.Length && i < current.Length; i++)
+            {
+                if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
+                    lines[i] = current[i];
+            }
 
             lines[0] = string.Format(CultureInfo.InvariantCulture,"{0}", Var.heightOffset);//Var.heightOffset.ToString();
             lines[3] = string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", Var.sphereObject.transform.localPosition.x, Var.sphereObject.transform.localPosition.y, Var.sphereObject.transform.localPosition.z);//Var.sphereObject.transform.localPosition.ToString();//Var.sheathOffset.ToString();
             lines[4] = connectedJoysticks.ToString();
+            lines[10] = laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture);
 
             File.WriteAllLines(filePath, lines);
         }

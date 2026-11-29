@@ -87,28 +87,9 @@ namespace DFUVR
             {
 
 
-                if (Var.isNotOculus)
-                {
-                    bool gripButton;
-                    var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-                    if (Var.leftHanded) { rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand); }
-                    rightHand.TryGetFeatureValue(CommonUsages.gripButton, out gripButton);
-                    //rightHand.TryGetFeatureValue(CommonUsages.secondaryButton, out secondaryButton);
-
-                    if (gripButton) { gripFlag = true; }
-                    if (!gripButton) { gripFlag = false; alreadyGripped = false; }
-                    if ((gripFlag && slotCollision.flag) && !alreadyGripped)
-                    {
-                        alreadyGripped = true;
-                        Var.actionList.Add(action);
-                    }
-                }
-                if (Input.GetKeyDown(Var.gripButton))
-                {
-                    gripFlag = true;
-                    //Plugin.LoggerInstance.LogInfo("Grip");
-                }
-                if (Input.GetKeyUp(Var.gripButton)) { gripFlag = false; alreadyGripped = false; }
+                // Weapon hand grip triggers the slot's action once per grab
+                gripFlag = VRControls.Grip(VRControls.Dominant);
+                if (!gripFlag) { alreadyGripped = false; }
                 if ((gripFlag && slotCollision.flag) && !alreadyGripped)
                 {
                     alreadyGripped = true;
