@@ -8,7 +8,7 @@ DFUVR is a VR mod for [Daggerfall Unity](https://github.com/Interkarma/daggerfal
 
 ## Workflow
 
-Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks. Player-facing changes get an entry under `[Unreleased]` in `CHANGELOG.md`.
+Follow `CONTRIBUTING.md`, including its "Rules for coding agents": work on a topic branch (`feature/`, `fix/`, `docs/`, `chore/`), never on `main`; changes reach `main` through pull requests after a headset test; commit, push and open PRs only when the user asks. Player-facing changes get an entry under `[Unreleased]` in `CHANGELOG.md`. Remaining work is tracked in `ROADMAP.md`: remove an item when the PR that finishes it merges, and add newly found issues there.
 
 ## Build
 
@@ -72,5 +72,5 @@ Line 2 (controller profile) no longer affects button mapping; SteamVR Input does
 
 ## Notes
 
-- `DFUVR/Dev.txt` holds the developer's TODO list and some camera placement notes.
+- `DFUVR/Dev.txt` is the original developer's TODO list; its open items are carried over into `ROADMAP.md`, which is the one to keep up to date.
 - Known limitations: the README says there is no left-handed mode, though `Var.leftHanded` (Settings line 6) is partly wired up. UI precision gets worse toward the edges of the UI because of the mouse-emulation approach.

@@ -70,9 +70,10 @@ Generated files: the SteamVR manifest and bindings in `DFUVR/GameFolderFiles/Bep
    - **Tested:** headset, controller, what was played, and what was *not* tested.
    - **Upgrading:** anything a player has to do that the release download can't do for them, like re-selecting a SteamVR binding. Copying files is never one: every release ships everything.
 4. Add your changes to `CHANGELOG.md` under `## [Unreleased]`, in words a player understands, using the sections Added, Changed, Fixed and Removed, plus Upgrading when needed. Pure refactors, docs and CI changes don't need an entry.
-5. CI (`.github/workflows/windows64.yml`) must pass.
-6. Mark it ready for review once it has been tested in the headset.
-7. Merge with **squash and merge**, so `main` gets one clean commit per change. Use a regular merge only when the individual commits are worth keeping.
+5. Update `ROADMAP.md`: remove what the PR finishes, and add issues you found but didn't fix.
+6. CI (`.github/workflows/windows64.yml`) must pass.
+7. Mark it ready for review once it has been tested in the headset.
+8. Merge with **squash and merge**, so `main` gets one clean commit per change. Use a regular merge only when the individual commits are worth keeping.
 
 ## Releases
 
