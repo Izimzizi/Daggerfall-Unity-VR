@@ -13,6 +13,8 @@ namespace DFUVR
     {
         private LineRenderer lineRenderer;
         private TrackedPoseDriver trackedPoseDriver;
+        // Child of the tracked controller placed at the pointing pose (SteamVR "tip" + calibration pitch)
+        private Transform tip;
 
         public float raycastDistance = 20f;
         const float laserLength = 10f;
@@ -38,7 +40,9 @@ namespace DFUVR
 
             lineRenderer = line;
             trackedPoseDriver = tracked;
-            VRUIInput.Pointer = tracked.transform;
+            tip = new GameObject("LaserTip").transform;
+            tip.SetParent(tracked.transform, false);
+            VRUIInput.Pointer = tip;
         }
 
         void Update()
@@ -46,11 +50,16 @@ namespace DFUVR
             if (trackedPoseDriver == null || lineRenderer == null)
                 return;
 
-            // Press edge only: pressedDone stays true while the trigger is held, which repeated keyboard keys every frame
-            bool triggerPressed = TriggerProvider.CheckPressedRight();
-            bool clicked = Input.GetKeyDown(Var.acceptButton) || triggerPressed;
+            Vector3 offsetPosition;
+            Quaternion offsetRotation;
+            VRControls.GetPointerOffset(VRControls.Dominant, out offsetPosition, out offsetRotation);
+            tip.localPosition = offsetPosition;
+            tip.localRotation = offsetRotation;
 
-            Transform pointer = trackedPoseDriver.transform;
+            // Press edges only, so held buttons don't repeat keyboard keys every frame
+            bool clicked = VRControls.TriggerDown(VRControls.Dominant) || VRControls.Down(VRAction.MenuSelect);
+
+            Transform pointer = tip;
             Vector3 lineStart = pointer.position;
             Vector3 lineEnd = lineStart + pointer.forward * laserLength;
 

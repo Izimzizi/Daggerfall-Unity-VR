@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using DaggerfallWorkshop.Game;
@@ -9,6 +9,16 @@ using UnityEngine;
 namespace DFUVR
 {
     // Feeds the VR pointer into DFU's own input layer (no OS mouse involved).
+
+    [HarmonyPatch(typeof(DaggerfallUI), "Awake")]
+    public class VRUITrackInstancePatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(DaggerfallUI __instance)
+        {
+            VRUIInput.TrackedUI = __instance;
+        }
+    }
 
     // DFU copies DaggerfallUI.CustomMousePosition into the top window's panel each Update,
     // and every BaseScreenComponent then uses it instead of the real mouse.
@@ -31,9 +41,9 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(int button, ref bool __result)
         {
-            if (button != 0 || __result) return;
+            if (__result) return;
             VRUIInput.Poll();
-            __result = VRUIInput.ButtonDown;
+            __result = button == 0 ? VRUIInput.ButtonDown : button == 1 && VRUIInput.Button1Down;
         }
     }
 
@@ -43,9 +53,9 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(int button, ref bool __result)
         {
-            if (button != 0 || __result) return;
+            if (__result) return;
             VRUIInput.Poll();
-            __result = VRUIInput.Button;
+            __result = button == 0 ? VRUIInput.Button : button == 1 && VRUIInput.Button1;
         }
     }
 
@@ -55,9 +65,9 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(int button, ref bool __result)
         {
-            if (button != 0 || __result) return;
+            if (__result) return;
             VRUIInput.Poll();
-            __result = VRUIInput.ButtonUp;
+            __result = button == 0 ? VRUIInput.ButtonUp : button == 1 && VRUIInput.Button1Up;
         }
     }
 

@@ -1,30 +1,13 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using UnityEngine.XR;
+﻿using UnityEngine.XR;
 
 namespace DFUVR
 {
     public class Haptics
     {
+        // Kept for existing callers; routes through VRControls (SteamVR haptic action or Unity XR)
         public static void TriggerHapticFeedback(XRNode hand, float length)
         {
-
-
-            InputDevice device = InputDevices.GetDeviceAtXRNode(hand);
-
-            //HapticCapabilities capabilities;
-            try
-            {
-                device.SendHapticImpulse(0, 0.5f, length);
-            }
-            catch (Exception e)
-            {
-                Plugin.LoggerInstance.LogError("Failed to trigger haptics: "+e.Message);
-            }
-
+            VRControls.Haptic(hand == XRNode.LeftHand ? VRHand.Left : VRHand.Right, length);
         }
     }
 }

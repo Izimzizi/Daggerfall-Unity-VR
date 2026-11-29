@@ -522,7 +522,6 @@ namespace DFUVR
     [HarmonyPatch(typeof(InputManager), "Update")]
     public class ControllerPatch : MonoBehaviour
     {
-        public static bool flag = false;
         public static bool isChanging = false;
         private static bool changedCam = false;
         public static bool bindingCalibrated=false;
@@ -569,98 +568,34 @@ namespace DFUVR
             //    Plugin.LoggerInstance.LogInfo("Sent");
             //}
 
-            //Calibration Mode
-            if (isChanging)
+            // Calibration mode: held via the VR quick-menu input (temporary until the quick menu exists).
+            // Right stick Y adjusts height, right stick X tilts the laser, Jump toggles the skybox.
+            // The sheath follows the off hand and everything is saved on release.
+            if (VRControls.CalibrationHeld && Var.sphereObject != null)
             {
-                //ControllerPatch.flag = false;
-                //float input = Input.GetAxis("Axis5");
-                //float input = Input.GetAxis(Var.rThumbStickVertical);
-                if (Input.GetKeyDown(Var.acceptButton))
+                isChanging = true;
+                if (VRControls.Down(VRAction.Jump))
                 {
                     Var.skyboxToggle = !Var.skyboxToggle;
-                    Plugin.LoggerInstance.LogInfo(Var.skyboxToggle);
+                    Plugin.LoggerInstance.LogInfo("Skybox: " + Var.skyboxToggle);
                 }
-                var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-
-                Vector2 rThumbStick;
-                rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out rThumbStick);
-                
-
-                float inputX1 = rThumbStick.x;
-                float inputY1 = rThumbStick.y;
-
-                float input = rThumbStick.y;
-
-                Var.heightOffset += input / 100;
-                //Var.sphereObject.transform.localPosition=Vector3.zero;
-                Var.sheathOffset = Var.leftHand.transform.position;
+                Vector2 stick = VRControls.Turn;
+                Var.heightOffset += stick.y / 100;
+                if (Mathf.Abs(stick.x) > 0.2f)
+                    Var.laserPitchOffset = Mathf.Clamp(Var.laserPitchOffset + stick.x * 30f * Time.unscaledDeltaTime, -90f, 90f);
+                Var.sheathOffset = (VRControls.OffHand == VRHand.Left ? Var.leftHand : Var.rightHand).transform.position;
                 Var.sphereObject.transform.position = Var.sheathOffset;
                 GameObject vrparent = GameObject.Find("VRParent");
                 vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
             }
-            if (Input.GetKeyDown(Var.left2Button))
+            else if (isChanging)
             {
-
-                //Debug.Log("§");
-                flag = true;
-                Var.debugInt += 1;
-
-
-
-            }
-            
-            //we don't want to open the pause menu when the user just wants to recalibrate
-            if (flag) { InputManager.Instance.SetBinding(KeyCode.Escape, Actions.Escape, true); }
-            else if (!flag) { InputManager.Instance.SetBinding(Var.left1Button, Actions.Escape, true); }
-
-            //height and holster/sheath calibration
-            if (flag && Input.GetKeyDown(Var.left1Button))
-            {
-                //Debug.Log("WOMBO COMBO");
-                isChanging = true;
-
-
-
-            }
-            if ((Input.GetKeyUp(Var.left1Button) || Input.GetKeyUp(Var.left2Button)) && flag)
-            {
-                //Debug.Log("canceled");
-                flag = false;
                 isChanging = false;
                 Var.SaveHeight();
             }
 
-            if (Var.isNotOculus)
-            {
-                var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-
-                bool primaryPressed;
-                bool secondaryPressed;
-                leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out primaryPressed);
-                leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out secondaryPressed);
-
-                if (primaryPressed)
-                {
-                    flag = true;
-                    Var.debugInt += 1;
-
-                }
-                if (secondaryPressed && flag)
-                {
-                    isChanging = true;
-                }
-                if ((!primaryPressed || !secondaryPressed) && flag) 
-                {
-                    //Debug.Log("canceled");
-                    flag = false;
-                    isChanging = false;
-                    Var.SaveHeight();
-
-                }
-
-            }
             //snap turning
-            if (!flag)
+            if (!isChanging)
                 SnapTurnProvider.Snap();
 
             
@@ -690,30 +625,8 @@ namespace DFUVR
             Var.charControllerCalibrated = true;
             GameObject vrparent = GameObject.Find("VRParent");
             vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
-            #region Bindings
-            if (!Var.isNotOculus)
-            {
-                GameManager.Instance.SpeedChanger.ToggleRun = Var.toggleRun;
-                InputManager.Instance.SetBinding(Var.lStickButton, Actions.Run, true);
-                //InputManager.Instance.SetBinding(Var.acceptButton, Actions.AutoRun, true);
-                //InputManager.Instance.SetBinding(KeyCode.UpArrow, InputManager.Actions.ToggleConsole, true);
-                //InputManager.Instance.SetBinding(Var.acceptButton, InputManager.Actions.ActivateCenterObject, true);
-                InputManager.Instance.SetBinding(Var.cancelButton, InputManager.Actions.Inventory, true);
-                //InputManager.Instance.SetBinding(Var.gripButton, InputManager.Actions.RecastSpell, true);
-                InputManager.Instance.SetBinding(Var.acceptButton, InputManager.Actions.RecastSpell, true);
-                InputManager.Instance.SetBinding(Var.rStickButton, InputManager.Actions.CastSpell, true);
-            }
-            else
-            {
-                InputManager.Instance.SetBinding(KeyCode.Quote, Actions.Run, true);
-                //InputManager.Instance.SetBinding(KeyCode.UpArrow, InputManager.Actions.ToggleConsole, true);
-                InputManager.Instance.SetBinding(KeyCode.Quote, InputManager.Actions.ActivateCenterObject, true);
-                InputManager.Instance.SetBinding(KeyCode.BackQuote, InputManager.Actions.Inventory, true);
-                //InputManager.Instance.SetBinding(Var.gripButton, InputManager.Actions.RecastSpell, true);
-                InputManager.Instance.SetBinding(KeyCode.DoubleQuote, InputManager.Actions.CastSpell, true);
-
-            }
-            #endregion
+            // VR controls are injected as DFU actions (VRGameplayActionsPatch); the player's key bindings are left alone
+            GameManager.Instance.SpeedChanger.ToggleRun = Var.toggleRun;
 
             foreach (var handObject in Var.handObjects)
                 handObject.Value.gameObject.SetActive(true);
@@ -781,15 +694,7 @@ namespace DFUVR
         {
             //float vertical = Input.GetAxis("Axis5");
             //float vertical = Input.GetAxis(Var.rThumbStickVertical);
-            var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-
-            Vector2 lThumbStick;
-            rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out lThumbStick);
-
-            
-            float vertical = lThumbStick.y;
-
-            __result = vertical;
+            __result = VRControls.MenuScroll.y;
             return false;
         }
     }
@@ -806,13 +711,9 @@ namespace DFUVR
             //float inputX1 = Input.GetAxis(Var.lThumbStickHorizontal);
             //float inputY1 = Input.GetAxis(Var.lThumbStickVertical);
 
-            var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-
-            Vector2 lThumbStick;
-            leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out lThumbStick);
-
-            float inputX1=lThumbStick.x;
-            float inputY1=lThumbStick.y;
+            Vector2 moveStick = VRControls.Move;
+            float inputX1 = moveStick.x;
+            float inputY1 = moveStick.y;
 
             PlayerMotor playerMotor=(PlayerMotor)AccessTools.Field(typeof(LevitateMotor),"playerMotor").GetValue(__instance);
             Camera playerCamera=Var.VRCamera;
@@ -974,7 +875,7 @@ namespace DFUVR
             if (!__instance.Sheathed) {
                 if (__instance.ScreenWeapon.WeaponType == WeaponTypes.Bow)
                 {
-                    if (Input.GetKeyDown(Var.indexButton))
+                    if (VRControls.TriggerDown(VRControls.Dominant))
                     {
                         
                         DaggerfallMissile missile = Instantiate(__instance.ArrowMissilePrefab);
@@ -1051,11 +952,22 @@ namespace DFUVR
 
             Var.currentWeaponName = rightHandItem.LongName ?? "";
 
+            // DaggerfallUnityItem.GetWeaponType() is a hook for modded item classes and returns None for
+            // every vanilla weapon, which picked the Sheath model (WeaponTypes.None). ItemHelper resolves the real type.
+            WeaponTypes weaponType = DaggerfallUnity.Instance.ItemHelper.ConvertItemToAPIWeaponType(rightHandItem);
+
             HandObject currentHandObject = null;
-            if (rightHandItem.GetWeaponType() != WeaponTypes.Bow && Var.handObjectsByName.ContainsKey(Var.currentWeaponName))
+            if (weaponType != WeaponTypes.Bow && Var.handObjectsByName.ContainsKey(Var.currentWeaponName))
                 currentHandObject = Var.handObjectsByName[Var.currentWeaponName];
-            else
-                currentHandObject = Var.handObjects[rightHandItem.GetWeaponType()];
+            else if (weaponType == WeaponTypes.None || !Var.handObjects.TryGetValue(weaponType, out currentHandObject))
+            {
+                Plugin.LoggerInstance.LogWarning("No hand model for '" + Var.currentWeaponName + "' (" + weaponType + "); showing the controllers");
+                Var.currentWeaponName = null;
+                Var.sheathObject.GetComponent<MeshRenderer>().enabled = true;
+                Hands.rHand.SetActive(true);
+                Hands.lHand.SetActive(true);
+                return;
+            }
 
             GameObject tempObject = currentHandObject.gameObject;
 
@@ -1157,13 +1069,9 @@ namespace DFUVR
                 //float inputX = Input.GetAxis(Var.lThumbStickHorizontal);
                 //float inputY = Input.GetAxis(Var.lThumbStickVertical);
 
-                var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-
-                Vector2 lThumbStick;
-                leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out lThumbStick);
-
-                float inputX = lThumbStick.x;
-                float inputY = lThumbStick.y;
+                Vector2 moveStick = VRControls.Move;
+                float inputX = moveStick.x;
+                float inputY = moveStick.y;
 
 
                 if (GameManager.Instance.PlayerEntity.IsParalyzed)
@@ -1310,9 +1218,7 @@ namespace DFUVR
                 //Vector3 raycastOffset = Var.VRCamera.transform.position - new Vector3(0, isStanding ? 0 : 1, 0);
                 //Vector3 raycastOffset = Var.VRCamera.transform.position - new Vector3(0, 1, 0);
                 AccessTools.Field(typeof(ClimbingMotor), "myLedgeDirection").SetValue(__instance, Var.VRCamera.transform.forward);
-                bool lGripButton;
-                var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                leftHand.TryGetFeatureValue(CommonUsages.gripButton, out lGripButton);
+                bool lGripButton = VRControls.Grip(VRControls.OffHand);
                 //Plugin.LoggerInstance.LogInfo("entered patch");
                 //AccessTools.Field(typeof(ClimbingMotor), "startClimbHorizontalTolerance").SetValue(__instance,1000f);
                 ////Plugin.LoggerInstance.LogInfo(__instance.IsClimbing);
@@ -1600,296 +1506,6 @@ namespace DFUVR
         
         }
     }
-    //extra bindings because VR controllers don't have a lot of buttons
-    [HarmonyPatch(typeof(InputManager), "FindKeyboardActions")]
-    public class BindingPatch : MonoBehaviour
-    {
-
-        //private static bool isCrouching = false;
-        [HarmonyPrefix]
-        
-        static void Prefix(InputManager __instance)
-        {
-            if (!ControllerPatch.isChanging)
-            {
-                List<Actions> currentActions = (List<Actions>)AccessTools.Field(typeof(InputManager), "currentActions").GetValue(__instance);
-                //float inputY = Input.GetAxis("Axis5");
-
-                //float inputY = Input.GetAxis(Var.rThumbStickVertical);
-                var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-                //if (Var.leftHanded) { rightHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand); }
-                
-
-                Vector2 rThumbStick;
-                rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out rThumbStick);
-                
-                float inputX = rThumbStick.x;
-                float inputY = rThumbStick.y;
-                if (!Var.climbingMotor.IsClimbing && !ControllerPatch.flag)
-                {
-                    if (inputY >= 0.8f)
-                    {
-                        currentActions.Add(Actions.Jump);
-
-                    }
-                    else if (inputY <= -0.8f && !(Time.time - Var.lastCrouchTime < Var.crouchCooldown))
-                    {
-                        //currentActions.Add(Actions.Sneak);
-                        currentActions.Add(Actions.Crouch);
-                        //PlayerMotor playerMotor = null;
-                        //try
-                        //{
-                        //    playerMotor = GameObject.Find("PlayerAdvanced").GetComponent<PlayerMotor>();//Var.playerGameObject.GetComponent<PlayerMotor>();
-
-                        //}
-                        //catch { Plugin.LoggerInstance.LogError("PlayerMotorNotFound"); }
-                        ////if (playerMotor != null)
-                        ////{
-                        ////    Plugin.LoggerInstance.LogInfo(Var.playerGameObject.GetComponent<PlayerMotor>().IsCrouching);
-                        ////}
-                        ////else { Plugin.LoggerInstance.LogInfo("What the fuck is a player"); }
-                        //if (playerMotor.IsCrouching == true)
-                        //{
-                        //    currentActions.Add(Actions.StealMode);
-
-                        //}
-                        //else
-                        //{
-                        //    currentActions.Add(Actions.GrabMode);
-
-                        //}
-                        Var.lastCrouchTime = Time.time;
-                        //isCrouching=!isCrouching;
-                        //
-                        //
-                    }
-                }
-                else
-                {
-                    if (inputY >= 0.5f)
-                    {
-                        currentActions.Add(Actions.MoveForwards);
-                    }
-                    else if (inputY <= -0.5f)
-                    {
-                        currentActions.Add(Actions.MoveBackwards);
-                    }
-
-                    if (inputX >= 0.5f)
-                    {
-                        currentActions.Add(Actions.MoveRight);
-                    }
-                    if (inputX <= -0.5f)
-                    {
-                        currentActions.Add(Actions.MoveLeft);
-                    }
-
-
-                }
-                //if (Input.GetKeyDown(Var.gripButton)&&!ControllerPatch.flag) 
-                //{ 
-                //    currentActions.Add(Actions.ActivateCenterObject);
-
-                //}
-                var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand); ;
-                //if (Var.leftHanded) { leftHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand); }
-                //else
-                //{
-                    //leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                //}
-                bool gripButton;
-                if (Var.leftHanded) { leftHand.TryGetFeatureValue(CommonUsages.gripButton, out gripButton); }
-                else
-                {  
-                    rightHand.TryGetFeatureValue(CommonUsages.gripButton, out gripButton);
-                }
-                if (gripButton && !ControllerPatch.flag&&!Var.climbingMotor.IsClimbing)
-                {
-                    currentActions.Add(Actions.ActivateCenterObject);
-                    //currentActions.Add(Actions.);
-
-                }
-                else if (gripButton && !ControllerPatch.flag && Var.climbingMotor.IsClimbing)
-                {
-                    currentActions.Add(Actions.Jump);
-                }
-                //if(Input.GetKeyDown(Var.acceptButton) && !ControllerPatch.flag)
-                //{
-                //    currentActions.Add(Actions.CharacterSheet);
-                //}
-
-                //if (Input.GetKeyDown(Var.lGripButton) && !ControllerPatch.flag)
-                //{
-                //    currentActions.Add(Actions.SwitchHand);
-                //    GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();
-                //    GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();
-                //    GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();
-                //    GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();
-                //}
-                //var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                if (Var.actionList.Count > 0)
-                {
-                    Plugin.LoggerInstance.LogInfo("Action found");
-                    foreach (Actions act in Var.actionList)
-                    {
-                        currentActions.Add(act);
-                    }
-                    Var.actionList.Clear();
-                }
-                if (ControllerPatch.flag)
-                {
-                    if (Input.GetKeyDown(Var.acceptButton))
-                    {
-                        currentActions.Add(Actions.TravelMap);
-                    }
-                    else if (Input.GetKeyDown(Var.cancelButton))
-                    {
-                        currentActions.Add(Actions.LogBook);
-                    }
-                    else if (Input.GetKeyDown(Var.gripButton))
-                    {
-                        currentActions.Add(Actions.Rest);
-                    }
-                    else if (Input.GetKeyDown(Var.lGripButton))
-                    {
-                        currentActions.Add(Actions.Transport);
-                    }
-                    if (Var.rTriggerDone)
-                    {
-                        currentActions.Add(Actions.AutoMap);
-
-                    }
-
-                    //var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-
-                    bool leftTrigger;
-                    leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out leftTrigger);
-
-                    if (leftTrigger)
-                    {
-                        currentActions.Add(Actions.CharacterSheet);
-                    }
-
-                    float threshold = 0.8f;
-                    if (rThumbStick.y > threshold)
-                        currentActions.Add(Actions.InfoMode);
-                    else if (rThumbStick.y < -threshold)
-                        currentActions.Add(Actions.StealMode);
-                    else if (rThumbStick.x > threshold)
-                        currentActions.Add(Actions.GrabMode);
-                    else if (rThumbStick.x < -threshold)
-                        currentActions.Add(Actions.TalkMode);
-                }
-
-                //bool lGripButton;
-                ////var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                //leftHand.TryGetFeatureValue(CommonUsages.gripButton, out lGripButton);
-                //if (lGripButton && !ControllerPatch.flag)
-                //{
-
-                //    //currentActions.Add(Actions.ActivateCenterObject);
-                //    //if (!Var.climbingMotor.IsClimbing)
-                //    //{
-                //    //    Var.climbingMotor.ClimbingCheck();
-                //    //}
-                //    //if (!Var.climbingMotor.IsClimbing)
-                //    //{
-                //    //    currentActions.Add(Actions.MoveForwards);
-                //    //}
-                //    //else { currentActions.Add(Actions.MoveBackwards); }
-                //    //Plugin.LoggerInstance.LogInfo("climbing");
-                //    //currentActions.Add(Actions.);
-                //    currentActions.Add(Actions.MoveForwards);
-
-                //}
-
-
-
-                if (Var.isNotOculus)
-                {
-                    bool acceptButton;
-                    bool cancelButton;
-                    bool primaryButton;
-                    bool secondaryButton;
-                    bool lThumbstickClick;
-                    bool rThumbstickClick;
-                    bool lGrip;
-                    bool leftTrigger;
-                    //var leftHand = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                    leftHand.TryGetFeatureValue(CommonUsages.primaryButton, out primaryButton);
-                    leftHand.TryGetFeatureValue(CommonUsages.secondaryButton, out secondaryButton);
-                    leftHand.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out lThumbstickClick);
-                    leftHand.TryGetFeatureValue(CommonUsages.gripButton, out lGrip);
-                    leftHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out leftTrigger);
-                    //bool lGripButton;
-
-                    rightHand.TryGetFeatureValue(CommonUsages.primaryButton, out acceptButton);
-                    rightHand.TryGetFeatureValue(CommonUsages.secondaryButton, out cancelButton);
-                    rightHand.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out rThumbstickClick);
-                    //rightHand.TryGetFeatureValue(CommonUsages.gripButton, out gripButton);
-
-                    if (ControllerPatch.flag)
-                    {
-
-                        if (acceptButton)
-                        {
-                            currentActions.Add(Actions.TravelMap);
-                        }
-                        else if (cancelButton)
-                        {
-                            currentActions.Add(Actions.LogBook);
-                        }
-                        else if (gripButton)
-                        {
-                            currentActions.Add(Actions.Rest);
-                        }
-                        else if (lGrip)
-                        {
-                            currentActions.Add(Actions.Transport);
-                        }
-                        else if (leftTrigger) { 
-                            currentActions.Add(Actions.CharacterSheet); 
-                        }
-
-
-
-
-                    }
-                    else
-                    {
-                        //if (gripButton)
-                        //{
-                        //    currentActions.Add(Actions.ActivateCenterObject);
-                        //}
-                        if (!ControllerPatch.isChanging)
-                        {
-                            if (cancelButton && !ControllerPatch.flag)
-                            {
-                                currentActions.Add(Actions.Inventory);
-                            }
-                            if (secondaryButton && !ControllerPatch.flag) 
-                            {
-                                currentActions.Add(Actions.Escape);
-                            }
-                            if (primaryButton && !ControllerPatch.flag)
-                            {
-                                currentActions.Add(Actions.Escape);
-                            }
-                            if(rThumbstickClick && !ControllerPatch.flag)
-                            {
-                                currentActions.Add(Actions.CastSpell);
-                            }
-                        }
-
-                    }
-                }
-            }
-
-        }
-    }
-
-
-
     // Owns the UI render texture so it no longer depends on the monitor resolution.
     // DFU draws its IMGUI in screen-pixel layout space and Unity stretches that over the whole
     // active render texture, so the texture only needs the screen's *aspect ratio*, not its size.
@@ -1969,8 +1585,7 @@ namespace DFUVR
             LoggerInstance.LogInfo(XRSettings.loadedDeviceName);
             LoggerInstance.LogInfo(XRSettings.eyeTextureResolutionScale);
 
-            Haptics.TriggerHapticFeedback(XRNode.RightHand, 1f);
-            Haptics.TriggerHapticFeedback(XRNode.LeftHand, 1f);
+            VRControlsDriver.Ensure();
 
             //GameObject resSetter = new GameObject("ResSetter");
             //resSetter.AddComponent<DisplayManager>();

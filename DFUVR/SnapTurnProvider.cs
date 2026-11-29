@@ -27,13 +27,7 @@ namespace DFUVR
 
             //return false;
 
-            var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-
-            Vector2 rThumbStick;
-            rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out rThumbStick);
-
-            float inputX = rThumbStick.x;
-            float inputY = rThumbStick.y;
+            float inputX = VRControls.Turn.x;
 
 
             if (!Var.snapDone && inputX >= 0.7f)
@@ -55,13 +49,7 @@ namespace DFUVR
         //negative
         public static bool SnapLeft()
         {
-            var rightHand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-
-            Vector2 rThumbStick;
-            rightHand.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out rThumbStick);
-
-            float inputX = rThumbStick.x;
-            float inputY = rThumbStick.y;
+            float inputX = VRControls.Turn.x;
 
             if (!Var.snapDone && inputX <= -0.7f)
             {

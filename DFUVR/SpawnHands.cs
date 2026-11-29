@@ -15,6 +15,25 @@ namespace DFUVR
     {
         public static GameObject rHand;
         public static GameObject lHand;
+
+        static GameObject CreateControllerModel(string name, Transform trackedHand, VRHand hand, GameObject fallbackPrefab)
+        {
+            GameObject holder = new GameObject(name);
+            holder.transform.SetParent(trackedHand, false);
+
+            GameObject fallback = Instantiate(fallbackPrefab);
+            fallback.transform.SetParent(holder.transform, false);
+            fallback.transform.localPosition = Vector3.zero;
+            fallback.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            holder.layer = fallback.layer;
+
+            Renderer fallbackRenderer = fallback.GetComponentInChildren<Renderer>();
+            ControllerRenderModel model = holder.AddComponent<ControllerRenderModel>();
+            model.hand = hand;
+            model.fallback = fallback;
+            model.template = fallbackRenderer != null ? fallbackRenderer.sharedMaterial : null;
+            return holder;
+        }
         public static void Spawn()
         {
             //creating Hands
@@ -62,18 +81,11 @@ namespace DFUVR
 
             GameObject controllerPrefab = assetBundle.LoadAsset<GameObject>("vr_controller_01_mrhat");
 
-            rHand = Instantiate(controllerPrefab);
-            lHand= Instantiate(controllerPrefab);
-            //Plugin.LoggerInstance.LogInfo("Almost...");
+            // rHand/lHand are toggled by other code to hide the controllers. They show SteamVR's model
+            // of the connected controller; the bundled Vive wand is only a fallback.
+            rHand = CreateControllerModel("RightControllerModel", Var.rightHand.transform, VRHand.Right, controllerPrefab);
+            lHand = CreateControllerModel("LeftControllerModel", Var.leftHand.transform, VRHand.Left, controllerPrefab);
             Var.InitModels();
-            //Plugin.LoggerInstance.LogInfo("We'Re Here");
-            rHand.transform.parent=Var.rightHand.transform;
-            rHand.transform.localPosition = new Vector3(0,0,0);
-            rHand.transform.Rotate(0,180,0);
-            //Plugin.LoggerInstance.LogInfo("WE'Re here");
-            lHand.transform.parent = Var.leftHand.transform;
-            lHand.transform.localPosition = new Vector3(0, 0, 0);
-            lHand.transform.Rotate(0, 180, 0);
 
 
             if (Var.leftHanded) { Var.handCam = Var.leftHand.AddComponent<Camera>(); }

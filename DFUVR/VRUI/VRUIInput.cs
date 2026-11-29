@@ -1,6 +1,5 @@
-using DaggerfallWorkshop.Game;
+﻿using DaggerfallWorkshop.Game;
 using UnityEngine;
-using UnityEngine.XR;
 
 namespace DFUVR
 {
@@ -20,9 +19,14 @@ namespace DFUVR
         public static Vector2 Cursor { get; private set; }
         public static Vector3 HitPoint { get; private set; }
 
+        // Left click: dominant trigger or Menu Select
         public static bool Button { get; private set; }
         public static bool ButtonDown { get; private set; }
         public static bool ButtonUp { get; private set; }
+        // Right click (item info etc.): Menu Info
+        public static bool Button1 { get; private set; }
+        public static bool Button1Down { get; private set; }
+        public static bool Button1Up { get; private set; }
 
         // Discrete mouse-wheel ticks emitted from the thumbstick, rate limited
         public static float ScrollTick { get; private set; }
@@ -30,15 +34,15 @@ namespace DFUVR
         // Laser origin; set by SPC
         public static Transform Pointer;
 
-        const float TriggerPressThreshold = 0.8f;
-        const float TriggerReleaseThreshold = 0.3f;
+        // The live DaggerfallUI, captured in its Awake (see VRUITrackInstancePatch)
+        public static DaggerfallUI TrackedUI;
+
         const float RaycastDistance = 20f;
         const float ScrollDeadzone = 0.2f;
         // Wheel ticks per second at full stick deflection
         const float ScrollTicksPerSecond = 12f;
 
         static int lastPolledFrame = -1;
-        static bool triggerHeld;
         static float scrollAccumulator;
         static Collider panelCollider;
         static Bounds panelBounds;
@@ -52,17 +56,12 @@ namespace DFUVR
             lastPolledFrame = Time.frameCount;
 
             bool wasButton = Button;
+            bool wasButton1 = Button1;
             Active = false;
             ScrollTick = 0;
 
-            InputDevice hand = InputDevices.GetDeviceAtXRNode(Var.leftHanded ? XRNode.LeftHand : XRNode.RightHand);
-
-            float trigger;
-            hand.TryGetFeatureValue(CommonUsages.trigger, out trigger);
-            if (!triggerHeld && trigger >= TriggerPressThreshold) triggerHeld = true;
-            else if (triggerHeld && trigger <= TriggerReleaseThreshold) triggerHeld = false;
-
-            bool pressed = triggerHeld || Input.GetKey(Var.acceptButton);
+            bool pressed = VRControls.TriggerHeld(VRControls.Dominant) || VRControls.Get(VRAction.MenuSelect);
+            bool pressed1 = VRControls.Get(VRAction.MenuInfo);
 
             if (Pointer != null && Var.isCalibrated && IsUIOpen())
             {
@@ -83,11 +82,13 @@ namespace DFUVR
             Button = pressed && (Active || wasButton);
             ButtonDown = Button && !wasButton;
             ButtonUp = !Button && wasButton;
+            Button1 = pressed1 && (Active || wasButton1);
+            Button1Down = Button1 && !wasButton1;
+            Button1Up = !Button1 && wasButton1;
 
             if (Active)
             {
-                Vector2 stick;
-                hand.TryGetFeatureValue(CommonUsages.primary2DAxis, out stick);
+                Vector2 stick = VRControls.MenuScroll;
                 if (Mathf.Abs(stick.y) > ScrollDeadzone)
                 {
                     scrollAccumulator += stick.y * ScrollTicksPerSecond * Time.unscaledDeltaTime;
@@ -108,7 +109,9 @@ namespace DFUVR
         // Any window above the HUD (title menu, inventory, pause, dialogs...) counts as open UI
         public static bool IsUIOpen()
         {
-            DaggerfallUI ui = DaggerfallUI.Instance;
+            // Never touch DaggerfallUI.Instance here: when no UI exists yet it *creates* one,
+            // and this runs every frame from startup. Use the instance DFU itself created.
+            DaggerfallUI ui = TrackedUI;
             if (ui == null || ui.UserInterfaceManager == null)
                 return false;
             object top = ui.UserInterfaceManager.TopWindow;
