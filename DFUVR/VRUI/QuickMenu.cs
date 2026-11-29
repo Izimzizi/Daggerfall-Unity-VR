@@ -293,7 +293,7 @@ namespace DFUVR
             hovered = null;
 
             QuickMenu menu = Instance;
-            Transform pointer = VRUIInput.Pointer;
+            Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
             if (menu == null || pointer == null || !menu.gameObject.activeSelf) return;
 
             Ray ray = new Ray(pointer.position, pointer.forward);

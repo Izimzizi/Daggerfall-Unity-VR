@@ -289,6 +289,9 @@ namespace DFUVR
             GameObject vrui = GameObject.Find("VRUI");
             GameObject laserPointer = GameObject.Find("LaserPointer");
             GameObject vrParent = GameObject.Find("VRParent");
+            // Title menu: no VR rig, the panel stays where UI.Spawn put it
+            if (vrui == null || laserPointer == null || vrParent == null)
+                return;
             vrui.transform.SetParent(vrParent.transform);
             laserPointer.transform.SetParent(vrParent.transform);
             if( Var.activeWindowCount < 2) {
@@ -570,6 +573,10 @@ namespace DFUVR
         {
             __instance.EnableController=false;
             Screen.fullScreen = true;
+
+            // Title menu: no VR rig yet (it is built when a game loads), and everything below needs it
+            if (Var.VRCamera == null)
+                return;
 
             //the default bindings. I'll move this somewhere else later. This really shouldn't be in update.
             //#region Bindings

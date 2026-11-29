@@ -96,9 +96,6 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.XRModule.dll</HintPath>
     </Reference>
-    <Reference Include="uWindowCapture.Runtime">
-      <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\uWindowCapture.Runtime.dll</HintPath>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="BodyRotationController.cs" />

@@ -16,6 +16,23 @@ namespace DFUVR
         public static GameObject rHand;
         public static GameObject lHand;
 
+        // Controller models for screens without the game's VR rig (title menu): tracked hands under the given tracking space
+        internal static void SpawnTitleControllers(Transform trackingSpace)
+        {
+            AssetBundle assetBundle = AssetBundle.LoadFromFile(Path.Combine(Paths.PluginPath, "AssetBundles/assetbundle2"));
+            if (assetBundle == null) return;
+            GameObject controllerPrefab = assetBundle.LoadAsset<GameObject>("vr_controller_01_mrhat");
+            foreach (VRHand hand in new[] { VRHand.Left, VRHand.Right })
+            {
+                GameObject tracked = new GameObject(hand + "TitleController");
+                tracked.transform.SetParent(trackingSpace, false);
+                tracked.AddComponent<TrackedPoseDriver>().SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController,
+                    hand == VRHand.Left ? TrackedPoseDriver.TrackedPose.LeftPose : TrackedPoseDriver.TrackedPose.RightPose);
+                CreateControllerModel(hand + "ControllerModel", tracked.transform, hand, controllerPrefab);
+            }
+            assetBundle.Unload(false);
+        }
+
         static GameObject CreateControllerModel(string name, Transform trackedHand, VRHand hand, GameObject fallbackPrefab)
         {
             GameObject holder = new GameObject(name);

@@ -31,8 +31,22 @@ namespace DFUVR
         // Discrete mouse-wheel ticks emitted from the thumbstick, rate limited
         public static float ScrollTick { get; private set; }
 
-        // Laser origin; set by SPC
-        public static Transform Pointer;
+        // Laser origins per hand (indexed by VRHand); set by SPC
+        public static readonly Transform[] Pointers = new Transform[2];
+
+        // Hand that drives DFU windows: the last one whose trigger was pressed while a window was open
+        public static VRHand ActiveHand { get { return activeHandChosen ? activeHand : VRControls.Dominant; } }
+        static VRHand activeHand;
+        static bool activeHandChosen;
+
+        public static Transform Pointer
+        {
+            get
+            {
+                Transform pointer = Pointers[(int)ActiveHand];
+                return pointer != null ? pointer : Pointers[(int)VRControls.Dominant];
+            }
+        }
 
         // The live DaggerfallUI, captured in its Awake (see VRUITrackInstancePatch)
         public static DaggerfallUI TrackedUI;
@@ -60,7 +74,15 @@ namespace DFUVR
             Active = false;
             ScrollTick = 0;
 
-            bool pressed = VRControls.TriggerHeld(VRControls.Dominant) || VRControls.Get(VRAction.MenuSelect);
+            // Pulling the other hand's trigger hands the laser over (not in the middle of a drag)
+            VRHand other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
+            if (!wasButton && Pointers[(int)other] != null && VRControls.TriggerDown(other) && IsUIOpen())
+            {
+                activeHand = other;
+                activeHandChosen = true;
+            }
+
+            bool pressed = VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
             bool pressed1 = VRControls.Get(VRAction.MenuInfo);
 
             if (Pointer != null && Var.isCalibrated && IsUIOpen())
