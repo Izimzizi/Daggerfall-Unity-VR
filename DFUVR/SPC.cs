@@ -187,6 +187,7 @@ namespace DFUVR
             Vector3 origin = pointer.position;
             Vector3 direction = pointer.forward;
             bool hit = false;
+            bool poking = false;
             Vector3 hitPoint = Vector3.zero;
 
             if (Var.fStartMenu)
@@ -202,12 +203,20 @@ namespace DFUVR
                 {
                     hit = true;
                     hitPoint = QuickMenu.HitPoint;
+                    if (QuickMenu.Poking)
+                        poking = true;
                 }
             }
             else if (VRUIInput.Active)
             {
                 hit = true;
                 hitPoint = VRUIInput.HitPoint;
+                if (VRUIInput.PokeActive)
+                {
+                    poking = true;
+                    pressed = VRUIInput.Button;
+                    direction = VRUIInput.PokeNormal;
+                }
             }
             else if (Var.isCalibrated)
             {
@@ -217,9 +226,17 @@ namespace DFUVR
             }
 
             bool visible = Var.fStartMenu || !Var.isCalibrated || VRUIInput.IsUIOpen() || quickMenu;
-            lineRenderer.enabled = visible;
+            if (visible)
+                PokeUGUIButtons();
+            lineRenderer.enabled = visible && !poking;
             if (!visible)
             {
+                dot.gameObject.SetActive(false);
+                return;
+            }
+            if (poking)
+            {
+                // Finger poke: no beam and no dot
                 dot.gameObject.SetActive(false);
                 return;
             }
@@ -237,6 +254,48 @@ namespace DFUVR
                 dot.rotation = Quaternion.LookRotation(direction);
                 dot.localScale = Vector3.one * (pressed ? DotSize * 0.75f : DotSize);
                 dotMaterial.color = pressed ? DotPressedColor : DotColor;
+            }
+        }
+
+        // Fingertip press on uGUI buttons with colliders (VR keyboard, panel bar, setup menu).
+        // Clicks once when a fingertip enters a button; it has to leave before it can click again.
+        readonly Collider[] pokeOverlap = new Collider[8];
+        readonly Collider[] pokedButton = new Collider[2];
+        const float PokeRadius = 0.008f;
+
+        void PokeUGUIButtons()
+        {
+            for (int h = 0; h < 2; h++)
+            {
+                Vector3 tip;
+                Collider touching = null;
+                // Only a pointing hand (grip held) pokes
+                if (VRControls.Grip((VRHand)h) && HandSkeleton.TryGetFingertip((VRHand)h, out tip))
+                {
+                    int count = Physics.OverlapSphereNonAlloc(tip, PokeRadius, pokeOverlap, ~0, QueryTriggerInteraction.Collide);
+                    for (int i = 0; i < count && touching == null; i++)
+                    {
+                        GameObject target = pokeOverlap[i].gameObject;
+                        if (target.GetComponent<Button>() != null || target.GetComponent<Dropdown>() != null)
+                            touching = pokeOverlap[i];
+                    }
+                }
+                if (touching != null && touching != pokedButton[h])
+                {
+                    Button button = touching.GetComponent<Button>();
+                    if (button != null)
+                    {
+                        button.onClick.Invoke();
+                    }
+                    else
+                    {
+                        Dropdown dropdown = touching.GetComponent<Dropdown>();
+                        dropdown.value = (dropdown.value + 1) % dropdown.options.Count;
+                        dropdown.RefreshShownValue();
+                    }
+                    VRControls.Haptic((VRHand)h, 0.02f, 0.5f);
+                }
+                pokedButton[h] = touching;
             }
         }
 

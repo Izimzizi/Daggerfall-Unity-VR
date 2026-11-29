@@ -131,6 +131,9 @@
     <Compile Include="VRInput\VRControls.cs" />
     <Compile Include="VRInput\XRInputBackend.cs" />
     <Compile Include="VRUI\QuickMenu.cs" />
+    <Compile Include="VRUI\HandSkeleton.cs" />
+    <Compile Include="VRUI\PanelGrab.cs" />
+    <Compile Include="VRUI\VRToast.cs" />
     <Compile Include="VRUI\UIInputPatches.cs" />
     <Compile Include="VRUI\UITextureBinder.cs" />
     <Compile Include="VRUI\VRKeyboardInput.cs" />

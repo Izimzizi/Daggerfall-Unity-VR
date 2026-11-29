@@ -49,6 +49,7 @@ namespace DFUVR
             meshRenderer.material = wMat;
             MeshCollider collider = vrui.AddComponent<MeshCollider>();
             collider.convex = true;
+            vrui.AddComponent<PanelGrab>();
             if (!Var.fStartMenu)
             {
                 if (Var.isFirst)
@@ -76,11 +77,7 @@ namespace DFUVR
 
                     // Same panel as in game: DFU's UI is rendered into it (Calibrate below), sized by screen aspect
                     Transform head = Camera.main.transform;
-                    Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
-                    if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
-                    forward.Normalize();
-                    vrui.transform.position = head.position + forward * StartupPanelDistance;
-                    vrui.transform.rotation = Quaternion.LookRotation(forward);
+                    PanelGrab.PlaceInFront(vrui.transform, head, PanelGrab.DefaultDistance);
                     float startupAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
                     vrui.transform.localScale = new Vector3(UIPanelHeight * startupAspect, UIPanelHeight, 1);
 
@@ -297,7 +294,6 @@ namespace DFUVR
         // Height of the in-game UI panel in meters; width follows the screen aspect
         public const float UIPanelHeight = 1.08f;
         // Distance of the startup-screen panel from the head, in meters
-        const float StartupPanelDistance = 1.6f;
 
         public static IEnumerator CalibrateDelayed()
         {

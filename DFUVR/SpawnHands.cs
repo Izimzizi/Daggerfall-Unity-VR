@@ -16,6 +16,22 @@ namespace DFUVR
         public static GameObject rHand;
         public static GameObject lHand;
 
+        // SteamVR hand skeletons (shown in menus, used for fingertip poking). Var.leftHand/rightHand
+        // track the physical left/right controllers, whatever the handedness setting.
+        static void CreateHandSkeletons(Transform left, Transform right, GameObject controllerPrefab)
+        {
+            HandSkeleton.Create(left, VRHand.Left);
+            HandSkeleton.Create(right, VRHand.Right);
+            SetSkeletonTemplate(controllerPrefab);
+        }
+
+        static void SetSkeletonTemplate(GameObject controllerPrefab)
+        {
+            Renderer renderer = controllerPrefab != null ? controllerPrefab.GetComponentInChildren<Renderer>() : null;
+            if (renderer != null && renderer.sharedMaterial != null)
+                HandSkeleton.Template = renderer.sharedMaterial;
+        }
+
         // Controller models for screens without the game's VR rig (title menu): tracked hands under the given tracking space
         internal static void SpawnTitleControllers(Transform trackingSpace)
         {
@@ -29,7 +45,9 @@ namespace DFUVR
                 tracked.AddComponent<TrackedPoseDriver>().SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController,
                     hand == VRHand.Left ? TrackedPoseDriver.TrackedPose.LeftPose : TrackedPoseDriver.TrackedPose.RightPose);
                 CreateControllerModel(hand + "ControllerModel", tracked.transform, hand, controllerPrefab);
+                HandSkeleton.Create(tracked.transform, hand);
             }
+            SetSkeletonTemplate(controllerPrefab);
             assetBundle.Unload(false);
         }
 
@@ -102,6 +120,7 @@ namespace DFUVR
             // of the connected controller; the bundled Vive wand is only a fallback.
             rHand = CreateControllerModel("RightControllerModel", Var.rightHand.transform, VRHand.Right, controllerPrefab);
             lHand = CreateControllerModel("LeftControllerModel", Var.leftHand.transform, VRHand.Left, controllerPrefab);
+            CreateHandSkeletons(Var.leftHand.transform, Var.rightHand.transform, controllerPrefab);
             Var.InitModels();
 
 

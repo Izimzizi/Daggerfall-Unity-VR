@@ -39,7 +39,7 @@ namespace DFUVR
             return false;
         }
 
-        static bool IsModObject(Transform t)
+        internal static bool IsModObject(Transform t)
         {
             Transform vrParent = Var.VRParent != null ? Var.VRParent.transform : null;
             for (; t != null; t = t.parent)

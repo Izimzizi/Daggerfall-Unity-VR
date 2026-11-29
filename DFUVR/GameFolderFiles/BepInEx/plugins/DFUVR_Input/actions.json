@@ -169,6 +169,18 @@
       "name": "/actions/hands/out/haptic",
       "type": "vibration",
       "requirement": "optional"
+    },
+    {
+      "name": "/actions/hands/in/skeleton_left",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/left",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/hands/in/skeleton_right",
+      "type": "skeleton",
+      "skeleton": "/skeleton/hand/right",
+      "requirement": "optional"
     }
   ],
   "action_sets": [
@@ -220,6 +232,8 @@
       "/actions/hands/in/pointer": "Laser Pointer Pose",
       "/actions/hands/in/raw_pose": "Controller Raw Pose",
       "/actions/hands/out/haptic": "Haptics",
+      "/actions/hands/in/skeleton_left": "Left Hand Skeleton",
+      "/actions/hands/in/skeleton_right": "Right Hand Skeleton",
       "/actions/game/in/run": "Run",
       "/actions/game/in/crouch": "Crouch",
       "/actions/game/in/jump": "Jump",
