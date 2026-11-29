@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Hands in menus**: while a menu or the quick menu is open, SteamVR's hand pose is drawn around your controller, following your fingers on controllers that track them.
 - **Press buttons with your finger**: hold grip to point, then push your fingertip into a menu, the quick menu or the VR keyboard. An open hand touching the panel doesn't press anything.
 - **Move the menu panel**: grip one of its edges with your controller and carry it. A **Recenter** button above the panel puts it back in front of you.
+- **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, and the compass appears at the top of your view. It turns with your head.
 - **On-screen messages in VR**: messages the game shows in the middle of the screen, such as the current interaction mode, appear on a banner in front of you.
 - **Calibration** from the quick menu:
   - automatic height (stand straight and press the button)
@@ -27,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Menus are within reach**: the menu panel opens about 60 cm in front of you, a little below eye level, and the VR keyboard sits just below it.
 - **No more black borders**: menus show only the game's window area. Gaps in windows like the spellbook, and the backdrop of the rest window, are see-through.
 - Your drawn weapon is hidden while a menu is open, and gripping in a menu no longer draws or sheathes it.
+- **Wrist HUD**: health, fatigue and magicka on your left forearm are now cut straight from the game's HUD. They're shown from the start, stay visible in menus, and follow the large HUD setting. The compass moved from the right wrist to the lookout gesture.
+- **Menus show only what they draw**: small windows like the pause menu or spellbook are cropped to their own size, so you grab them by their visible edges. The game's HUD no longer shows underneath menus.
 - **Your Daggerfall Unity key bindings are no longer overwritten.** There's no need to back up `KeyBinds.txt` any more.
 - Toggle run is on by default.
 

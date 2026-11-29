@@ -1,5 +1,7 @@
 using DaggerfallWorkshop.Game;
 using UserInterfaceWindow = DaggerfallWorkshop.Game.UserInterface.UserInterfaceWindow;
+using Panel = DaggerfallWorkshop.Game.UserInterface.Panel;
+using BaseScreenComponent = DaggerfallWorkshop.Game.UserInterface.BaseScreenComponent;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,8 +18,8 @@ namespace DFUVR
     //   left for pointing and poking.
     //   A bar above the panel has a Recenter button.
     // - The drawn weapon is hidden, and the VR keyboard is placed below the panel at a reachable size.
-    // When no menu is open the original scale, UVs and keyboard parenting are restored, because the
-    // wrist HUD films the parked quad with cameras at fixed positions (see HUD.cs).
+    // When no menu is open the panel is hidden, and its original scale, mesh, material and keyboard
+    // parenting are restored.
     // Lives on the VRUI object.
     public class PanelGrab : MonoBehaviour
     {
@@ -48,8 +50,14 @@ namespace DFUVR
         Vector3 hiddenScale;
         Rect appliedCrop = new Rect(0, 0, 1, 1);
 
-        // Crop in layout UV space (0..1, v up) that the panel currently shows; read by VRUIInput
+        // Crop in layout UV space (0..1, v up): the window's native panel, which the panel's full frame
+        // stands for; read by VRUIInput
         public static Rect Crop = new Rect(0, 0, 1, 1);
+        // The part of that frame actually drawn and shown (0..1 across the frame, v up). Floating windows
+        // (pause menu, spellbook) only cover part of their native panel; the rest isn't shown, grabbed or
+        // pointed at.
+        public static Rect Content = new Rect(0, 0, 1, 1);
+        Rect appliedContent = new Rect(0, 0, 1, 1);
 
         int grabHand = -1;
         Vector3 grabLocalPosition;
@@ -158,11 +166,13 @@ namespace DFUVR
                 hiddenScale = transform.localScale;
                 DetachKeyboard();
             }
+            SetPanelVisible(true);
             UseTransparentMaterial(true);
             ClearBlackBackground();
-            Rect crop = WindowCrop();
-            if (crop != appliedCrop || meshFilter == null || meshFilter.sharedMesh != displayQuad)
-                ApplyCrop(crop);
+            Rect content;
+            Rect crop = WindowCrop(out content);
+            if (crop != appliedCrop || content != appliedContent || meshFilter == null || meshFilter.sharedMesh != displayQuad)
+                ApplyCrop(crop, content);
 
             // Height fixed; width from the shown area's aspect in layout pixels
             float aspect = crop.height > 0 && Screen.height > 0
@@ -177,10 +187,13 @@ namespace DFUVR
 
         void Hide()
         {
+            // Nothing needs to see the parked panel (the wrist HUD reads the texture itself). Only the
+            // renderer goes: the UserInterfaceRenderTarget on this object keeps DFU drawing the texture.
+            SetPanelVisible(false);
             if (!shown) return;
             shown = false;
             transform.localScale = hiddenScale;
-            ApplyCrop(new Rect(0, 0, 1, 1));
+            ApplyCrop(new Rect(0, 0, 1, 1), new Rect(0, 0, 1, 1));
             UseTransparentMaterial(false);
             AttachKeyboard();
         }
@@ -197,9 +210,11 @@ namespace DFUVR
                 window.ParentPanel.BackgroundColor = Color.clear;
         }
 
-        // The top DFU window's native panel, in layout UV space. Whole panel when there is none.
-        static Rect WindowCrop()
+        // The top DFU window's native panel, in layout UV space (whole texture when there is none), and
+        // the part of it the window draws in (see Content)
+        static Rect WindowCrop(out Rect content)
         {
+            content = new Rect(0, 0, 1, 1);
             DaggerfallUI ui = VRUIInput.TrackedUI;
             if (ui == null || ui.UserInterfaceManager == null || Screen.width <= 0 || Screen.height <= 0)
                 return new Rect(0, 0, 1, 1);
@@ -209,12 +224,49 @@ namespace DFUVR
             Rect r = window.NativePanel.Rectangle;
             if (r.width < 8f || r.height < 8f)
                 return new Rect(0, 0, 1, 1);
+            content = ContentOf(window.NativePanel, r);
             // Layout pixels are top-left based; UVs are bottom-up
             float x = Mathf.Clamp01(r.x / Screen.width);
             float w = Mathf.Clamp01(r.width / Screen.width);
             float h = Mathf.Clamp01(r.height / Screen.height);
             float y = Mathf.Clamp01(1f - (r.y + r.height) / Screen.height);
             return new Rect(x, y, Mathf.Min(w, 1f - x), Mathf.Min(h, 1f - y));
+        }
+
+        // A native panel with a background of its own is drawn in full. Otherwise only its children are
+        // (the pause menu's box, the spellbook's page): their bounds, relative to the native panel.
+        static Rect ContentOf(Panel native, Rect nativeRect)
+        {
+            Rect whole = new Rect(0, 0, 1, 1);
+            if (native.BackgroundTexture != null || native.BackgroundColor.a > 0.01f)
+                return whole;
+            bool any = false;
+            Rect r = default(Rect);
+            foreach (BaseScreenComponent child in native.Components)
+            {
+                if (!child.Enabled) continue;
+                Rect c = child.Rectangle;
+                if (c.width < 1f || c.height < 1f) continue;
+                r = any ? Rect.MinMaxRect(Mathf.Min(r.xMin, c.xMin), Mathf.Min(r.yMin, c.yMin), Mathf.Max(r.xMax, c.xMax), Mathf.Max(r.yMax, c.yMax)) : c;
+                any = true;
+            }
+            if (!any) return whole;
+            // Into the native panel, with a pixel of slack for borders
+            float xMin = Mathf.Clamp01((r.xMin - 1f - nativeRect.xMin) / nativeRect.width);
+            float xMax = Mathf.Clamp01((r.xMax + 1f - nativeRect.xMin) / nativeRect.width);
+            // Layout y grows down; content v grows up
+            float vMin = Mathf.Clamp01(1f - (r.yMax + 1f - nativeRect.yMin) / nativeRect.height);
+            float vMax = Mathf.Clamp01(1f - (r.yMin - 1f - nativeRect.yMin) / nativeRect.height);
+            if (xMax - xMin < 0.02f || vMax - vMin < 0.02f) return whole;
+            return Rect.MinMaxRect(xMin, vMin, xMax, vMax);
+        }
+
+        // The content area in the panel's local space (x, y on the front face)
+        Rect ContentLocal()
+        {
+            return Rect.MinMaxRect(
+                Mathf.Lerp(meshBounds.min.x, meshBounds.max.x, Content.xMin), Mathf.Lerp(meshBounds.min.y, meshBounds.max.y, Content.yMin),
+                Mathf.Lerp(meshBounds.min.x, meshBounds.max.x, Content.xMax), Mathf.Lerp(meshBounds.min.y, meshBounds.max.y, Content.yMax));
         }
 
         // While shown, the panel displays a single quad on the board's front face instead of the board:
@@ -225,10 +277,12 @@ namespace DFUVR
         // UVs: they are flipped vertically, which its own shader undoes but the transparent one doesn't.
         Mesh boardMesh, displayQuad;
 
-        void ApplyCrop(Rect crop)
+        void ApplyCrop(Rect crop, Rect content)
         {
             appliedCrop = crop;
             Crop = crop;
+            appliedContent = content;
+            Content = content;
             if (meshFilter == null) return;
             if (boardMesh == null)
             {
@@ -243,13 +297,21 @@ namespace DFUVR
                 return;
             }
             if (displayQuad == null) displayQuad = BuildQuad();
+            // The quad covers just the content part of the frame, showing that part of the texture
             Vector2[] ab = { new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0) };
+            Vector3[] vertices = new Vector3[4];
             Vector2[] uvs = new Vector2[4];
+            float z = meshBounds.min.z;
             for (int i = 0; i < 4; i++)
             {
-                uvs[i] = new Vector2(crop.x + ab[i].x * crop.width, crop.y + ab[i].y * crop.height);
+                float a = content.x + ab[i].x * content.width;
+                float b = content.y + ab[i].y * content.height;
+                vertices[i] = new Vector3(Mathf.Lerp(meshBounds.min.x, meshBounds.max.x, a), Mathf.Lerp(meshBounds.min.y, meshBounds.max.y, b), z);
+                uvs[i] = new Vector2(crop.x + a * crop.width, crop.y + b * crop.height);
             }
+            displayQuad.vertices = vertices;
             displayQuad.uv = uvs;
+            displayQuad.RecalculateBounds();
             meshFilter.sharedMesh = displayQuad;
         }
 
@@ -277,8 +339,14 @@ namespace DFUVR
         MeshRenderer panelRenderer;
         Material opaqueMaterial, transparentMaterial;
 
+        void SetPanelVisible(bool visible)
+        {
+            if (panelRenderer == null) panelRenderer = GetComponent<MeshRenderer>();
+            if (panelRenderer != null && panelRenderer.enabled != visible) panelRenderer.enabled = visible;
+        }
+
         // Swaps between the panel's own (opaque) material and an alpha-blended copy showing the same
-        // texture. The opaque one is what UITextureBinder keeps up to date, and what the HUD films.
+        // texture. The opaque one is what UITextureBinder keeps up to date.
         void UseTransparentMaterial(bool transparent)
         {
             if (panelRenderer == null) panelRenderer = GetComponent<MeshRenderer>();
@@ -358,7 +426,8 @@ namespace DFUVR
         {
             if (!keyboardDetached || Var.keyboard == null) return;
             Transform k = Var.keyboard.transform;
-            Vector3 bottom = transform.TransformPoint(new Vector3(meshBounds.center.x, meshBounds.min.y, meshBounds.center.z));
+            Rect area = ContentLocal();
+            Vector3 bottom = transform.TransformPoint(new Vector3(area.center.x, area.yMin, meshBounds.min.z));
             // Toward the viewer is the panel's -Z
             k.position = bottom - transform.up * KeyboardBelow - transform.forward * KeyboardToward;
             k.rotation = transform.rotation * Quaternion.Euler(KeyboardTilt, 0f, 0f);
@@ -401,13 +470,15 @@ namespace DFUVR
         bool CanGrab(VRHand hand, Transform pointer)
         {
             Vector3 point = pointer.parent != null ? pointer.parent.position : pointer.position;
-            Vector3 center = transform.TransformPoint(meshBounds.center);
+            // Edges of what is shown (Content), not of the window's whole native panel
+            Rect area = ContentLocal();
+            Vector3 center = transform.TransformPoint(new Vector3(area.center.x, area.center.y, meshBounds.min.z));
             Vector3 offset = point - center;
             if (Mathf.Abs(Vector3.Dot(offset, transform.forward)) > GrabReach) return false;
 
             Vector3 scale = transform.lossyScale;
-            float halfWidth = meshBounds.extents.x * Mathf.Abs(scale.x);
-            float halfHeight = meshBounds.extents.y * Mathf.Abs(scale.y);
+            float halfWidth = area.width * 0.5f * Mathf.Abs(scale.x);
+            float halfHeight = area.height * 0.5f * Mathf.Abs(scale.y);
             float x = Mathf.Abs(Vector3.Dot(offset, transform.right));
             float y = Mathf.Abs(Vector3.Dot(offset, transform.up));
             bool withinOuter = x <= halfWidth + EdgeOutside && y <= halfHeight + EdgeOutside;
@@ -421,7 +492,8 @@ namespace DFUVR
             PlaceKeyboard();
             if (bar == null || !bar.gameObject.activeSelf) return;
             // Just above the panel's top edge, same orientation. Not a child: the panel is scaled non-uniformly.
-            Vector3 topCenter = transform.TransformPoint(new Vector3(meshBounds.center.x, meshBounds.max.y, meshBounds.center.z));
+            Rect area = ContentLocal();
+            Vector3 topCenter = transform.TransformPoint(new Vector3(area.center.x, area.yMax, meshBounds.min.z));
             bar.position = topCenter + transform.up * (BarHeight * BarScale * 0.5f + 0.01f);
             bar.rotation = transform.rotation;
         }

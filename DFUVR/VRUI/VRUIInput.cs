@@ -121,7 +121,7 @@ namespace DFUVR
             if (!PokeActive && panelUsable && Pointer != null)
             {
                 RaycastHit hit;
-                if (col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance))
+                if (col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance) && InContent(HitToUV(hit.point), 0f))
                 {
                     Cursor = ToCursor(HitToUV(hit.point));
                     HitPoint = hit.point;
@@ -198,7 +198,7 @@ namespace DFUVR
                 if (!continuing && depth <= 0f) continue;
                 Vector3 onPanel = tip - normal * depth;
                 Vector2 uv = HitToUV(onPanel);
-                if (uv.x < -PokeMargin || uv.x > 1f + PokeMargin || uv.y < -PokeMargin || uv.y > 1f + PokeMargin) continue;
+                if (!InContent(uv, PokeMargin)) continue;
                 if (depth < bestDepth)
                 {
                     found = true;
@@ -272,8 +272,9 @@ namespace DFUVR
                 if (vrui != null)
                 {
                     panelCollider = vrui.GetComponent<MeshCollider>();
-                    MeshFilter filter = vrui.GetComponent<MeshFilter>();
-                    panelBounds = filter != null && filter.sharedMesh != null ? filter.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
+                    // The collider keeps the board mesh; the renderer's mesh changes while a window is shown
+                    MeshCollider meshCollider = panelCollider as MeshCollider;
+                    panelBounds = meshCollider != null && meshCollider.sharedMesh != null ? meshCollider.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
                 }
             }
             return panelCollider;
@@ -287,6 +288,13 @@ namespace DFUVR
             float u = Mathf.InverseLerp(panelBounds.min.x, panelBounds.max.x, local.x);
             float v = Mathf.InverseLerp(panelBounds.min.y, panelBounds.max.y, local.y);
             return new Vector2(u, v);
+        }
+
+        // Whether a panel UV falls on the shown part of the window (PanelGrab.Content), with some slack
+        static bool InContent(Vector2 uv, float margin)
+        {
+            Rect c = PanelGrab.Content;
+            return uv.x >= c.xMin - margin && uv.x <= c.xMax + margin && uv.y >= c.yMin - margin && uv.y <= c.yMax + margin;
         }
 
         // Panel UV -> DFU layout pixels (top-left origin). The panel may show only part of the UI
