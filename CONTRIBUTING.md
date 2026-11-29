@@ -68,14 +68,21 @@ Generated files: the SteamVR manifest and bindings in `DFUVR/GameFolderFiles/Bep
 3. The description covers:
    - **What** changed, and **why**.
    - **Tested:** headset, controller, what was played, and what was *not* tested.
-   - **Settings or files** the player has to update (new `Settings.txt` lines, new files in `GameFolderFiles`, rebinding in SteamVR).
-4. CI (`.github/workflows/windows64.yml`) must pass.
-5. Mark it ready for review once it has been tested in the headset.
-6. Merge with **squash and merge**, so `main` gets one clean commit per change. Use a regular merge only when the individual commits are worth keeping.
+   - **Upgrading:** anything a player has to do that the release download can't do for them, like re-selecting a SteamVR binding. Copying files is never one: every release ships everything.
+4. Add your changes to `CHANGELOG.md` under `## [Unreleased]`, in words a player understands, using the sections Added, Changed, Fixed and Removed, plus Upgrading when needed. Pure refactors, docs and CI changes don't need an entry.
+5. CI (`.github/workflows/windows64.yml`) must pass.
+6. Mark it ready for review once it has been tested in the headset.
+7. Merge with **squash and merge**, so `main` gets one clean commit per change. Use a regular merge only when the individual commits are worth keeping.
 
 ## Releases
 
-A release is a tag on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. The CI artifact (`windows64`) is the package. Mention in the release notes anything players have to do: back up `KeyBinds.txt`, rebind in SteamVR, or new settings.
+A release is one complete download. Players extract the whole package into the game folder, overwriting existing files, and nothing else needs copying. That package is the CI artifact (`windows64`): `GameFolderFiles` (BepInEx, VRPatcher, the bundled WISA mod, asset bundles, SteamVR input files) plus `DFUVR.dll` and the README.
+
+1. On a `chore/release-vX.Y.Z` branch, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, start a new empty `## [Unreleased]` above it, and merge that through a PR.
+2. Tag the merge on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Create the GitHub release from the tag. Attach the `windows64` artifact from that commit's CI run, zipped. Use the version's `CHANGELOG.md` section as the release notes. GitHub's generated notes only list PR titles, so add them below it if you want the list.
+
+Version numbers: major for changes that break existing installs or settings, minor for new features, patch for fixes only.
 
 ## Rules for coding agents
 
