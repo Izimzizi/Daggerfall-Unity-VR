@@ -116,12 +116,28 @@ namespace DFUVR
 
 
 
+            if (goModel == null)
+                return;
+            MeshFilter arrowMesh = goModel.GetComponent<MeshFilter>();
+            if (arrowMesh != null && arrowMesh.sharedMesh != null)
+            {
+                ArrowModelAlign align = __instance.gameObject.AddComponent<ArrowModelAlign>();
+                align.model = goModel.transform;
+                align.centre = arrowMesh.sharedMesh.bounds.center;
+            }
+
             Collider handCollider = Var.rightHand.GetComponent<Collider>();
             Collider arrowCollider = goModel.GetComponent<Collider>();
 
             //TODO: put all the colliders in a list and for through them instead of this massive block
 
             Physics.IgnoreCollision(handCollider, arrowCollider);
+            Collider leftHandCollider = Var.leftHand != null ? Var.leftHand.GetComponent<Collider>() : null;
+            if (leftHandCollider != null)
+            {
+                Physics.IgnoreCollision(leftHandCollider, arrowCollider);
+                Physics.IgnoreCollision(leftHandCollider, __instance.GetComponent<Collider>());
+            }
             Physics.IgnoreCollision(GameObject.Find("PlayerAdvanced").GetComponent<Collider>(),arrowCollider);
             Physics.IgnoreCollision(handCollider, __instance.GetComponent<Collider>());
 
@@ -148,12 +164,7 @@ namespace DFUVR
     {
         static void Prefix(PlayerDeath __instance)
         {
-            if (Var.weaponObject != null)
-                Destroy(Var.weaponObject);
-
-            Var.currentWeaponName = null;
-            Hands.rHand.SetActive(true);
-            Hands.lHand.SetActive(true);
+            HeldWeapons.Clear();
         }
     }
 
@@ -793,6 +804,25 @@ namespace DFUVR
         }
     }
     //fixes Arrow and spell directions
+    // Keeps an arrow's model on the missile's path. DFU puts the model's origin (at the arrow's tip) on the
+    // missile, and in VR it was drawn well to the side of where the missile really flies and hits. Every
+    // frame the model's mesh is centred on the missile instead.
+    public class ArrowModelAlign : MonoBehaviour
+    {
+        public Transform model;
+        public Vector3 centre;   // the mesh's centre in its own space
+
+        void LateUpdate()
+        {
+            if (model == null)
+            {
+                Destroy(this);
+                return;
+            }
+            model.position = transform.position - (model.TransformPoint(centre) - model.position);
+        }
+    }
+
     [HarmonyPatch(typeof(DaggerfallMissile), "GetAimDirection")]
     public class MissileDirectionPatch
     {
@@ -812,7 +842,7 @@ namespace DFUVR
 
             if (caster == GameManager.Instance.PlayerEntityBehaviour)
             {
-                aimDirection = Var.rightHand.transform.forward;
+                aimDirection = (Var.leftHanded ? Var.leftHand : Var.rightHand).transform.forward;
             }
             else if (enemySenses != null)
             {
@@ -853,7 +883,7 @@ namespace DFUVR
             Vector3 aimPosition = caster.transform.position;
             if (caster == GameManager.Instance.PlayerEntityBehaviour)
             {
-                aimPosition = Var.rightHand.transform.position;
+                aimPosition = (Var.leftHanded ? Var.leftHand : Var.rightHand).transform.position;
             }
             
 
@@ -925,6 +955,9 @@ namespace DFUVR
             DaggerfallUnityItem currentRightHandWeapon = (DaggerfallUnityItem)AccessTools.Field(typeof(WeaponManager), "currentRightHandWeapon").GetValue(__instance);
             DaggerfallUnityItem currentLeftHandWeapon = (DaggerfallUnityItem)AccessTools.Field(typeof(WeaponManager), "currentLeftHandWeapon").GetValue(__instance);
             #endregion
+            // Pixel-art bows are drawn by hand instead (BowDraw)
+            if (BowDraw.Held != null)
+                return;
             if (!__instance.Sheathed) {
                 if (__instance.ScreenWeapon.WeaponType == WeaponTypes.Bow)
                 {
@@ -937,6 +970,11 @@ namespace DFUVR
                             // Remove arrow
                             ItemCollection playerItems = playerEntity.Items;
                             DaggerfallUnityItem arrow = playerItems.GetItem(ItemGroups.Weapons, (int)Weapons.Arrow, allowQuestItem: false, priorityToConjured: true);
+                            if (arrow == null)
+                            {
+                                Destroy(missile.gameObject);
+                                return;
+                            }
                             bool isArrowSummoned = arrow.IsSummoned;
                             playerItems.RemoveOne(arrow);
 
@@ -958,25 +996,17 @@ namespace DFUVR
     [HarmonyPatch(typeof(WeaponManager), "WeaponDamage")]
     public class ExperiencePatch : MonoBehaviour
     {
+        // The weapon that hit, not DFU's active hand: in VR both hands' weapons (and arrows) hit
         [HarmonyPostfix]
-        static void Postfix(WeaponManager __instance)
+        static void Postfix(WeaponManager __instance, DaggerfallUnityItem strikingWeapon)
         {
-            
             PlayerEntity playerEntity = (PlayerEntity)AccessTools.Field(typeof(WeaponManager), "playerEntity").GetValue(__instance);
-            DaggerfallUnityItem currentRightHandWeapon = (DaggerfallUnityItem)AccessTools.Field(typeof(WeaponManager), "currentRightHandWeapon").GetValue(__instance);
-            DaggerfallUnityItem currentLeftHandWeapon = (DaggerfallUnityItem)AccessTools.Field(typeof(WeaponManager), "currentLeftHandWeapon").GetValue(__instance);
-            bool usingRightHand = (bool)AccessTools.Field(typeof(WeaponManager), "usingRightHand").GetValue(__instance);
-            if (__instance.ScreenWeapon.WeaponType == WeaponTypes.Melee || __instance.ScreenWeapon.WeaponType == WeaponTypes.Werecreature)
+            if (strikingWeapon == null)
                 playerEntity.TallySkill(DFCareer.Skills.HandToHand, 1);
-            else if (usingRightHand && (currentRightHandWeapon != null))
-                playerEntity.TallySkill(currentRightHandWeapon.GetWeaponSkillID(), 1);
-            else if (currentLeftHandWeapon != null)
-                playerEntity.TallySkill(currentLeftHandWeapon.GetWeaponSkillID(), 1);
-
+            else
+                playerEntity.TallySkill(strikingWeapon.GetWeaponSkillID(), 1);
             playerEntity.TallySkill(DFCareer.Skills.CriticalStrike, 1);
-            //Plugin.LoggerInstance.LogInfo("Experience probably granted");
         }
-    
     }
 
 
@@ -984,77 +1014,11 @@ namespace DFUVR
     [HarmonyPatch(typeof(WeaponManager), "ToggleSheath")]
     public class CorrectWeaponPatch : MonoBehaviour
     {
+        // Rebuilds what both hands hold (HeldWeapons)
         [HarmonyPostfix]
         internal static void Postfix(WeaponManager __instance)
         {
-            if (Var.weaponObject != null)
-                Destroy(Var.weaponObject);
-
-            DaggerfallUnityItem rightHandItem = GameManager.Instance.PlayerEntity.ItemEquipTable.GetItem(EquipSlots.RightHand);
-            //DaggerfallUnityItem daggerfallUnityItem = playerEntity.ItemEquipTable.GetItem(EquipSlots.LeftHand);
-
-            if (rightHandItem == null)
-            {
-                Var.currentWeaponName = null;
-
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = true;
-                Hands.rHand.SetActive(true);
-                Hands.lHand.SetActive(true);
-                return;
-            }
-
-            Var.currentWeaponName = rightHandItem.LongName ?? "";
-
-            // DaggerfallUnityItem.GetWeaponType() is a hook for modded item classes and returns None for
-            // every vanilla weapon, which picked the Sheath model (WeaponTypes.None). ItemHelper resolves the real type.
-            WeaponTypes weaponType = DaggerfallUnity.Instance.ItemHelper.ConvertItemToAPIWeaponType(rightHandItem);
-
-            HandObject currentHandObject = null;
-            if (weaponType != WeaponTypes.Bow && Var.handObjectsByName.ContainsKey(Var.currentWeaponName))
-                currentHandObject = Var.handObjectsByName[Var.currentWeaponName];
-            else if (weaponType == WeaponTypes.None || !Var.handObjects.TryGetValue(weaponType, out currentHandObject))
-            {
-                Plugin.LoggerInstance.LogWarning("No hand model for '" + Var.currentWeaponName + "' (" + weaponType + "); showing the controllers");
-                Var.currentWeaponName = null;
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = true;
-                Hands.rHand.SetActive(true);
-                Hands.lHand.SetActive(true);
-                return;
-            }
-
-            GameObject tempObject = currentHandObject.gameObject;
-
-            Var.weaponObject = Instantiate(tempObject);
-            Var.weaponObject.GetComponent<Collider>().enabled = true;
-
-            if (__instance.Sheathed)
-            {
-                Var.weaponObject.GetComponent<Collider>().enabled = false;
-                Var.weaponObject.transform.SetParent(Var.sheathObject.transform);
-
-                Var.weaponObject.transform.localPosition = currentHandObject.sheatedPositionOffset;
-                Var.weaponObject.transform.localRotation = currentHandObject.sheatedRotationOffset;
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = currentHandObject.renderSheated;
-
-                Hands.rHand.SetActive(true);
-                Hands.lHand.SetActive(true);
-            }
-            else
-            {
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = true;
-
-                if (Var.leftHanded)
-                    Var.weaponObject.transform.SetParent(Var.leftHand.transform);
-                else
-                    Var.weaponObject.transform.SetParent(Var.rightHand.transform);
-
-                Var.weaponObject.transform.localPosition = currentHandObject.unsheatedPositionOffset;
-                Var.weaponObject.transform.localRotation = currentHandObject.unsheatedRotationOffset;
-                Var.weaponObject.SetActive(true);
-
-                Hands.rHand.SetActive(false);
-                Hands.lHand.SetActive(false);
-            }
+            HeldWeapons.Refresh(__instance);
         }
     }
 
@@ -1064,9 +1028,8 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(WeaponManager __instance)
         {
-            DaggerfallUnityItem rightHandItem = GameManager.Instance.PlayerEntity.ItemEquipTable.GetItem(EquipSlots.RightHand);
-            if (rightHandItem == null || rightHandItem.LongName != Var.currentWeaponName)
-                CorrectWeaponPatch.Postfix(__instance);
+            if (HeldWeapons.Changed(__instance))
+                HeldWeapons.Refresh(__instance);
         }
     }
 

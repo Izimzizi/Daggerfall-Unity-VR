@@ -435,29 +435,40 @@ namespace DFUVR
 
         #endregion
 
-        // The drawn weapon is hidden while a menu is open, so it doesn't poke through the panel
+        // The drawn weapons are hidden while a menu is open, so they don't poke through the panel
         // or get in the way of the hands. Sheathed weapons (on the body) stay visible.
-        GameObject hiddenWeapon;
+        GameObject hiddenWeapon, hiddenOffWeapon;
 
         void HideWeaponWhile(bool hide)
         {
             if (hide)
             {
-                GameObject weapon = Var.weaponObject;
-                if (hiddenWeapon == null && weapon != null && weapon.activeSelf && weapon.transform.parent != null &&
-                    (IsHand(weapon.transform.parent, Var.rightHand) || IsHand(weapon.transform.parent, Var.leftHand)))
+                if (hiddenWeapon == null && InHand(Var.weaponObject))
                 {
-                    hiddenWeapon = weapon;
-                    weapon.SetActive(false);
+                    hiddenWeapon = Var.weaponObject;
+                    hiddenWeapon.SetActive(false);
+                }
+                if (hiddenOffWeapon == null && InHand(Var.offHandWeaponObject))
+                {
+                    hiddenOffWeapon = Var.offHandWeaponObject;
+                    hiddenOffWeapon.SetActive(false);
                 }
             }
-            else if (hiddenWeapon != null)
+            else
             {
-                // Only restore it if it is still the equipped one (it may have been swapped in the inventory)
-                if (hiddenWeapon == Var.weaponObject)
+                // Only restore them if they're still the equipped ones (they may have been swapped in the inventory)
+                if (hiddenWeapon != null && hiddenWeapon == Var.weaponObject)
                     hiddenWeapon.SetActive(true);
-                hiddenWeapon = null;
+                if (hiddenOffWeapon != null && hiddenOffWeapon == Var.offHandWeaponObject)
+                    hiddenOffWeapon.SetActive(true);
+                hiddenWeapon = hiddenOffWeapon = null;
             }
+        }
+
+        static bool InHand(GameObject weapon)
+        {
+            return weapon != null && weapon.activeSelf && weapon.transform.parent != null &&
+                (IsHand(weapon.transform.parent, Var.rightHand) || IsHand(weapon.transform.parent, Var.leftHand));
         }
 
         static bool IsHand(Transform t, GameObject hand)

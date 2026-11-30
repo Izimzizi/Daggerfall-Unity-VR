@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- **Debug: Weapons** page in the quick menu: gives you any weapon in any material and equips it, for checking held weapons quickly. **Remove Given** takes them away again.
+- **Pixel-art weapons**: the weapon in your hand is built from the game's own picture of it, as chunky blocks of pixels, so it looks like Daggerfall and matches its material (iron, elven, daedric...) and dye. Bows are held upright with the string toward you. Daggerfall's pictures leave out the pixels under the paper doll's hand and are cut off at the paper doll's edge, so touched-up copies can replace them: **Export Pixel Art** on the Debug: Weapons page writes the original pictures, a palette and a grip/direction/length file per weapon to `BepInEx/plugins/SpriteWeapons`, a picture there is used in place of the game's, and **Reload Pixel Art** picks up changes without restarting.
+- **Drawing bows**: the bow is held in your off hand. Pull the trigger with your other hand near the string, pull back and let go to shoot. The string follows your hand, the limbs bend, Daggerfall's own arrow lies on the string, and the arrow flies from where it lay, through the grip, faster the further you drew.
+- **Pixel-art shields**: bucklers, round, kite and tower shields are built from their paper-doll pictures and held face out on your off hand, at real sizes; put away, a shield hangs on your back. Daggerfall draws them at an angle, so they're reshaped into symmetric outlines (a buckler wide at the top and narrower at its flat bottom, a round shield with four spikes, a kite shield with horns and winged shoulders, and a teardrop tower shield; the kite and tower shields curve around your arm, and the buckler and kite shield show a mirrored half of Daggerfall's picture), and their back is a wooden side with a metal rim and leather straps instead of a copy of the face. They can be exported (straightened, with the back as its own picture) and touched up like the weapons. They only add armour, as in Daggerfall; they don't block.
+- **Put-away pixel weapons are shown on your body**: one-handed weapons hang hilt up at your sheath (an off-hand weapon on your other hip), and bows and weapons 1.1 m or longer lie across your back. Grip at the sheath as before, or reach over your shoulder to the grip of a weapon on your back, to draw.
+- **Dual wielding**: with weapons in both hand slots, both are in your hands at once, and each one hits with its own damage and trains its own skill. The right-hand slot goes in your main hand and the left-hand slot in your other hand (swapped in left-handed mode). The quick menu's Debug: Weapons page can give a weapon into the off hand (**Into: Off Hand**).
+- **Swinging flail**: the flail's chain and head swing freely with your hand's movement and gravity, and the head hits whatever it swings into.
 - **SteamVR Input**: every VR action has a name and can be rebound in SteamVR's controller binding screen. Default bindings are included for Steam Frame, Meta Touch, Valve Index and HTC Vive wands, and the defaults match across controllers. For example, clicking the left stick runs on every controller.
 - **Wrist quick menu** above your off hand, opened with the Quick Menu button or by holding Pause. It gives you the travel map, automap, journal, character sheet, spellbook, magic items, rest, transport, interaction modes, quick save and load, calibration and the pause menu.
 - **SteamVR controller models** for your actual controllers, in place of the Vive wand model.
@@ -34,10 +41,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Toggle run is on by default.
 
 ### Fixed
+- Flying arrows (yours and enemies') are drawn on their real path; the model showed well to the side of where they flew and hit.
+- Arrows now hit with the bow's damage (the bow that shot them wasn't recorded), and shooting with no arrows left no longer throws an error.
+- The drawn weapon now shows when it is in your left-hand slot, for example a bow with Daggerfall Unity's "bow in left hand" option.
 - Toggle run behaved like hold-to-run.
 - You could get stuck crouching: the stand-up check hit the mod's own hands and triggers.
 - Drawing a weapon from its sheath put the sheath in your hand, not the weapon.
 - Errors every frame on the title menu, which also blocked input there.
 
 ### Removed
+- The bundled WISA 3D weapons mod and DFUVR's support for it: held weapons are pixel art now. Delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods` if an older DFUVR put it there.
 - The "toggle sky" calibration option, which did nothing.

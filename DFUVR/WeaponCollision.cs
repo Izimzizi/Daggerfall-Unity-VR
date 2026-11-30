@@ -11,6 +11,11 @@ namespace DFUVR
 {
     public class WeaponCollision : MonoBehaviour
     {
+        // Set by HeldWeapons: the item this weapon is, which equip slot it's from, and the hand holding it.
+        // Without an item (older 3D models) it hits with DFU's right-hand weapon.
+        public DaggerfallUnityItem item;
+        public bool rightSlot = true;
+        public VRHand hand = VRHand.Right;
         //public float velocityThreshold = 2.0f;
 
         //private Rigidbody rb;
@@ -58,7 +63,17 @@ namespace DFUVR
                 var playerId = GameManager.Instance.PlayerObject.GetInstanceID();
                 if (playerId != other.gameObject.GetInstanceID())
                 {
-                    weaponManager.WeaponDamage(currentRightHandWeapon, false, false, hitTransform, hitTransform.localPosition, hitDirection);
+                    // DFU plays the hit sound of its active hand, so make it this weapon's hand for the hit
+                    bool wasRightHand = weaponManager.UsingRightHand;
+                    weaponManager.UsingRightHand = rightSlot;
+                    try
+                    {
+                        weaponManager.WeaponDamage(item ?? currentRightHandWeapon, false, false, hitTransform, hitTransform.localPosition, hitDirection);
+                    }
+                    finally
+                    {
+                        weaponManager.UsingRightHand = wasRightHand;
+                    }
                     hitSomething = true;
                 }
             }
@@ -89,7 +104,7 @@ namespace DFUVR
             }
 
             if (hitSomething)
-                Haptics.TriggerHapticFeedback(UnityEngine.XR.XRNode.RightHand, 0.6f);
+                VRControls.Haptic(hand, 0.6f);
         }
     }
 }

@@ -85,6 +85,9 @@
     <Reference Include="UnityEngine.UI">
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.UI.dll</HintPath>
     </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.UIModule">
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.UIModule.dll</HintPath>
     </Reference>
@@ -99,17 +102,20 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="BodyRotationController.cs" />
+    <Compile Include="BowDraw.cs" />
     <Compile Include="CollisionFixMissile.cs" />
     <Compile Include="CoroutineRunner.cs" />
     <Compile Include="CubeController.cs" />
     <Compile Include="DebugColliders.cs" />
     <Compile Include="DebugSphere.cs" />
     <Compile Include="FileReader.cs" />
+    <Compile Include="FlailChain.cs" />
     <Compile Include="HandLabel.cs" />
     <Compile Include="HandObject.cs" />
     <Compile Include="HandObjectLoadList.cs" />
     <Compile Include="CanStandPatch.cs" />
     <Compile Include="HapticsController.cs" />
+    <Compile Include="HeldWeapons.cs" />
     <Compile Include="HUD.cs" />
     <Compile Include="KeyboardController.cs" />
     <Compile Include="MenuTransition.cs" />
@@ -123,6 +129,9 @@
     <Compile Include="SpawnHands.cs" />
     <Compile Include="SpawnUI.cs" />
     <Compile Include="SPC.cs" />
+    <Compile Include="ShieldArt.cs" />
+    <Compile Include="SpriteArt.cs" />
+    <Compile Include="SpriteWeapon.cs" />
     <Compile Include="Var.cs" />
     <Compile Include="ThirdParty\OpenVR\openvr_api.cs" />
     <Compile Include="VRInput\ControllerRenderModel.cs" />
@@ -130,6 +139,7 @@
     <Compile Include="VRInput\VRActionPatches.cs" />
     <Compile Include="VRInput\VRControls.cs" />
     <Compile Include="VRInput\XRInputBackend.cs" />
+    <Compile Include="VRUI\DebugWeapons.cs" />
     <Compile Include="VRUI\QuickMenu.cs" />
     <Compile Include="VRUI\HandSkeleton.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />

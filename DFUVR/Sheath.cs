@@ -76,7 +76,10 @@ namespace DFUVR
             if (VRUIInput.IsUIOpen()) { alreadyGripped = true; return; }
             gripFlag = VRControls.Grip(VRControls.Dominant);
             if (!gripFlag) { alreadyGripped = false; }
-            if ((gripFlag && SheathCollision.flag)&&!alreadyGripped)
+            // At the sheath, or at the grip of a weapon on the back
+            GameObject mainHand = VRControls.Dominant == VRHand.Left ? Var.leftHand : Var.rightHand;
+            bool atBack = gripFlag && !alreadyGripped && mainHand != null && HeldWeapons.NearBackGrip(mainHand.transform.position);
+            if ((gripFlag && (SheathCollision.flag || atBack))&&!alreadyGripped)
             {
                 alreadyGripped = true;
                 GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();

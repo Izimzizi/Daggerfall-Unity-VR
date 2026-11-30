@@ -38,12 +38,13 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
 - **Log errors to look into** (open):
   - `Failed to run Initializer of Patcher: NullReferenceException` at startup, from a BepInEx preloader patcher (probably VRPatcher). The game still runs.
   - `Failed to load asset 'Iron Dagger' from DaggerfallResources` and the same for the other iron weapons, while loading the hand object list.
-- **Left-handed mode** (partly): `Var.leftHanded` (Settings line 6) is partly wired up and the README says there's no left-handed mode. Hands, the quick menu, the wrist HUD and the default bindings all assume right-handed play.
+- **Left-handed mode** (partly): `Var.leftHanded` (Settings line 6) is partly wired up and the README says there's no left-handed mode. Held weapons follow it (`HeldWeapons.cs`: the right-hand slot goes in the main hand, the bow in the other), but there's no setting for it in game, and the quick menu, the wrist HUD and the default bindings assume right-handed play.
 
 ## Ideas and improvements
 
 - **Finger touch feedback** (open): a visual reaction when a fingertip touches the panel (`VRUIInput.PokeDepth` and `PokeOverPanel` are there for it). Today there's only a haptic tick on press.
 - **Panel settings** (open): panel distance and size, and a way to turn finger poke off, as new Settings.txt lines (append only, see `CLAUDE.md`), or in the quick menu.
+- **Pixel-art weapons** (partly): `SpriteWeapon.cs` builds every held weapon from Daggerfall's paper-doll art as voxel blocks, or from a touched-up copy in `BepInEx/plugins/SpriteWeapons` (`SpriteArt.cs`). Open: touched-up art for all 18 weapons (the game's pictures have a gap under the hand and are cut off at the paper doll's edge, and they can't ship with the mod because they're Bethesda's art, so a way to distribute fixes is needed, e.g. pixel diffs applied to the player's own files); how it sits in the hand (`SpriteWeapon.HeldRotation`); bows draw and shoot (`BowDraw.cs`) but need a headset test (grab distance, draw length, aim, arrow speed), and the game's bow pictures have their lower limbs cut off, so their tips in the `.txt` are estimates; arrows aren't taken from a quiver yet; put-away weapons sit at fixed guesses on the body (`HeldWeapons.Stow`: hip, back) and need a headset test, and drawing draws both hands' weapons at once; shields (`SpriteWeapon.CreateShield`, held by `HeldWeapons.HoldShield`) are straightened by `ShieldArt` (the tower shield's lower half is smeared, since the game's picture is narrow there, and needs touched-up art) and need a headset test of how they sit on the forearm (`ShieldOut`, the hand rotation) and on the back; it uses the Standard shader rather than DFU's lighting. The quick menu's **Debug: Weapons** page gives any weapon in any material for testing.
 - **Proper VR hands** (partly): hands are drawn from SteamVR's skeleton, but only while a menu is open, and as simple joints and bones. Showing a hand whenever no weapon is held, and a real hand model, need an asset bundle built in Unity 2019.4.
 - **In-game VR settings menu** (partly): calibration and quick save/load are in the quick menu. Still missing:
   - turn style
@@ -56,9 +57,11 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
 
 Still open, carried over from the original developer's list:
 
-- Collision with some WISA weapons doesn't work. The weapon should never trigger hits on the player themselves.
+- The weapon should never trigger hits on the player themselves.
 - Dual wielding: a weapon in each hand, two sheaths, and the off hand switching between weapon and free hand. Not possible with a shield.
 - Hold two-handed weapons with both hands.
+- In-game grip editor (next, after voxel hands): with a weapon or shield held, enter an adjust mode, see where the hand sits on it, slide and turn the hand along the object to fine-tune the grip, and save it to the item's `.txt` in `SpriteWeapons` (which `SpriteWeapon` already reads), without editing pixel coordinates by hand.
+- Real shield blocking (planned, as an option): when an enemy's hit lands while the held shield is between the player and the attacker, reduce or cancel the damage and rumble the off hand. A gameplay rule DFU doesn't have, so it needs a setting and balancing.
 - Weapon weight from the weapon's stats. A minimum swing speed to attack, with speed raising minimum damage (optional, since it's hard on seated players). Maximum attacks based on weapon stats.
 - Wearable lanterns and torches ([mod 391](https://www.nexusmods.com/daggerfallunity/mods/391)).
 - A spell selection menu, or quick slots for the last few spells cast.

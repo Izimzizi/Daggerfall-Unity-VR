@@ -84,7 +84,8 @@ namespace DFUVR
 
         public static Dictionary<WeaponTypes, HandObject> handObjects = new Dictionary<WeaponTypes, HandObject>();
         public static Dictionary<string, HandObject> handObjectsByName = new Dictionary<string, HandObject>();
-        public static GameObject weaponObject;
+        public static GameObject weaponObject;          // held in the main hand (or on the sheath)
+        public static GameObject offHandWeaponObject;   // held in the off hand: a second weapon, the bow or a shield
         public static string currentWeaponName;
 
         public static GameObject sheathObject;
