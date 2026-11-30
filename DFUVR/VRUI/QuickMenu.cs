@@ -1,75 +1,77 @@
-using System;
-using System.Collections.Generic;
+using System.Reflection;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game;
-using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.UserInterface;
+using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
 using static DaggerfallWorkshop.Game.InputManager;
 
 namespace DFUVR
 {
-    // Wrist quick menu: floats above the off-hand wrist facing the player, opened with the
-    // Quick Menu action (View on Steam Frame, hold Menu elsewhere). The dominant hand's laser
-    // points at it and the trigger clicks. It also shows the calibration instructions.
+    // Wrist quick menu: floats above the off-hand wrist facing the player, opened with the Quick Menu
+    // action (View on Steam Frame, hold Menu elsewhere). Game shortcuts only, for controllers with fewer
+    // buttons than DFU has actions; how VR looks and feels is in the VR settings window (VRSettingsWindow).
     //
-    // Hit testing is a ray-vs-plane test against the button rects, not physics colliders,
-    // so arrows, the stand-up check and the weapon never interact with it.
-    public class QuickMenu : MonoBehaviour
+    // It is Daggerfall's own large HUD bar (MAIN00I0.IMG), with its buttons where the game has them (the
+    // rects are HUDLarge's): the face opens the character sheet, the bars show health, fatigue and magicka,
+    // OPTIONS pauses, and the 2x4 icons are spellbook, interaction mode, inventory, draw weapon, use magic
+    // item, transport, travel map and rest. The interaction mode button opens the four mode icons
+    // (MAIN01I0.IMG) beside the bar. A strip below adds what the bar lacks: journal, automap, quick save,
+    // quick load and the VR settings window. All of it comes from the player's game files at run time.
+    public class QuickMenu : WorldMenu
     {
         public static QuickMenu Instance { get; private set; }
+        public bool IsOpen { get { return open; } }
 
-        public static bool IsOpen { get { return Instance != null && Instance.open; } }
-        // Laser is over the menu this frame (the trigger then belongs to the menu, not the bow)
-        public static bool Hovering { get { Poll(); return hovering; } }
-        public static Vector3 HitPoint { get { Poll(); return hitPoint; } }
-
-        // Canvas units: 1 unit = Scale meters. Large units with a small scale keep text sharp.
+        // Panel units per Daggerfall pixel, and metres per unit: the bar is about 22 cm wide
+        const float U = 4f;
         const float Scale = 0.0002f;
-        const float Width = 760f;
-        const float ButtonHeight = 76f;
-        const float Gap = 12f;
-        const float HeaderHeight = 80f;
-        // Gap between the off hand and the bottom edge of the menu, in meters
+        // Gap between the off hand and the bottom edge of the menu, in metres
         const float AboveWrist = 0.06f;
 
-        static readonly Color PanelColor = new Color(0.06f, 0.05f, 0.04f, 0.92f);
-        static readonly Color ButtonColor = new Color(0.22f, 0.18f, 0.13f, 1f);
-        static readonly Color HoverColor = new Color(0.55f, 0.42f, 0.2f, 1f);
-        static readonly Color ActiveColor = new Color(0.25f, 0.4f, 0.22f, 1f);
+        const string MainImg = "MAIN00I0.IMG";
+        const string ModesImg = "MAIN01I0.IMG";
+        const string StoneImg = "MAIN02I0.IMG";
 
-        class Entry
-        {
-            public RectTransform rect;
-            public Image background;
-            public Action onClick;
-            public Func<bool> isActive;
-            public bool keepOpen;
-        }
+        // Layout in Daggerfall pixels, bottom-left origin: the strip, then the bar, the mode buttons to its right
+        const float BarWidth = 272f, BarHeight = 46f;   // the bar without its movement arrows
+        const float StripHeight = 16f, Gap = 3f, TooltipHeight = 12f;
+        const float BarY = StripHeight + Gap;
+        const float FlyoutX = BarWidth + Gap, FlyoutWidth = 94f;
+        const float TotalWidth = FlyoutX + FlyoutWidth;
+        const float TotalHeight = BarY + BarHeight + Gap + TooltipHeight;
 
-        readonly List<Entry> entries = new List<Entry>();
-        RectTransform panel;
-        GameObject buttonsRoot;
-        GameObject calibrationRoot;
-        GameObject debugRoot;
-        Text titleText;
-        Text calibrationStatus;
-        Text materialLabel, handLabel, skinLabel;
+        // HUDLarge's rects, in the bar picture's pixels (top-left origin)
+        static readonly Rect HeadRect = new Rect(7, 8, 33, 30);
+        static readonly Rect HealthRect = new Rect(49, 7, 4, 32);
+        static readonly Rect FatigueRect = new Rect(57, 7, 4, 32);
+        static readonly Rect MagickaRect = new Rect(65, 7, 4, 32);
+        static readonly Rect OptionsRect = new Rect(71, 0, 12, 46);
+        static readonly Rect SpellbookRect = new Rect(84, 0, 47, 23);
+        static readonly Rect ModeRect = new Rect(131, 0, 47, 23);
+        static readonly Rect InventoryRect = new Rect(178, 0, 47, 23);
+        static readonly Rect SheathRect = new Rect(225, 0, 47, 23);
+        static readonly Rect MagicItemRect = new Rect(84, 23, 47, 23);
+        static readonly Rect TransportRect = new Rect(131, 23, 47, 23);
+        static readonly Rect MapRect = new Rect(178, 23, 47, 23);
+        static readonly Rect RestRect = new Rect(225, 23, 47, 23);
+        // The mode icons in MAIN01I0.IMG
+        static readonly Rect StealSubrect = new Rect(0, 0, 47, 23);
+        static readonly Rect TalkSubrect = new Rect(0, 23, 47, 23);
+        static readonly Rect GrabSubrect = new Rect(0, 46, 47, 23);
+        static readonly Rect InfoSubrect = new Rect(0, 69, 47, 23);
+
+        static readonly MethodInfo updateHeadTexture = AccessTools.Method(typeof(HUDLarge), "UpdateHeadTexture");
+
         bool open;
-        bool debugView;
-        bool wasCalibrating;
-
-        static int lastPollFrame = -1;
-        static bool hovering;
-        static Vector3 hitPoint;
-        static Entry hovered;
-        static bool pokeClicked;
-        static bool poking;
-        static float lastPokeDepth = float.MaxValue;
-        const float PokeReach = 0.06f;
-        const float PokeBehind = 0.04f;
-        // True while the dominant fingertip, not the laser, is on the menu
-        public static bool Poking { get { Poll(); return poking && hovering; } }
+        bool flyoutOpen;
+        RectTransform bar, strip, flyout, tooltip;
+        RawImage head, health, fatigue, magicka;
+        RawImage tooltipText;
+        Entry modeEntry;
+        PlayerActivateModes shownMode = (PlayerActivateModes)(-1);
 
         public static void Create()
         {
@@ -81,373 +83,276 @@ namespace DFUVR
 
         void Awake()
         {
-            Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-
-            Canvas canvas = gameObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            gameObject.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 2f;
-            panel = (RectTransform)transform;
-            panel.localScale = Vector3.one * Scale;
-            panel.pivot = new Vector2(0.5f, 0f);
-
-            Image background = gameObject.AddComponent<Image>();
-            background.color = PanelColor;
-
-            titleText = AddText(panel, font, "Quick Menu", 44, FontStyle.Bold);
-
-            buttonsRoot = new GameObject("Buttons", typeof(RectTransform));
-            buttonsRoot.transform.SetParent(panel, false);
-            Stretch((RectTransform)buttonsRoot.transform);
-
-            AddButton(font, "Travel Map", () => SendAction(Actions.TravelMap));
-            AddButton(font, "Automap", () => SendAction(Actions.AutoMap));
-            AddButton(font, "Journal", () => SendAction(Actions.LogBook));
-            AddButton(font, "Character", () => SendAction(Actions.CharacterSheet));
-            AddButton(font, "Spellbook", () => SendAction(Actions.CastSpell));
-            AddButton(font, "Use Magic Item", () => SendAction(Actions.UseMagicItem));
-            AddButton(font, "Rest", () => SendAction(Actions.Rest));
-            AddButton(font, "Transport", () => SendAction(Actions.Transport));
-            AddModeButton(font, "Steal", PlayerActivateModes.Steal);
-            AddModeButton(font, "Grab", PlayerActivateModes.Grab);
-            AddModeButton(font, "Info", PlayerActivateModes.Info);
-            AddModeButton(font, "Talk", PlayerActivateModes.Talk);
-            AddButton(font, "Quick Save", () => SendAction(Actions.QuickSave));
-            AddButton(font, "Quick Load", () => SendAction(Actions.QuickLoad));
-            AddButton(font, "Calibrate", ControllerPatch.StartCalibration, keepOpen: true);
-            AddButton(font, "Pause Menu", () => SendAction(Actions.Escape));
-            AddButton(font, "Debug: Weapons", () => { debugView = true; }, keepOpen: true);
-
-            int rows = (entries.Count + 1) / 2;
-            float buttonsHeight = rows * ButtonHeight + (rows - 1) * Gap;
-            float height = HeaderHeight + buttonsHeight + Gap * 2;
-            panel.sizeDelta = new Vector2(Width, height);
-            Layout(titleText.rectTransform, Gap, height - HeaderHeight, Width - 2 * Gap, HeaderHeight);
-
-            float buttonWidth = (Width - 3 * Gap) / 2f;
-            for (int i = 0; i < entries.Count; i++)
-            {
-                int row = i / 2, column = i % 2;
-                float y = height - HeaderHeight - (row + 1) * ButtonHeight - row * Gap;
-                Layout(entries[i].rect, Gap + column * (buttonWidth + Gap), y, buttonWidth, ButtonHeight);
-            }
-
-            calibrationRoot = new GameObject("Calibration", typeof(RectTransform));
-            calibrationRoot.transform.SetParent(panel, false);
-            Stretch((RectTransform)calibrationRoot.transform);
-            RectTransform calibrationRect = (RectTransform)calibrationRoot.transform;
-
-            // Bottom up: three full-width buttons, the status line, then the instructions
-            int first = entries.Count;
-            AddButton(font, "Save & Exit", ControllerPatch.StopCalibration, keepOpen: true, parent: calibrationRect);
-            AddButton(font, "Reset Laser Tilt", () => { Var.laserPitchOffset = 0f; }, keepOpen: true, parent: calibrationRect);
-            AddButton(font, "Auto Height (stand straight)", ControllerPatch.AutoHeight, keepOpen: true, parent: calibrationRect);
-            for (int i = first; i < entries.Count; i++)
-                Layout(entries[i].rect, Gap, Gap + (i - first) * (ButtonHeight + Gap), Width - 2 * Gap, ButtonHeight);
-            float buttonsTop = Gap + 3 * (ButtonHeight + Gap);
-
-            calibrationStatus = AddText(calibrationRect, font, "", 32, FontStyle.Italic);
-            Layout(calibrationStatus.rectTransform, Gap * 2, buttonsTop, Width - 4 * Gap, 56f);
-
-            Text help = AddText(calibrationRect, font,
-                "Right stick up/down: fine-tune height\n" +
-                "Right stick left/right: laser tilt\n" +
-                "Hold your off hand where the sheath goes\n" +
-                "B or Quick Menu: save and exit", 34, FontStyle.Normal);
-            help.alignment = TextAnchor.UpperLeft;
-            float helpBottom = buttonsTop + 56f + Gap;
-            Layout(help.rectTransform, Gap * 2, helpBottom, Width - 4 * Gap, height - HeaderHeight - helpBottom);
-
-            // Debug page: one button per weapon (gives and equips it in the chosen material), three columns
-            debugRoot = new GameObject("Debug", typeof(RectTransform));
-            debugRoot.transform.SetParent(panel, false);
-            Stretch((RectTransform)debugRoot.transform);
-            RectTransform debugRect = (RectTransform)debugRoot.transform;
-            first = entries.Count;
-            foreach (Weapons weapon in DebugWeapons.All)
-            {
-                Weapons w = weapon;
-                AddButton(font, DebugWeapons.Label(w), () => DebugWeapons.Give(w), keepOpen: true, parent: debugRect, fontSize: 30);
-            }
-            AddButton(font, "Give Shield", DebugWeapons.GiveShield, keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Give Gauntlets", DebugWeapons.GiveGauntlets, keepOpen: true, parent: debugRect, fontSize: 30);
-            skinLabel = AddButton(font, "", HandSkeleton.NextSkinPreview, keepOpen: true, parent: debugRect, fontSize: 26);
-            materialLabel = AddButton(font, "", DebugWeapons.NextMaterial, keepOpen: true, parent: debugRect, fontSize: 30);
-            handLabel = AddButton(font, "", DebugWeapons.ToggleHand, keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Remove Given", DebugWeapons.RemoveGiven, keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Export Pixel Art", DebugWeapons.ExportArt, keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Reload Pixel Art", DebugWeapons.ReloadArt, keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Adjust Fit", WeaponFit.StartAdjust, parent: debugRect, fontSize: 30);
-            // Resetting undoes adjustments, so it needs a second press
-            AddButton(font, "Reset Fit", Confirmed("reset the held weapons' fit", WeaponFit.Reset), keepOpen: true, parent: debugRect, fontSize: 30);
-            AddButton(font, "Back", () => { debugView = false; }, keepOpen: true, parent: debugRect, fontSize: 30);
-            const int DebugColumns = 3;
-            int debugRows = (entries.Count - first + DebugColumns - 1) / DebugColumns;
-            float debugButtonWidth = (Width - (DebugColumns + 1) * Gap) / DebugColumns;
-            float debugButtonHeight = Mathf.Min(ButtonHeight, (height - HeaderHeight - Gap * 2 - (debugRows - 1) * Gap) / debugRows);
-            for (int i = first; i < entries.Count; i++)
-            {
-                int index = i - first, row = index / DebugColumns, column = index % DebugColumns;
-                float y = height - HeaderHeight - (row + 1) * debugButtonHeight - row * Gap;
-                Layout(entries[i].rect, Gap + column * (debugButtonWidth + Gap), y, debugButtonWidth, debugButtonHeight);
-            }
-
-            SetVisible(false);
+            BuildPanel(Scale, new Vector2(BarWidth / 2f / TotalWidth, 0f), Color.clear);
+            panel.sizeDelta = new Vector2(TotalWidth * U, TotalHeight * U);
+            BuildBar();
+            BuildFlyout();
+            BuildStrip();
+            BuildTooltip();
+            SetShown(false);
         }
 
-        static Text AddText(RectTransform parent, Font font, string value, int size, FontStyle style)
+        // A rect in Daggerfall pixels (bottom-left origin) inside the panel
+        static void Place(RectTransform rect, float x, float y, float width, float height)
         {
-            GameObject go = new GameObject("Text", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            Text text = go.AddComponent<Text>();
-            text.font = font;
-            text.text = value;
-            text.fontSize = size;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            return text;
+            Layout(rect, x * U, y * U, width * U, height * U);
         }
 
-        // Child containers cover the whole panel, so Layout coordinates are panel coordinates
-        static void Stretch(RectTransform rect)
+        // A rect of the bar picture (top-left origin) inside the bar
+        static void PlaceOnBar(RectTransform rect, Rect r)
         {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            Layout(rect, r.x * U, (BarHeight - r.yMax) * U, r.width * U, r.height * U);
         }
 
-        // Positions a rect in panel units, origin at the panel's bottom-left
-        static void Layout(RectTransform rect, float x, float y, float width, float height)
+        RectTransform AddArea(string name, float x, float y, float width, float height)
         {
-            rect.anchorMin = rect.anchorMax = Vector2.zero;
-            rect.pivot = Vector2.zero;
-            rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(width, height);
+            RectTransform area = AddPage(name);
+            Place(area, x, y, width, height);
+            return area;
         }
 
-        Text AddButton(Font font, string label, Action onClick, Func<bool> isActive = null, bool keepOpen = false, RectTransform parent = null, int fontSize = 36)
+        void BuildBar()
         {
-            GameObject go = new GameObject(label, typeof(RectTransform));
-            go.transform.SetParent(parent != null ? parent : buttonsRoot.transform, false);
-            Image image = go.AddComponent<Image>();
-            image.color = ButtonColor;
-            Text text = AddText((RectTransform)go.transform, font, label, fontSize, FontStyle.Normal);
-            RectTransform textRect = text.rectTransform;
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = textRect.offsetMax = Vector2.zero;
-            entries.Add(new Entry { rect = (RectTransform)go.transform, background = image, onClick = onClick, isActive = isActive, keepOpen = keepOpen });
-            return text;
+            bar = AddArea("Bar", 0, BarY, BarWidth, BarHeight);
+            Texture2D main = DFArt.Img(MainImg);
+            RawImage picture = AddRawImage(bar, main, Color.white);
+            picture.uvRect = DFArt.UV(main, new Rect(0, 0, BarWidth, BarHeight));
+            Stretch(picture.rectTransform);
+
+            Entry character = AddTile(bar, "Character", null, new Rect(0, 0, 1, 1), () => SendAction(Actions.CharacterSheet), "Character Sheet");
+            PlaceOnBar(character.rect, HeadRect);
+            head = character.art;
+            head.color = Color.clear;
+
+            health = AddBar(HealthRect, "MAIN04I0.IMG");
+            fatigue = AddBar(FatigueRect, "MAIN03I0.IMG");
+            magicka = AddBar(MagickaRect, "MAIN05I0.IMG");
+
+            AddBarTile("Options", OptionsRect, () => SendAction(Actions.Escape), "Pause Menu");
+            AddBarTile("Spellbook", SpellbookRect, () => SendAction(Actions.CastSpell), "Spellbook");
+            modeEntry = AddBarTile("Interaction Mode", ModeRect, () => flyoutOpen = !flyoutOpen, "Interaction Mode", keepOpen: true);
+            AddBarTile("Inventory", InventoryRect, () => SendAction(Actions.Inventory), "Inventory");
+            AddBarTile("Weapon", SheathRect, () => SendAction(Actions.ReadyWeapon), "Draw / Sheathe Weapon", keepOpen: true);
+            AddBarTile("Use Magic Item", MagicItemRect, () => SendAction(Actions.UseMagicItem), "Use Magic Item");
+            AddBarTile("Transport", TransportRect, () => SendAction(Actions.Transport), "Transport");
+            AddBarTile("Travel Map", MapRect, () => SendAction(Actions.TravelMap), "Travel Map");
+            AddBarTile("Rest", RestRect, () => SendAction(Actions.Rest), "Rest");
         }
 
-        void AddModeButton(Font font, string label, PlayerActivateModes mode)
+        Entry AddBarTile(string name, Rect rect, System.Action onClick, string tip, bool keepOpen = false)
         {
-            AddButton(font, label + " Mode",
-                () => { if (GameManager.Instance.PlayerActivate != null) GameManager.Instance.PlayerActivate.ChangeInteractionMode(mode); },
-                () => GameManager.Instance.PlayerActivate != null && GameManager.Instance.PlayerActivate.CurrentMode == mode,
+            Texture2D main = DFArt.Img(MainImg);
+            Entry entry = AddTile(bar, name, main, DFArt.UV(main, rect), onClick, tip, keepOpen: keepOpen);
+            PlaceOnBar(entry.rect, rect);
+            return entry;
+        }
+
+        // A vital's bar, filled from the bottom (Tick sets how far)
+        RawImage AddBar(Rect rect, string img)
+        {
+            RawImage image = AddRawImage(bar, DFArt.Img(img), Color.white);
+            PlaceOnBar(image.rectTransform, rect);
+            return image;
+        }
+
+        void BuildFlyout()
+        {
+            flyout = AddArea("Modes", FlyoutX, BarY, FlyoutWidth, BarHeight);
+            AddModeTile("Steal", StealSubrect, PlayerActivateModes.Steal, 0, 0);
+            AddModeTile("Talk", TalkSubrect, PlayerActivateModes.Talk, 1, 0);
+            AddModeTile("Grab", GrabSubrect, PlayerActivateModes.Grab, 0, 1);
+            AddModeTile("Info", InfoSubrect, PlayerActivateModes.Info, 1, 1);
+            flyout.gameObject.SetActive(false);
+        }
+
+        void AddModeTile(string name, Rect subrect, PlayerActivateModes mode, int column, int row)
+        {
+            Texture2D modes = DFArt.Img(ModesImg);
+            Entry entry = AddTile(flyout, name, modes, DFArt.UV(modes, subrect),
+                () =>
+                {
+                    if (GameManager.Instance.PlayerActivate != null) GameManager.Instance.PlayerActivate.ChangeInteractionMode(mode);
+                    flyoutOpen = false;
+                },
+                name + " Mode",
+                () => CurrentMode() == mode,
                 keepOpen: true);
+            Layout(entry.rect, column * 47f * U, (1 - row) * 23f * U, 47f * U, 23f * U);
         }
 
-        // An action that only runs on a second press within a few seconds (the first one says so)
-        static string armed;
-        static float armedUntil;
-        static Action Confirmed(string what, Action action)
+        void BuildStrip()
         {
-            return () =>
+            strip = AddArea("Strip", 0, 0, BarWidth, StripHeight);
+            string[] labels = { "Journal", "Automap", "Quick Save", "Quick Load", "VR Settings" };
+            System.Action[] actions =
             {
-                if (armed == what && Time.unscaledTime < armedUntil)
-                {
-                    armed = null;
-                    action();
-                    return;
-                }
-                armed = what;
-                armedUntil = Time.unscaledTime + 3f;
-                VRToast.Show("Press again to " + what, 2.5f);
+                () => SendAction(Actions.LogBook),
+                () => SendAction(Actions.AutoMap),
+                () => SendAction(Actions.QuickSave),
+                () => SendAction(Actions.QuickLoad),
+                () => VRSettingsWindow.Instance.Open(),
             };
+            int count = labels.Length;
+            float width = (BarWidth - (count - 1) * Gap) / count;
+            for (int i = 0; i < count; i++)
+            {
+                // Plain stone from the bar's background picture, a different patch for each button
+                Texture2D stone = DFArt.Img(StoneImg);
+                Entry entry = AddTile(strip, labels[i], stone, DFArt.UV(stone, new Rect(20 + i * 28, 15, Mathf.Floor(width), StripHeight)), actions[i]);
+                Layout(entry.rect, i * (width + Gap) * U, 0, width * U, StripHeight * U);
+                // Bevel: dark edge around the stone, under the hover frame
+                GameObject edge = AddFrame(entry.art.rectTransform, new Color(0f, 0f, 0f, 0.55f), U);
+                edge.transform.SetAsLastSibling();
+                AddLabel(entry.art.rectTransform, labels[i], width - 4f, StripHeight);
+            }
         }
 
-        // Queued DFU actions are injected next frame by VRGameplayActionsPatch
-        static void SendAction(Actions action)
+        // Daggerfall's yellow pixel font with a shadow, centred and shrunk to fit; Arial if the font isn't there
+        void AddLabel(RectTransform parent, string label, float maxWidth, float height)
         {
-            Var.actionList.Add(action);
+            Texture2D text = DFArt.Text(label);
+            if (text == null)
+            {
+                Text fallback = AddText(parent, label, 30, FontStyle.Bold);
+                fallback.color = DaggerfallYellow;
+                Stretch(fallback.rectTransform);
+                return;
+            }
+            float scale = Mathf.Min(1f, maxWidth / text.width, (height - 4f) / text.height);
+            Vector2 size = new Vector2(text.width, text.height) * scale * U;
+            RawImage shadow = AddRawImage(parent, text, new Color(0f, 0f, 0f, 0.8f));
+            RawImage face = AddRawImage(parent, text, DaggerfallYellow);
+            foreach (RawImage image in new[] { shadow, face })
+            {
+                RectTransform r = image.rectTransform;
+                r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
+                r.sizeDelta = size;
+            }
+            shadow.rectTransform.anchoredPosition = new Vector2(U * scale, -U * scale);
         }
 
-        void SetVisible(bool visible)
+        void BuildTooltip()
         {
-            open = visible;
-            gameObject.SetActive(visible);
-            hovered = null;
-            // Reopening starts on the main page
-            if (!visible)
-                debugView = false;
+            tooltip = AddPage("Tooltip");
+            AddFill(tooltip, new Color(0f, 0f, 0f, 0.85f));
+            tooltipText = AddRawImage(tooltip, null, DaggerfallYellow);
+            RectTransform r = tooltipText.rectTransform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
+            tooltip.gameObject.SetActive(false);
         }
 
-        // Called every frame by QuickMenuDriver (this object is inactive while closed)
-        internal void Tick()
+        static PlayerActivateModes CurrentMode()
         {
-            bool calibrating = ControllerPatch.calibrating;
-            bool windowOpen = VRUIInput.IsUIOpen();
+            return GameManager.Instance.PlayerActivate != null ? GameManager.Instance.PlayerActivate.CurrentMode : PlayerActivateModes.Steal;
+        }
 
-            // B (Inventory) while adjusting the weapon fit: throw the changes away, back to the debug page
-            if (WeaponFit.Adjusting && VRControls.Down(VRAction.Inventory))
-            {
-                WeaponFit.CancelAdjust();
-                SetVisible(true);
-                debugView = true;
-            }
-            else if (VRControls.Down(VRAction.QuickMenu))
-            {
-                if (WeaponFit.Adjusting)
-                {
-                    // Done adjusting: back to the debug page it was started from
-                    WeaponFit.StopAdjust();
-                    SetVisible(true);
-                    debugView = true;
-                }
-                else if (calibrating)
-                    ControllerPatch.StopCalibration();
-                else if (!windowOpen)
-                    SetVisible(!open);
-            }
+        protected override bool HitArea(Vector2 local)
+        {
+            // Panel-local coordinates are around the pivot; make them Daggerfall pixels from the bottom-left
+            float x = (local.x - panel.rect.xMin) / U, y = (local.y - panel.rect.yMin) / U;
+            if (x < 0 || y < 0) return false;
+            if (x <= BarWidth && y <= BarY + BarHeight) return y <= StripHeight || y >= BarY;
+            return flyoutOpen && x >= FlyoutX && x <= TotalWidth && y >= BarY && y <= BarY + BarHeight;
+        }
 
-            // Calibration ended (B or Quick Menu): close rather than fall back to the buttons
-            if (wasCalibrating && !ControllerPatch.calibrating)
-                SetVisible(false);
-            wasCalibrating = ControllerPatch.calibrating;
+        public void Toggle() { if (open) Close(); else open = true; }
+        public void Close() { open = false; flyoutOpen = false; SetShown(false); }
 
-            // Calibration shows its instructions here; a DFU window closes the menu
-            bool show = (open || ControllerPatch.calibrating) && !windowOpen && Var.VRCamera != null;
-            if (show != gameObject.activeSelf)
-            {
-                gameObject.SetActive(show);
-                if (!show) open = false;
-            }
-            if (!show) return;
-
-            bool calibrationView = ControllerPatch.calibrating;
-            bool debugPage = debugView && !calibrationView;
-            buttonsRoot.SetActive(!calibrationView && !debugPage);
-            calibrationRoot.SetActive(calibrationView);
-            debugRoot.SetActive(debugPage);
-            titleText.text = calibrationView ? "Calibration" : debugPage ? "Debug: Weapons" : "Quick Menu";
-            if (debugPage)
-            {
-                materialLabel.text = "Material: " + DebugWeapons.Material;
-                skinLabel.text = HandSkeleton.SkinLabel;
-                handLabel.text = DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands";
-            }
-            if (calibrationView)
-                calibrationStatus.text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "Height offset {0:0.00} m    Laser tilt {1:0}°", Var.heightOffset, Var.laserPitchOffset);
+        // Called every frame by WorldMenuDriver (this object is inactive while closed)
+        internal void Tick(bool windowOpen)
+        {
+            // A DFU window or calibration closes the menu
+            if (windowOpen || ControllerPatch.calibrating || WeaponFit.Adjusting)
+                open = false;
+            if (!open) flyoutOpen = false;
+            SetShown(open);
+            if (!open) return;
 
             Place();
+            Refresh();
+            flyout.gameObject.SetActive(flyoutOpen);
+            if (!UpdateButtons())
+                Close();
+            UpdateTooltip();
+        }
 
-            Poll();
-            foreach (Entry entry in entries)
+        // Face, vitals and the current interaction mode's icon
+        void Refresh()
+        {
+            HUDLarge large = VRUIInput.TrackedUI != null && VRUIInput.TrackedUI.DaggerfallHUD != null ? VRUIInput.TrackedUI.DaggerfallHUD.LargeHUD : null;
+            if (large != null && (head.texture == null || head.texture != large.HeadTexture))
             {
-                bool active = entry.isActive != null && entry.isActive();
-                entry.background.color = entry == hovered ? HoverColor : active ? ActiveColor : ButtonColor;
+                if (large.HeadTexture == null && updateHeadTexture != null)
+                {
+                    try { updateHeadTexture.Invoke(large, null); }
+                    catch (System.Exception e) { Plugin.LoggerInstance.LogWarning("Quick menu face: " + e.Message); }
+                }
+                if (large.HeadTexture != null)
+                {
+                    large.HeadTexture.filterMode = FilterMode.Point;
+                    head.texture = large.HeadTexture;
+                    head.color = Color.white;
+                }
             }
 
-            if (hovered != null && (VRControls.TriggerDown(VRControls.Dominant) || pokeClicked))
+            PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            if (player != null)
             {
-                Entry clicked = hovered;
-                VRControls.Haptic(VRControls.Dominant, 0.04f, 0.6f);
-                try { clicked.onClick(); }
-                catch (Exception e) { Plugin.LoggerInstance.LogError("Quick menu: " + e); }
-                if (!clicked.keepOpen) SetVisible(false);
+                SetBar(health, HealthRect, player.CurrentHealth, player.MaxHealth);
+                SetBar(fatigue, FatigueRect, player.CurrentFatigue, player.MaxFatigue);
+                SetBar(magicka, MagickaRect, player.CurrentMagicka, player.MaxMagicka);
             }
+
+            PlayerActivateModes mode = CurrentMode();
+            if (mode != shownMode)
+            {
+                shownMode = mode;
+                Rect subrect = mode == PlayerActivateModes.Steal ? StealSubrect : mode == PlayerActivateModes.Talk ? TalkSubrect :
+                    mode == PlayerActivateModes.Grab ? GrabSubrect : InfoSubrect;
+                Texture2D modes = DFArt.Img(ModesImg);
+                if (modes != null)
+                {
+                    modeEntry.art.texture = modes;
+                    modeEntry.art.uvRect = DFArt.UV(modes, subrect);
+                }
+            }
+        }
+
+        static void SetBar(RawImage image, Rect rect, float current, float max)
+        {
+            float amount = max > 0 ? Mathf.Clamp01(current / max) : 0f;
+            RectTransform r = image.rectTransform;
+            r.sizeDelta = new Vector2(rect.width * U, rect.height * amount * U);
+            image.uvRect = new Rect(0, 0, 1, amount);
+        }
+
+        // The hovered button's name above the bar, over the button
+        void UpdateTooltip()
+        {
+            Entry entry = HoveredEntry;
+            Texture2D text = entry != null && entry.tooltip != null ? DFArt.Text(entry.tooltip) : null;
+            tooltip.gameObject.SetActive(text != null);
+            if (text == null) return;
+            tooltipText.texture = text;
+            tooltipText.color = DaggerfallYellow;
+            tooltipText.rectTransform.sizeDelta = new Vector2(text.width, text.height) * U;
+            float width = text.width + 6f;
+            // Centred over the button, kept within the panel
+            Vector3 centre = panel.InverseTransformPoint(entry.rect.TransformPoint(entry.rect.rect.center));
+            float x = (centre.x - panel.rect.xMin) / U - width / 2f;
+            x = Mathf.Clamp(x, 0f, TotalWidth - width);
+            Place(tooltip, x, BarY + BarHeight + Gap, width, TooltipHeight);
         }
 
         void Place()
         {
             Transform hand = (VRControls.OffHand == VRHand.Left ? Var.leftHand : Var.rightHand).transform;
-            Vector3 head = Var.VRCamera.transform.position;
+            Vector3 headPosition = Var.VRCamera.transform.position;
             Vector3 position = hand.position + Vector3.up * AboveWrist;
-            Vector3 toMenu = position - head;
+            Vector3 toMenu = position - headPosition;
             transform.position = position;
             // uGUI faces -Z, so the canvas looks away from the head
             transform.rotation = Quaternion.LookRotation(toMenu.sqrMagnitude > 1e-4f ? toMenu : Vector3.forward, Vector3.up);
-        }
-
-        // Frame-guarded so SPC (laser end) and the bow see the same result as the menu
-        static void Poll()
-        {
-            if (lastPollFrame == Time.frameCount) return;
-            lastPollFrame = Time.frameCount;
-
-            Entry previous = hovered;
-            hovering = false;
-            hovered = null;
-            pokeClicked = false;
-
-            QuickMenu menu = Instance;
-            Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
-            if (menu == null || pointer == null || !menu.gameObject.activeSelf) return;
-
-            // A fingertip near the menu wins over the laser; crossing its surface from the front clicks
-            Vector3 point;
-            Vector3 tip = Vector3.zero;
-            Vector3 front = -menu.transform.forward;
-            // Only a pointing hand (grip held) pokes
-            float depth = VRControls.Grip(VRControls.Dominant) && HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)
-                ? Vector3.Dot(tip - menu.transform.position, front) : float.MaxValue;
-            if (depth <= PokeReach && depth >= -PokeBehind &&
-                menu.panel.rect.Contains(menu.panel.InverseTransformPoint(tip - front * depth)))
-            {
-                point = tip - front * depth;
-                pokeClicked = lastPokeDepth > 0f && depth <= 0f;
-                lastPokeDepth = depth;
-                poking = true;
-            }
-            else
-            {
-                lastPokeDepth = float.MaxValue;
-                poking = false;
-                Ray ray = new Ray(pointer.position, pointer.forward);
-                Plane plane = new Plane(menu.transform.forward, menu.transform.position);
-                float distance;
-                if (!plane.Raycast(ray, out distance) || distance > 3f) return;
-                point = ray.GetPoint(distance);
-            }
-            if (!menu.panel.rect.Contains(menu.panel.InverseTransformPoint(point))) return;
-
-            hovering = true;
-            hitPoint = point;
-            {
-                foreach (Entry entry in menu.entries)
-                {
-                    if (entry.rect.gameObject.activeInHierarchy && entry.rect.rect.Contains(entry.rect.InverseTransformPoint(point)))
-                    {
-                        hovered = entry;
-                        break;
-                    }
-                }
-            }
-            if (hovered != null && hovered != previous)
-                VRControls.Haptic(VRControls.Dominant, 0.015f, 0.25f);
-        }
-    }
-
-    // Keeps ticking the menu while its own GameObject is inactive (closed)
-    public class QuickMenuDriver : MonoBehaviour
-    {
-        public static void Ensure()
-        {
-            if (FindObjectOfType<QuickMenuDriver>() != null) return;
-            QuickMenu.Create();
-            GameObject go = new GameObject("QuickMenuDriver");
-            DontDestroyOnLoad(go);
-            go.AddComponent<QuickMenuDriver>();
-        }
-
-        void Update()
-        {
-            if (QuickMenu.Instance != null && Var.leftHand != null && Var.rightHand != null)
-                QuickMenu.Instance.Tick();
         }
     }
 }

@@ -166,6 +166,11 @@
       "requirement": "optional"
     },
     {
+      "name": "/actions/hands/in/vr_settings",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
       "name": "/actions/hands/in/pointer",
       "type": "pose",
       "requirement": "mandatory"
@@ -241,6 +246,7 @@
       "/actions/hands/in/grab": "Grab (weapon, activate, climb)",
       "/actions/hands/in/index_touch": "Index Finger on Trigger (hand pose)",
       "/actions/hands/in/thumb_touch": "Thumb Resting (hand pose)",
+      "/actions/hands/in/vr_settings": "VR Settings (hold on both hands for half a second)",
       "/actions/hands/in/pointer": "Laser Pointer Pose",
       "/actions/hands/in/raw_pose": "Controller Raw Pose",
       "/actions/hands/out/haptic": "Haptics",

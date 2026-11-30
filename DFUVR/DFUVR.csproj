@@ -139,8 +139,12 @@
     <Compile Include="VRInput\VRActionPatches.cs" />
     <Compile Include="VRInput\VRControls.cs" />
     <Compile Include="VRInput\XRInputBackend.cs" />
+    <Compile Include="VRUI\ButtonPressEffect.cs" />
     <Compile Include="VRUI\DebugWeapons.cs" />
+    <Compile Include="VRUI\DFArt.cs" />
     <Compile Include="VRUI\QuickMenu.cs" />
+    <Compile Include="VRUI\VRSettingsWindow.cs" />
+    <Compile Include="VRUI\WorldMenu.cs" />
     <Compile Include="VRUI\HandSkeleton.cs" />
     <Compile Include="VRUI\HandModel.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />

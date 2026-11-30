@@ -16,6 +16,8 @@ namespace DFUVR
         TravelMap, AutoMap, Journal, CharacterSheet, Rest, Transport,
         CycleInteractionMode, StealMode, GrabMode, InfoMode, TalkMode,
         QuickSave, QuickLoad,
+        // Not bound to one input: holding the VR settings chord (one button on each hand) for half a second
+        VRSettings,
         // Menus (active while a DFU window is open)
         MenuSelect, MenuBack, MenuInfo,
         Count
@@ -30,6 +32,10 @@ namespace DFUVR
         public const float TriggerReleaseThreshold = 0.3f;
         // Holding PauseOrQuickMenu this long opens the quick menu instead of pausing
         const float LongPressSeconds = 0.5f;
+        // Holding the settings chord on both hands this long opens the VR settings window
+        const float ChordHoldSeconds = 0.5f;
+        // After one hand presses its chord button, how long its other actions wait for the other hand
+        const float ChordWindowSeconds = 0.2f;
 
         // Raw per-frame state written by the backends
         internal static readonly bool[] rawActions = new bool[(int)VRAction.Count];
@@ -39,6 +45,8 @@ namespace DFUVR
         // Fingers resting on the controller (capacitive touch), and whether the controller reports it
         internal static readonly bool[] rawIndexTouch = new bool[2], rawThumbTouch = new bool[2];
         internal static readonly bool[] rawIndexTouchKnown = new bool[2], rawThumbTouchKnown = new bool[2];
+        // The VR settings chord button on each hand (both thumbsticks in, or View + Menu on Steam Frame)
+        internal static readonly bool[] rawSettingsChord = new bool[2];
 
         static readonly bool[] held = new bool[(int)VRAction.Count];
         static readonly bool[] prevHeld = new bool[(int)VRAction.Count];
@@ -53,6 +61,13 @@ namespace DFUVR
         static float pauseOrQuickMenuPressTime = -1;
         static bool pauseTap, quickMenuFromHold;
         static bool loggedBackend;
+
+        // Settings chord state (ResolveSettingsChord)
+        static readonly bool[] prevRaw = new bool[(int)VRAction.Count], rawBeforeChord = new bool[(int)VRAction.Count];
+        static readonly bool[] deferred = new bool[(int)VRAction.Count];
+        static readonly bool[] prevChord = new bool[2];
+        static float deferUntil, chordStart = -1;
+        static bool chordFired, chordLatched, prevChordAny;
 
         public static bool UsingSteamVRInput { get { return SteamVRInputBackend.Ready; } }
 
@@ -147,6 +162,7 @@ namespace DFUVR
             Array.Clear(rawThumbTouch, 0, 2);
             Array.Clear(rawIndexTouchKnown, 0, 2);
             Array.Clear(rawThumbTouchKnown, 0, 2);
+            Array.Clear(rawSettingsChord, 0, 2);
 
             if (SteamVRInputBackend.TryInit() && SteamVRInputBackend.Read(uiOpen))
             {
@@ -159,6 +175,7 @@ namespace DFUVR
             }
 
             ResolvePauseOrQuickMenu();
+            ResolveSettingsChord(uiOpen);
 
             // Switching between gameplay and menu actions: ignore whatever is still held until it's released
             if (uiOpen != menuSetActive)
@@ -170,7 +187,7 @@ namespace DFUVR
             for (int i = 0; i < rawActions.Length; i++)
             {
                 if (suppressed[i] && !rawActions[i]) suppressed[i] = false;
-                held[i] = rawActions[i] && !suppressed[i];
+                held[i] = rawActions[i] && !suppressed[i] && !deferred[i];
             }
 
             for (int h = 0; h < 2; h++)
@@ -202,6 +219,73 @@ namespace DFUVR
             }
             rawActions[(int)VRAction.Pause] |= pauseTap;
             rawActions[(int)VRAction.QuickMenu] |= quickMenuFromHold;
+        }
+
+        // Both hands holding their settings chord button for ChordHoldSeconds fires VRAction.VRSettings.
+        // The chord buttons also have their own actions (run, crouch, quick menu, pause), which must not
+        // fire as part of the chord: whatever started together with one hand's chord button waits up
+        // to ChordWindowSeconds for the other hand (a quick tap still arrives, a moment late), and
+        // everything pressed while a chord is held stays suppressed until it's released.
+        static void ResolveSettingsChord(bool uiOpen)
+        {
+            float now = Time.unscaledTime;
+            bool left = rawSettingsChord[0], right = rawSettingsChord[1];
+            bool any = left || right, both = left && right;
+            bool pressed = (left && !prevChord[0]) || (right && !prevChord[1]);
+            int settings = (int)VRAction.VRSettings;
+
+            bool fire = false;
+            if (both && !uiOpen)
+            {
+                if (chordStart < 0) chordStart = now;
+                chordLatched = true;
+                if (!chordFired && now - chordStart >= ChordHoldSeconds)
+                    chordFired = true;
+                fire = chordFired;
+            }
+            else
+                chordStart = -1;
+            // Released by both hands for two frames in a row: the release frame's own events
+            // (a pause tap on letting go of Menu) are still part of the chord
+            if (!any && !prevChordAny)
+            {
+                chordLatched = false;
+                chordFired = false;
+            }
+
+            Array.Copy(rawActions, rawBeforeChord, rawActions.Length);
+            if (pressed && !both && !uiOpen)
+            {
+                for (int i = 0; i < rawActions.Length; i++)
+                    if (rawActions[i] && !prevRaw[i]) deferred[i] = true;
+                deferUntil = now + ChordWindowSeconds;
+            }
+
+            if (chordLatched)
+            {
+                for (int i = 0; i < rawActions.Length; i++)
+                {
+                    if (rawActions[i]) suppressed[i] = true;
+                    deferred[i] = false;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < rawActions.Length; i++)
+                {
+                    if (!deferred[i]) continue;
+                    // Let go before the window ended: still a press, for one frame
+                    if (!rawActions[i]) { rawActions[i] = true; deferred[i] = false; }
+                    else if (now >= deferUntil) deferred[i] = false;
+                }
+            }
+
+            rawActions[settings] = fire;
+            suppressed[settings] = false;
+            Array.Copy(rawBeforeChord, prevRaw, prevRaw.Length);
+            prevChord[0] = left;
+            prevChord[1] = right;
+            prevChordAny = any;
         }
 
         static void LogBackend(string name)

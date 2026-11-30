@@ -12,7 +12,7 @@ namespace DFUVR
     // Reads input through SteamVR Input (IVRInput). Unity 2019.4's built-in OpenVR support has
     // already initialised OpenVR, so this only registers our action manifest and polls it.
     // Action sets:
-    //   /actions/hands  always active, per hand: trigger, grab, index and thumb touch, pointer (tip pose), raw pose, haptic
+    //   /actions/hands  always active, per hand: trigger, grab, index and thumb touch, VR settings chord, pointer (tip pose), raw pose, haptic
     //   /actions/game   active while no DFU window is open
     //   /actions/menu   active while a DFU window is open
     internal static class SteamVRInputBackend
@@ -32,6 +32,8 @@ namespace DFUVR
         static ulong triggerHandle, grabHandle, pointerPoseHandle, rawPoseHandle, hapticHandle;
         // Optional: fingers resting on the controller, for the hand's pose (0 when the manifest lacks them)
         static ulong indexTouchHandle, thumbTouchHandle;
+        // Optional: the VR settings chord button on each hand (0 when the manifest lacks it)
+        static ulong settingsChordHandle;
         static readonly ulong[] handSource = new ulong[2];
         // Optional per-hand skeletal actions (finger tracking / hand pose around the controller)
         static readonly ulong[] skeletonHandles = new ulong[2];
@@ -119,8 +121,9 @@ namespace DFUVR
                 }
 
                 bool ok = GetSet("/actions/hands", out setHands) & GetSet("/actions/game", out setGame) & GetSet("/actions/menu", out setMenu);
+                // Actions without a path (VRSettings) are worked out by VRControls
                 for (int i = 0; i < actionPaths.Length; i++)
-                    ok &= GetAction(actionPaths[i], out actionHandles[i]);
+                    if (actionPaths[i] != null) ok &= GetAction(actionPaths[i], out actionHandles[i]);
                 ok &= GetAction("/actions/game/in/move", out moveHandle);
                 ok &= GetAction("/actions/game/in/turn", out turnHandle);
                 ok &= GetAction("/actions/menu/in/scroll", out scrollHandle);
@@ -131,6 +134,7 @@ namespace DFUVR
                 ok &= GetAction("/actions/hands/out/haptic", out hapticHandle);
                 if (!GetAction("/actions/hands/in/index_touch", out indexTouchHandle)) indexTouchHandle = 0;
                 if (!GetAction("/actions/hands/in/thumb_touch", out thumbTouchHandle)) thumbTouchHandle = 0;
+                if (!GetAction("/actions/hands/in/vr_settings", out settingsChordHandle)) settingsChordHandle = 0;
                 // Skeletons are optional: older manifests or runtimes without them still get full input
                 if (!GetAction("/actions/hands/in/skeleton_left", out skeletonHandles[(int)VRHand.Left]) |
                     !GetAction("/actions/hands/in/skeleton_right", out skeletonHandles[(int)VRHand.Right]))
@@ -169,7 +173,7 @@ namespace DFUVR
                 }
 
                 for (int i = 0; i < actionHandles.Length; i++)
-                    VRControls.rawActions[i] = Digital(actionHandles[i], 0);
+                    VRControls.rawActions[i] = actionHandles[i] != 0 && Digital(actionHandles[i], 0);
 
                 VRControls.rawMove = Analog2(moveHandle);
                 VRControls.rawTurn = Analog2(turnHandle);
@@ -184,6 +188,7 @@ namespace DFUVR
                     // A touch action that isn't bound for this controller is inactive: the hand then guesses
                     VRControls.rawIndexTouchKnown[h] = Touch(indexTouchHandle, handSource[h], out VRControls.rawIndexTouch[h]);
                     VRControls.rawThumbTouchKnown[h] = Touch(thumbTouchHandle, handSource[h], out VRControls.rawThumbTouch[h]);
+                    VRControls.rawSettingsChord[h] = settingsChordHandle != 0 && Digital(settingsChordHandle, handSource[h]);
                 }
 
                 LogControllersOnce();

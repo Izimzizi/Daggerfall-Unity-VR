@@ -15,6 +15,7 @@ The README still describes the old desktop-mouse approach. It would ship wrong i
 - Update the Settings.txt description. Line 2 (controller profile) no longer affects controls; lines 9 and 10 are new.
 - Document the controls:
   - the quick menu (tap or hold Pause)
+  - the VR settings window (hold both thumbsticks in, or View + Menu)
   - finger poke (grip to point)
   - grabbing the panel by its edges, and Recenter
   - the lookout compass
@@ -43,12 +44,11 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
 ## Ideas and improvements
 
 - **Finger touch feedback** (open): a visual reaction when a fingertip touches the panel (`VRUIInput.PokeDepth` and `PokeOverPanel` are there for it). Today there's only a haptic tick on press.
-- **Panel settings** (open): panel distance and size, and a way to turn finger poke off, as new Settings.txt lines (append only, see `CLAUDE.md`), or in the quick menu.
-- **Pixel-art weapons** (partly): `SpriteWeapon.cs` builds every held weapon from Daggerfall's paper-doll art as voxel blocks, or from a touched-up copy in `BepInEx/plugins/SpriteWeapons` (`SpriteArt.cs`). Open: touched-up art for all 18 weapons (the game's pictures have a gap under the hand and are cut off at the paper doll's edge, and they can't ship with the mod because they're Bethesda's art, so a way to distribute fixes is needed, e.g. pixel diffs applied to the player's own files); how it sits in the hand (`SpriteWeapon.HeldRotation`); bows draw and shoot (`BowDraw.cs`) but need a headset test (grab distance, draw length, aim, arrow speed), and the game's bow pictures have their lower limbs cut off, so their tips in the `.txt` are estimates; arrows aren't taken from a quiver yet; put-away weapons sit at fixed guesses on the body (`HeldWeapons.Stow`: hip, back) and need a headset test, and drawing draws both hands' weapons at once; shields (`SpriteWeapon.CreateShield`, held by `HeldWeapons.HoldShield`) are straightened by `ShieldArt` (the tower shield's lower half is smeared, since the game's picture is narrow there, and needs touched-up art) and need a headset test of how they sit on the forearm (`ShieldOut`, the hand rotation) and on the back; it uses the Standard shader rather than DFU's lighting. The quick menu's **Debug: Weapons** page gives any weapon in any material for testing.
+- **Panel settings** (open): panel distance and size, and a way to turn finger poke off, as new Settings.txt lines (append only, see `CLAUDE.md`), or in the VR settings window.
+- **Pixel-art weapons** (partly): `SpriteWeapon.cs` builds every held weapon from Daggerfall's paper-doll art as voxel blocks, or from a touched-up copy in `BepInEx/plugins/SpriteWeapons` (`SpriteArt.cs`). Open: touched-up art for all 18 weapons (the game's pictures have a gap under the hand and are cut off at the paper doll's edge, and they can't ship with the mod because they're Bethesda's art, so a way to distribute fixes is needed, e.g. pixel diffs applied to the player's own files); how it sits in the hand (`SpriteWeapon.HeldRotation`); bows draw and shoot (`BowDraw.cs`) but need a headset test (grab distance, draw length, aim, arrow speed), and the game's bow pictures have their lower limbs cut off, so their tips in the `.txt` are estimates; arrows aren't taken from a quiver yet; put-away weapons sit at fixed guesses on the body (`HeldWeapons.Stow`: hip, back) and need a headset test, and drawing draws both hands' weapons at once; shields (`SpriteWeapon.CreateShield`, held by `HeldWeapons.HoldShield`) are straightened by `ShieldArt` (the tower shield's lower half is smeared, since the game's picture is narrow there, and needs touched-up art) and need a headset test of how they sit on the forearm (`ShieldOut`, the hand rotation) and on the back; it uses the Standard shader rather than DFU's lighting. The VR settings window's **Debug: Weapons** page gives any weapon in any material for testing.
 - **Hands** (partly): low-poly hands in premade poses chosen by the buttons (`HandSkeleton.cs`, `HandModel.cs`). Open: the pack (Kickin It Studios' Low Poly Hands) can't ship, so players have to buy and bake it themselves; a hand that ships with the mod (own model or a CC0 one) would fix that. Check the touch bindings and the hand placement on Index, Touch and Vive controllers (only the Steam Frame has been tried); the Frame's left D-pad doesn't report thumb touch.
-- **In-game VR settings menu** (partly): calibration and quick save/load are in the quick menu. Still missing:
-  - turn style
-  - toggle run
+- **In-game VR settings menu** (partly): the VR settings window (`VRUI/VRSettingsWindow.cs`) has calibration, turn style, toggle run and weapon fit. Still missing:
+  - dominant hand (left-handed mode, below)
   - sheath and body slot positions
   - panel settings
   - refresh rate

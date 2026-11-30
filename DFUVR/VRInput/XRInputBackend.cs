@@ -21,6 +21,10 @@ namespace DFUVR
             bool leftStickClick = Button(left, CommonUsages.primary2DAxisClick);
             bool rightStickClick = Button(right, CommonUsages.primary2DAxisClick);
 
+            // Both thumbsticks held in: the VR settings chord
+            VRControls.rawSettingsChord[(int)VRHand.Left] = leftStickClick;
+            VRControls.rawSettingsChord[(int)VRHand.Right] = rightStickClick;
+
             Vector2 leftStick, rightStick;
             left.TryGetFeatureValue(CommonUsages.primary2DAxis, out leftStick);
             right.TryGetFeatureValue(CommonUsages.primary2DAxis, out rightStick);

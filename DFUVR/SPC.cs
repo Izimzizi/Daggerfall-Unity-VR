@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace DFUVR
 {
     // Laser pointer for both hands. VRUIInput decides which hand is active on DFU windows
-    // (the last one whose trigger was pressed); the quick menu always uses the dominant hand.
+    // (the last one whose trigger was pressed); the quick menu and VR settings window always use the dominant hand.
     // Only the active laser is drawn: a soft beam that ends at what it hits, with a dot there.
     // DFU windows get their input from VRUIInput/UIInputPatches; this class handles the uGUI
     // objects (VR keyboard, first-start setup menu) through their colliders.
@@ -176,7 +176,7 @@ namespace DFUVR
             }
 
             VRUIInput.Poll();
-            bool quickMenu = QuickMenu.IsOpen && !VRUIInput.IsUIOpen();
+            bool quickMenu = WorldMenu.AnyOpen && !VRUIInput.IsUIOpen();
             VRHand hand = quickMenu ? VRControls.Dominant : VRUIInput.ActiveHand;
             Transform pointer = tips[(int)hand];
 
@@ -198,12 +198,12 @@ namespace DFUVR
             }
             else if (quickMenu)
             {
-                // QuickMenu handles its own clicks
-                if (QuickMenu.Hovering)
+                // The quick menu and the VR settings window handle their own clicks
+                if (WorldMenu.Hovering)
                 {
                     hit = true;
-                    hitPoint = QuickMenu.HitPoint;
-                    if (QuickMenu.Poking)
+                    hitPoint = WorldMenu.HitPoint;
+                    if (WorldMenu.Poking)
                         poking = true;
                 }
             }

@@ -528,7 +528,7 @@ namespace DFUVR
                 vrui.transform.localPosition=Vector3.zero;
                 vrui.transform.localRotation = Quaternion.identity;
                 // The laser stays on the hand (its tracked pose is relative to VRParent) so the
-                // wrist quick menu can use it; SPC hides the line when nothing needs pointing at.
+                // wrist quick menu and VR settings window can use it; SPC hides the line when nothing needs pointing at.
             }
 
         }
@@ -627,8 +627,8 @@ namespace DFUVR
             //    Plugin.LoggerInstance.LogInfo("Sent");
             //}
 
-            // Calibration mode: started from the quick menu, ended with B, the Quick Menu input or its
-            // Save & Exit button (QuickMenu.cs). The right stick adjusts one thing at a time: up/down
+            // Calibration mode: started from the VR settings window, ended with B, the Quick Menu input or its
+            // Save & Exit button (VRSettingsWindow.cs). The right stick adjusts one thing at a time: up/down
             // fine-tunes height, left/right tilts the laser. The sheath follows the off hand. Saved on exit.
             if (calibrating && VRControls.Down(VRAction.Inventory))
                 StopCalibration();
@@ -961,7 +961,7 @@ namespace DFUVR
             if (!__instance.Sheathed) {
                 if (__instance.ScreenWeapon.WeaponType == WeaponTypes.Bow)
                 {
-                    if (VRControls.TriggerDown(VRControls.Dominant) && !QuickMenu.Hovering)
+                    if (VRControls.TriggerDown(VRControls.Dominant) && !WorldMenu.Hovering)
                     {
                         
                         DaggerfallMissile missile = Instantiate(__instance.ArrowMissilePrefab);

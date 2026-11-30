@@ -40,6 +40,7 @@ actions += [
     {'name': H + 'grab', 'type': 'boolean', 'requirement': 'mandatory'},
     {'name': H + 'index_touch', 'type': 'boolean', 'requirement': 'optional'},
     {'name': H + 'thumb_touch', 'type': 'boolean', 'requirement': 'optional'},
+    {'name': H + 'vr_settings', 'type': 'boolean', 'requirement': 'optional'},
     {'name': H + 'pointer', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': H + 'raw_pose', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': HAPTIC, 'type': 'vibration', 'requirement': 'optional'},
@@ -55,6 +56,7 @@ loc = {
     M + 'info': 'Menu Info (right click)', M + 'scroll': 'Menu Scroll',
     H + 'trigger': 'Trigger (attack, bow, UI click)', H + 'grab': 'Grab (weapon, activate, climb)',
     H + 'index_touch': 'Index Finger on Trigger (hand pose)', H + 'thumb_touch': 'Thumb Resting (hand pose)',
+    H + 'vr_settings': 'VR Settings (hold on both hands for half a second)',
     H + 'pointer': 'Laser Pointer Pose', H + 'raw_pose': 'Controller Raw Pose', HAPTIC: 'Haptics',
     H + 'skeleton_left': 'Left Hand Skeleton', H + 'skeleton_right': 'Right Hand Skeleton',
 }
@@ -89,8 +91,9 @@ def stick(path, position, click=None):
 
 
 # The hand's pose comes from which fingers rest on the controller: the index on the trigger, the thumb on
-# any of the inputs it reaches (thumb_inputs: (input, mode) per hand)
-def hands(grip_mode, grip_input, trigger_touch, thumb_inputs):
+# any of the inputs it reaches (thumb_inputs: (input, mode) per hand). settings_inputs: (input, mode) per
+# hand whose click is the VR settings chord; held on both hands for half a second it opens the window.
+def hands(grip_mode, grip_input, trigger_touch, thumb_inputs, settings_inputs):
     sources = []
     for side in ('left', 'right'):
         trigger = {'pull': {'output': H + 'trigger'}}
@@ -98,8 +101,19 @@ def hands(grip_mode, grip_input, trigger_touch, thumb_inputs):
             trigger['touch'] = {'output': H + 'index_touch'}
         sources.append({'path': '/user/hand/%s/input/trigger' % side, 'mode': 'trigger', 'inputs': trigger})
         sources.append({'path': '/user/hand/%s/input/grip' % side, 'mode': grip_mode, 'inputs': {grip_input: {'output': H + 'grab'}}})
+        # One source per input and mode, carrying its touch and its click
+        by_input = {}
         for name, mode in thumb_inputs[side]:
-            sources.append({'path': '/user/hand/%s/input/%s' % (side, name), 'mode': mode, 'inputs': {'touch': {'output': H + 'thumb_touch'}}})
+            source = {'path': '/user/hand/%s/input/%s' % (side, name), 'mode': mode, 'inputs': {'touch': {'output': H + 'thumb_touch'}}}
+            by_input[(name, mode)] = source
+            sources.append(source)
+        for name, mode in settings_inputs[side]:
+            source = by_input.get((name, mode))
+            if source is None:
+                source = {'path': '/user/hand/%s/input/%s' % (side, name), 'mode': mode, 'inputs': {}}
+                by_input[(name, mode)] = source
+                sources.append(source)
+            source['inputs']['click'] = {'output': H + 'vr_settings'}
     return {
         'sources': sources,
         'poses': [{'output': H + action, 'path': '/user/hand/%s/pose/%s' % (side, component)}
@@ -110,7 +124,7 @@ def hands(grip_mode, grip_input, trigger_touch, thumb_inputs):
     }
 
 
-def binding(controller_type, game, menu, thumb_inputs, grip=('button', 'click'), trigger_touch=True):
+def binding(controller_type, game, menu, thumb_inputs, settings_inputs, grip=('button', 'click'), trigger_touch=True):
     return {
         'controller_type': controller_type,
         'name': 'DFUVR default',
@@ -118,7 +132,7 @@ def binding(controller_type, game, menu, thumb_inputs, grip=('button', 'click'),
         'bindings': {
             '/actions/game': {'sources': game},
             '/actions/menu': {'sources': menu},
-            '/actions/hands': hands(grip[0], grip[1], trigger_touch, thumb_inputs),
+            '/actions/hands': hands(grip[0], grip[1], trigger_touch, thumb_inputs, settings_inputs),
         },
     }
 
@@ -138,7 +152,9 @@ files = {
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(R + 'menu', M + 'back'), btn(L + 'view', M + 'back'),
          btn(R + 'y', M + 'info'), stick(R + 'thumbstick', M + 'scroll')],
         {'left': [('thumbstick', 'joystick')],
-         'right': [('thumbstick', 'joystick'), ('a', 'button'), ('b', 'button'), ('x', 'button'), ('y', 'button')]}),
+         'right': [('thumbstick', 'joystick'), ('a', 'button'), ('b', 'button'), ('x', 'button'), ('y', 'button')]},
+        # Both thumbsticks in, or View + Menu
+        {'left': [('thumbstick', 'joystick'), ('view', 'button')], 'right': [('thumbstick', 'joystick'), ('menu', 'button')]}),
     # Quest / Touch: A B on the right, X Y and menu on the left (SteamVR calls Touch's left menu button "system")
     'oculus_touch': binding(
         'oculus_touch',
@@ -149,7 +165,8 @@ files = {
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(L + 'system', M + 'back'),
          btn(L + 'y', M + 'info'), stick(R + 'joystick', M + 'scroll')],
         {'left': [('joystick', 'joystick'), ('x', 'button'), ('y', 'button'), ('thumbrest', 'button')],
-         'right': [('joystick', 'joystick'), ('a', 'button'), ('b', 'button'), ('thumbrest', 'button')]}),
+         'right': [('joystick', 'joystick'), ('a', 'button'), ('b', 'button'), ('thumbrest', 'button')]},
+        {side: [('joystick', 'joystick')] for side in ('left', 'right')}),
     # Index: A B on each hand (left A/B stand in for X/Y); no menu button, so left trackpad click
     'knuckles': binding(
         'knuckles',
@@ -160,6 +177,7 @@ files = {
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(L + 'trackpad', M + 'back'),
          btn(L + 'b', M + 'info'), stick(R + 'thumbstick', M + 'scroll')],
         {side: [('thumbstick', 'joystick'), ('a', 'button'), ('b', 'button'), ('trackpad', 'trackpad')] for side in ('left', 'right')},
+        {side: [('thumbstick', 'joystick')] for side in ('left', 'right')},
         grip=('grab', 'grab')),
     # Vive wands: trackpads as sticks, right trackpad clicks as a d-pad
     'vive_controller': binding(
@@ -173,6 +191,8 @@ files = {
         [btn(R + 'application_menu', M + 'back'), btn(L + 'application_menu', M + 'back'),
          btn(R + 'trackpad', M + 'info'), stick(L + 'trackpad', M + 'scroll')],
         # The wands' triggers don't sense touch
+        {side: [('trackpad', 'trackpad')] for side in ('left', 'right')},
+        # Both trackpads clicked
         {side: [('trackpad', 'trackpad')] for side in ('left', 'right')},
         trigger_touch=False),
 }
