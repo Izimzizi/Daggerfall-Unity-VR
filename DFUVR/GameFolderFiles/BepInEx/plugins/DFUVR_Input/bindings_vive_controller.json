@@ -128,6 +128,15 @@
           }
         },
         {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "trackpad",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
           "path": "/user/hand/right/input/trigger",
           "mode": "trigger",
           "inputs": {
@@ -142,6 +151,15 @@
           "inputs": {
             "click": {
               "output": "/actions/hands/in/grab"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trackpad",
+          "mode": "trackpad",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
             }
           }
         }

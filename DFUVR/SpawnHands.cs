@@ -16,12 +16,12 @@ namespace DFUVR
         public static GameObject rHand;
         public static GameObject lHand;
 
-        // SteamVR hand skeletons (shown in menus, used for fingertip poking). Var.leftHand/rightHand
+        // The player's hands (HandSkeleton: always shown, used for fingertip poking). Var.leftHand/rightHand
         // track the physical left/right controllers, whatever the handedness setting.
         static void CreateHandSkeletons(Transform left, Transform right, GameObject controllerPrefab)
         {
-            HandSkeleton.Create(left, VRHand.Left);
-            HandSkeleton.Create(right, VRHand.Right);
+            HandSkeleton.Create(left, VRHand.Left, lHand);
+            HandSkeleton.Create(right, VRHand.Right, rHand);
             SetSkeletonTemplate(controllerPrefab);
         }
 
@@ -44,8 +44,8 @@ namespace DFUVR
                 tracked.transform.SetParent(trackingSpace, false);
                 tracked.AddComponent<TrackedPoseDriver>().SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController,
                     hand == VRHand.Left ? TrackedPoseDriver.TrackedPose.LeftPose : TrackedPoseDriver.TrackedPose.RightPose);
-                CreateControllerModel(hand + "ControllerModel", tracked.transform, hand, controllerPrefab);
-                HandSkeleton.Create(tracked.transform, hand);
+                GameObject model = CreateControllerModel(hand + "ControllerModel", tracked.transform, hand, controllerPrefab);
+                HandSkeleton.Create(tracked.transform, hand, model);
             }
             SetSkeletonTemplate(controllerPrefab);
             assetBundle.Unload(false);

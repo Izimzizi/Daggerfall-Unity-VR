@@ -133,6 +133,9 @@
           "inputs": {
             "pull": {
               "output": "/actions/hands/in/trigger"
+            },
+            "touch": {
+              "output": "/actions/hands/in/index_touch"
             }
           }
         },
@@ -146,11 +149,50 @@
           }
         },
         {
+          "path": "/user/hand/left/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/a",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/b",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "trackpad",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
           "path": "/user/hand/right/input/trigger",
           "mode": "trigger",
           "inputs": {
             "pull": {
               "output": "/actions/hands/in/trigger"
+            },
+            "touch": {
+              "output": "/actions/hands/in/index_touch"
             }
           }
         },
@@ -160,6 +202,42 @@
           "inputs": {
             "grab": {
               "output": "/actions/hands/in/grab"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbstick",
+          "mode": "joystick",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/b",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trackpad",
+          "mode": "trackpad",
+          "inputs": {
+            "touch": {
+              "output": "/actions/hands/in/thumb_touch"
             }
           }
         }

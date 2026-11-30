@@ -38,6 +38,8 @@ actions += [
     {'name': M + 'scroll', 'type': 'vector2', 'requirement': 'suggested'},
     {'name': H + 'trigger', 'type': 'vector1', 'requirement': 'mandatory'},
     {'name': H + 'grab', 'type': 'boolean', 'requirement': 'mandatory'},
+    {'name': H + 'index_touch', 'type': 'boolean', 'requirement': 'optional'},
+    {'name': H + 'thumb_touch', 'type': 'boolean', 'requirement': 'optional'},
     {'name': H + 'pointer', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': H + 'raw_pose', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': HAPTIC, 'type': 'vibration', 'requirement': 'optional'},
@@ -52,6 +54,7 @@ loc = {
     M + 'select': 'Menu Select (click)', M + 'back': 'Menu Back / Close',
     M + 'info': 'Menu Info (right click)', M + 'scroll': 'Menu Scroll',
     H + 'trigger': 'Trigger (attack, bow, UI click)', H + 'grab': 'Grab (weapon, activate, climb)',
+    H + 'index_touch': 'Index Finger on Trigger (hand pose)', H + 'thumb_touch': 'Thumb Resting (hand pose)',
     H + 'pointer': 'Laser Pointer Pose', H + 'raw_pose': 'Controller Raw Pose', HAPTIC: 'Haptics',
     H + 'skeleton_left': 'Left Hand Skeleton', H + 'skeleton_right': 'Right Hand Skeleton',
 }
@@ -85,11 +88,18 @@ def stick(path, position, click=None):
     return source
 
 
-def hands(grip_mode, grip_input):
+# The hand's pose comes from which fingers rest on the controller: the index on the trigger, the thumb on
+# any of the inputs it reaches (thumb_inputs: (input, mode) per hand)
+def hands(grip_mode, grip_input, trigger_touch, thumb_inputs):
     sources = []
     for side in ('left', 'right'):
-        sources.append({'path': '/user/hand/%s/input/trigger' % side, 'mode': 'trigger', 'inputs': {'pull': {'output': H + 'trigger'}}})
+        trigger = {'pull': {'output': H + 'trigger'}}
+        if trigger_touch:
+            trigger['touch'] = {'output': H + 'index_touch'}
+        sources.append({'path': '/user/hand/%s/input/trigger' % side, 'mode': 'trigger', 'inputs': trigger})
         sources.append({'path': '/user/hand/%s/input/grip' % side, 'mode': grip_mode, 'inputs': {grip_input: {'output': H + 'grab'}}})
+        for name, mode in thumb_inputs[side]:
+            sources.append({'path': '/user/hand/%s/input/%s' % (side, name), 'mode': mode, 'inputs': {'touch': {'output': H + 'thumb_touch'}}})
     return {
         'sources': sources,
         'poses': [{'output': H + action, 'path': '/user/hand/%s/pose/%s' % (side, component)}
@@ -100,7 +110,7 @@ def hands(grip_mode, grip_input):
     }
 
 
-def binding(controller_type, game, menu, grip=('button', 'click')):
+def binding(controller_type, game, menu, thumb_inputs, grip=('button', 'click'), trigger_touch=True):
     return {
         'controller_type': controller_type,
         'name': 'DFUVR default',
@@ -108,7 +118,7 @@ def binding(controller_type, game, menu, grip=('button', 'click')):
         'bindings': {
             '/actions/game': {'sources': game},
             '/actions/menu': {'sources': menu},
-            '/actions/hands': hands(*grip),
+            '/actions/hands': hands(grip[0], grip[1], trigger_touch, thumb_inputs),
         },
     }
 
@@ -126,7 +136,9 @@ files = {
          btn(L + 'dpad_left', G + 'journal'), btn(L + 'dpad_right', G + 'character_sheet'),
          btn(R + 'bumper', G + 'use_magic_item'), btn(L + 'bumper', G + 'cycle_interaction_mode')],
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(R + 'menu', M + 'back'), btn(L + 'view', M + 'back'),
-         btn(R + 'y', M + 'info'), stick(R + 'thumbstick', M + 'scroll')]),
+         btn(R + 'y', M + 'info'), stick(R + 'thumbstick', M + 'scroll')],
+        {'left': [('thumbstick', 'joystick')],
+         'right': [('thumbstick', 'joystick'), ('a', 'button'), ('b', 'button'), ('x', 'button'), ('y', 'button')]}),
     # Quest / Touch: A B on the right, X Y and menu on the left (SteamVR calls Touch's left menu button "system")
     'oculus_touch': binding(
         'oculus_touch',
@@ -135,7 +147,9 @@ files = {
          btn(L + 'x', G + 'cast_spell'), btn(L + 'y', G + 'recast_spell'),
          btn(L + 'system', G + 'pause_or_quick_menu')],
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(L + 'system', M + 'back'),
-         btn(L + 'y', M + 'info'), stick(R + 'joystick', M + 'scroll')]),
+         btn(L + 'y', M + 'info'), stick(R + 'joystick', M + 'scroll')],
+        {'left': [('joystick', 'joystick'), ('x', 'button'), ('y', 'button'), ('thumbrest', 'button')],
+         'right': [('joystick', 'joystick'), ('a', 'button'), ('b', 'button'), ('thumbrest', 'button')]}),
     # Index: A B on each hand (left A/B stand in for X/Y); no menu button, so left trackpad click
     'knuckles': binding(
         'knuckles',
@@ -145,6 +159,7 @@ files = {
          btn(L + 'trackpad', G + 'pause_or_quick_menu')],
         [btn(R + 'a', M + 'select'), btn(R + 'b', M + 'back'), btn(L + 'trackpad', M + 'back'),
          btn(L + 'b', M + 'info'), stick(R + 'thumbstick', M + 'scroll')],
+        {side: [('thumbstick', 'joystick'), ('a', 'button'), ('b', 'button'), ('trackpad', 'trackpad')] for side in ('left', 'right')},
         grip=('grab', 'grab')),
     # Vive wands: trackpads as sticks, right trackpad clicks as a d-pad
     'vive_controller': binding(
@@ -156,7 +171,10 @@ files = {
                      'west': {'output': G + 'cast_spell'}, 'east': {'output': G + 'recast_spell'}}},
          btn(R + 'application_menu', G + 'inventory'), btn(L + 'application_menu', G + 'pause_or_quick_menu')],
         [btn(R + 'application_menu', M + 'back'), btn(L + 'application_menu', M + 'back'),
-         btn(R + 'trackpad', M + 'info'), stick(L + 'trackpad', M + 'scroll')]),
+         btn(R + 'trackpad', M + 'info'), stick(L + 'trackpad', M + 'scroll')],
+        # The wands' triggers don't sense touch
+        {side: [('trackpad', 'trackpad')] for side in ('left', 'right')},
+        trigger_touch=False),
 }
 
 os.makedirs(OUT, exist_ok=True)

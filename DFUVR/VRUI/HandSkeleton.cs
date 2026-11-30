@@ -1,60 +1,63 @@
+using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Items;
 using UnityEngine;
 
 namespace DFUVR
 {
-    // A hand drawn from SteamVR's skeletal input (joints as spheres, bones as cylinders), wrapped
-    // around the controller like SteamVR's own hands. Shown while a menu is open; its index fingertip
-    // is the poke point for the UI panel, the quick menu and the VR keyboard.
+    // The player's hand: a low-poly hand in one of its premade poses (HandModel), placed on the wrist SteamVR
+    // tracks for the controller. The pose follows the controller's buttons, not finger tracking:
+    //   holding a weapon                          grab
+    //   grip held, index finger off the trigger    point
+    //   grip held, thumb off the controller        thumbs up
+    //   grip held                                  fist
+    //   otherwise                                  open
+    // Always shown while it's tracked, in place of the controller model; bare skin in the character's race's
+    // tone, or the gauntlets' leather, chain or metal when they're worn. The pointing pose's index fingertip is the poke point for the UI panel, the quick menu
+    // and the VR keyboard.
     //
-    // Lives on a child of a tracked controller (raw pose space) at identity. Without skeletal input
-    // (Unity XR fallback) the fingertip falls back to the laser origin.
+    // Lives on a child of a tracked controller (raw pose space) at identity. Without SteamVR's wrist (Unity XR
+    // fallback) or without the hand model, the controller model stays and the fingertip falls back to the
+    // laser origin.
     public class HandSkeleton : MonoBehaviour
     {
         public VRHand hand;
+        // The controller model this hand replaces while it's tracked
+        public GameObject controllerModel;
+        bool hidControllerModel;
 
         static readonly HandSkeleton[] instances = new HandSkeleton[2];
         static int lastRefreshFrame = -1;
 
-        const int Wrist = 1, IndexTip = 10;
-        // Bone index pairs drawn as segments: each finger's chain, plus the palm outline
-        static readonly int[,] Segments =
-        {
-            { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 5 },          // thumb
-            { 6, 7 }, { 7, 8 }, { 8, 9 }, { 9, 10 },         // index
-            { 11, 12 }, { 12, 13 }, { 13, 14 }, { 14, 15 },  // middle
-            { 16, 17 }, { 17, 18 }, { 18, 19 }, { 19, 20 },  // ring
-            { 21, 22 }, { 22, 23 }, { 23, 24 }, { 24, 25 },  // pinky
-            { 1, 6 }, { 1, 21 }, { 7, 12 }, { 12, 17 }, { 17, 22 },  // palm
-        };
-        // Joints drawn as spheres (metacarpal bases sit inside the palm and are skipped)
-        static readonly int[] Joints = { 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 17, 18, 19, 20, 22, 23, 24, 25 };
-        const float FingerRadius = 0.0075f;
-        const float PalmRadius = 0.011f;
-        static readonly Color SkinColor = new Color(0.86f, 0.68f, 0.55f, 1f);
-
-        readonly Vector3[] bonePositions = new Vector3[SteamVRInputBackend.BoneCount];
-        readonly Quaternion[] boneRotations = new Quaternion[SteamVRInputBackend.BoneCount];
+        // The tracked wrist, in this object's space (the controller's raw pose)
+        Vector3 wristPosition;
+        Quaternion wristRotation;
         bool valid;
         Vector3 indexTipWorld;
 
-        GameObject visualRoot;
-        Transform[] segmentObjects;
-        Transform[] jointObjects;
+        HandModel model;
+        bool modelFailed;
+        GameObject glove;
+        MeshFilter gloveFilter;
+        Material gloveMaterial;
+        int shownPose = -1;
+        float nextColourCheck;
 
         // Material whose shader is known to be in the build (the bundled controller's)
         public static Material Template;
 
-        public static HandSkeleton Create(Transform trackedHand, VRHand hand)
+        public static HandSkeleton Create(Transform trackedHand, VRHand hand, GameObject controllerModel)
         {
             GameObject go = new GameObject(hand + "HandSkeleton");
             go.transform.SetParent(trackedHand, false);
             HandSkeleton skeleton = go.AddComponent<HandSkeleton>();
             skeleton.hand = hand;
+            skeleton.controllerModel = controllerModel;
             instances[(int)hand] = skeleton;
             return skeleton;
         }
 
-        // Fingertip used for poking. False when there's neither a skeleton nor a laser for that hand.
+        // Fingertip used for poking. False when there's neither a hand nor a laser for that hand.
         public static bool TryGetFingertip(VRHand hand, out Vector3 position)
         {
             Refresh();
@@ -69,7 +72,7 @@ namespace DFUVR
             return pointer != null;
         }
 
-        // Frame-guarded so pokes read this frame's bones whichever script asks first
+        // Frame-guarded so pokes read this frame's hand whichever script asks first
         public static void Refresh()
         {
             if (lastRefreshFrame == Time.frameCount) return;
@@ -78,97 +81,196 @@ namespace DFUVR
             {
                 HandSkeleton skeleton = instances[h];
                 if (skeleton != null && skeleton.isActiveAndEnabled)
-                    skeleton.ReadBones();
+                    skeleton.UpdateHand();
                 else if (skeleton != null)
                     skeleton.valid = false;
             }
         }
 
-        void ReadBones()
+        void UpdateHand()
         {
-            valid = SteamVRInputBackend.TryGetHandSkeleton(hand, bonePositions, boneRotations);
-            if (valid)
-                indexTipWorld = transform.TransformPoint(bonePositions[IndexTip]);
+            if (model == null && !modelFailed)
+                Build();
+            valid = model != null && SteamVRInputBackend.TryGetWrist(hand, out wristPosition, out wristRotation);
+            if (!valid)
+                return;
+
+            int pose = model.Pose(PoseName());
+            if (pose != shownPose)
+            {
+                shownPose = pose;
+                gloveFilter.sharedMesh = model.poses[pose];
+            }
+
+            // The model's anchor (its pose of SteamVR's wrist bone) goes on the tracked wrist, moved and
+            // turned by the hand's placement
+            Quaternion placedRotation;
+            Vector3 placedPosition;
+            model.Placement(out placedRotation, out placedPosition);
+            Quaternion toWrist = wristRotation * placedRotation * Quaternion.Inverse(model.anchorRotation);
+            Vector3 offset = wristPosition + wristRotation * placedPosition - toWrist * model.anchorPosition;
+            glove.transform.localPosition = offset;
+            glove.transform.localRotation = toWrist;
+            indexTipWorld = transform.TransformPoint(offset + toWrist * model.tip);
+        }
+
+        string PoseName()
+        {
+            if (HeldWeapons.HoldingShown(hand))
+                return "grab";
+            if (!VRControls.Grip(hand))
+                return "open";
+            if (!VRControls.IndexOnTrigger(hand))
+                return "point";
+            if (!VRControls.ThumbResting(hand))
+                return "thumbsup";
+            return "fist";
+        }
+
+        void Build()
+        {
+            model = HandModel.Load(hand);
+            if (model == null)
+            {
+                modelFailed = true;
+                return;
+            }
+            glove = new GameObject("Hand");
+            glove.transform.SetParent(transform, false);
+            gloveFilter = glove.AddComponent<MeshFilter>();
+            MeshRenderer renderer = glove.AddComponent<MeshRenderer>();
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            gloveMaterial = HandModel.CreateMaterial();
+            renderer.sharedMaterial = gloveMaterial;
+            glove.SetActive(false);
         }
 
         void LateUpdate()
         {
             Refresh();
-            bool show = valid && (VRUIInput.IsUIOpen() || QuickMenu.IsOpen);
-            if (show && visualRoot == null)
-                BuildVisuals();
-            if (visualRoot != null && visualRoot.activeSelf != show)
-                visualRoot.SetActive(show);
+            bool show = valid && glove != null;
+            if (glove != null && glove.activeSelf != show)
+                glove.SetActive(show);
             if (show)
-                UpdateVisuals();
-        }
+                UpdateColours();
 
-        void BuildVisuals()
-        {
-            visualRoot = new GameObject("Visual");
-            visualRoot.transform.SetParent(transform, false);
-            Material material = new Material(Template != null ? Template.shader : Shader.Find("Standard"));
-            material.color = SkinColor;
-
-            segmentObjects = new Transform[Segments.GetLength(0)];
-            for (int i = 0; i < segmentObjects.Length; i++)
-                segmentObjects[i] = Primitive(PrimitiveType.Cylinder, material);
-            jointObjects = new Transform[Joints.Length];
-            for (int i = 0; i < jointObjects.Length; i++)
-                jointObjects[i] = Primitive(PrimitiveType.Sphere, material);
-        }
-
-        Transform Primitive(PrimitiveType type, Material material)
-        {
-            GameObject go = GameObject.CreatePrimitive(type);
-            // No colliders: the hand must not block raycasts, arrows or the stand-up check
-            DestroyImmediate(go.GetComponent<Collider>());
-            MeshRenderer renderer = go.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            go.transform.SetParent(visualRoot.transform, false);
-            return go.transform;
-        }
-
-        static float RadiusFor(int bone)
-        {
-            return bone == Wrist ? PalmRadius : FingerRadius;
-        }
-
-        // Everything is placed in this object's local space (the controller's raw pose)
-        void UpdateVisuals()
-        {
-            for (int i = 0; i < segmentObjects.Length; i++)
+            // The hand stands in for the controller model while it's tracked; when it's lost the model comes
+            // back, unless a held weapon is hiding it (HeldWeapons)
+            if (controllerModel != null)
             {
-                Vector3 a = bonePositions[Segments[i, 0]];
-                Vector3 b = bonePositions[Segments[i, 1]];
-                Vector3 delta = b - a;
-                float length = delta.magnitude;
-                Transform segment = segmentObjects[i];
-                if (length < 1e-4f)
+                if (show && controllerModel.activeSelf)
                 {
-                    segment.gameObject.SetActive(false);
-                    continue;
+                    controllerModel.SetActive(false);
+                    hidControllerModel = true;
                 }
-                segment.gameObject.SetActive(true);
-                float radius = Mathf.Min(RadiusFor(Segments[i, 0]), RadiusFor(Segments[i, 1]));
-                segment.localPosition = (a + b) * 0.5f;
-                // Unity's cylinder is 2 units tall along Y with a 0.5 radius
-                segment.localRotation = Quaternion.FromToRotation(Vector3.up, delta / length);
-                segment.localScale = new Vector3(radius * 2f, length * 0.5f, radius * 2f);
+                else if (!show && hidControllerModel)
+                {
+                    controllerModel.SetActive(!HeldWeapons.Holding(hand));
+                    hidControllerModel = false;
+                }
             }
-            for (int i = 0; i < jointObjects.Length; i++)
+        }
+
+        // Bare skin, leather, or the chain or metal gauntlets' colour (checked once a second)
+        void UpdateColours()
+        {
+            if (Time.unscaledTime < nextColourCheck)
+                return;
+            nextColourCheck = Time.unscaledTime + 1f;
+            int look = GauntletLook();
+            Races race = SkinRace();
+            // Bare hands also change with the race
+            int key = look == NoGauntlets ? 100 + (int)race : look;
+            if (key == shownLook)
+                return;
+            shownLook = key;
+            if (look == NoGauntlets)
+                HandModel.Colour(gloveMaterial, HandModel.SkinRamp, SkinTone(race));
+            else if (look == Leather)
+                HandModel.Colour(gloveMaterial, HandModel.LeatherRamp, null);
+            else
+                HandModel.Colour(gloveMaterial, HandModel.GloveRamp, MetalColours[look]);
+        }
+
+        const int NoGauntlets = -2, Leather = -1, Chain = 10;
+        int shownLook = int.MinValue;
+
+        // The debug page's skin preview: a race whose skin the bare hands show instead of the character's
+        public static Races? SkinPreview;
+        public static readonly Races[] SkinRaces =
+        {
+            Races.Breton, Races.Redguard, Races.Nord, Races.DarkElf, Races.HighElf, Races.WoodElf, Races.Khajiit, Races.Argonian, Races.Vampire,
+        };
+
+        public static void NextSkinPreview()
+        {
+            int at = SkinPreview.HasValue ? System.Array.IndexOf(SkinRaces, SkinPreview.Value) : -1;
+            SkinPreview = at + 1 < SkinRaces.Length ? SkinRaces[at + 1] : (Races?)null;
+        }
+
+        public static string SkinLabel
+        {
+            get { return SkinPreview.HasValue ? "Skin: " + SkinPreview.Value : "Skin: Character (" + SkinRace() + ")"; }
+        }
+
+        static Races SkinRace()
+        {
+            if (SkinPreview.HasValue)
+                return SkinPreview.Value;
+            PlayerEntity player = GameManager.HasInstance ? GameManager.Instance.PlayerEntity : null;
+            return player != null ? player.Race : Races.Breton;
+        }
+
+        // Each race's mid skin tone (the ramp's shading is kept); werebeasts get fur
+        static Color SkinTone(Races race)
+        {
+            switch (race)
             {
-                int bone = Joints[i];
-                jointObjects[i].localPosition = bonePositions[bone];
-                jointObjects[i].localScale = Vector3.one * RadiusFor(bone) * 2f;
+                case Races.Redguard: return new Color32(118, 76, 52, 255);
+                case Races.Nord: return new Color32(204, 156, 132, 255);
+                case Races.DarkElf: return new Color32(112, 106, 122, 255);
+                case Races.HighElf: return new Color32(206, 172, 108, 255);
+                case Races.WoodElf: return new Color32(162, 114, 74, 255);
+                case Races.Khajiit: return new Color32(192, 142, 82, 255);
+                case Races.Argonian: return new Color32(98, 126, 74, 255);
+                case Races.Vampire: return new Color32(186, 176, 172, 255);
+                case Races.Werewolf:
+                case Races.Wereboar: return new Color32(104, 80, 58, 255);
+                default: return HandModel.SkinRamp[5];   // Breton
             }
+        }
+
+        // Iron to Daedric (ArmorMaterialTypes 0x200..0x209), then chain
+        static readonly Color[] MetalColours =
+        {
+            new Color32(92, 92, 98, 255), new Color32(150, 154, 160, 255), new Color32(192, 192, 202, 255), new Color32(172, 186, 160, 255),
+            new Color32(172, 140, 92, 255), new Color32(150, 170, 192, 255), new Color32(92, 104, 94, 255), new Color32(44, 44, 54, 255),
+            new Color32(92, 110, 72, 255), new Color32(112, 34, 34, 255), new Color32(124, 126, 130, 255),
+        };
+
+        // What's worn on the hands, by the gauntlets' material (the game's dye says SilverOrElven for leather,
+        // chain and silver alike)
+        static int GauntletLook()
+        {
+            PlayerEntity player = GameManager.HasInstance ? GameManager.Instance.PlayerEntity : null;
+            DaggerfallUnityItem gloves = player != null ? player.ItemEquipTable.GetItem(EquipSlots.Gloves) : null;
+            if (gloves == null)
+                return NoGauntlets;
+            int material = gloves.nativeMaterialValue;
+            if (material >= 0x200)
+                return Mathf.Clamp(material - 0x200, 0, 9);
+            return material >= 0x100 ? Chain : Leather;
         }
 
         void OnDestroy()
         {
             if (instances[(int)hand] == this)
                 instances[(int)hand] = null;
+            if (gloveMaterial != null)
+            {
+                Destroy(gloveMaterial.mainTexture);
+                Destroy(gloveMaterial);
+            }
         }
     }
 }

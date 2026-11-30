@@ -54,7 +54,7 @@ namespace DFUVR
         GameObject debugRoot;
         Text titleText;
         Text calibrationStatus;
-        Text materialLabel, handLabel;
+        Text materialLabel, handLabel, skinLabel;
         bool open;
         bool debugView;
         bool wasCalibrating;
@@ -169,6 +169,8 @@ namespace DFUVR
                 AddButton(font, DebugWeapons.Label(w), () => DebugWeapons.Give(w), keepOpen: true, parent: debugRect, fontSize: 30);
             }
             AddButton(font, "Give Shield", DebugWeapons.GiveShield, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Give Gauntlets", DebugWeapons.GiveGauntlets, keepOpen: true, parent: debugRect, fontSize: 30);
+            skinLabel = AddButton(font, "", HandSkeleton.NextSkinPreview, keepOpen: true, parent: debugRect, fontSize: 26);
             materialLabel = AddButton(font, "", DebugWeapons.NextMaterial, keepOpen: true, parent: debugRect, fontSize: 30);
             handLabel = AddButton(font, "", DebugWeapons.ToggleHand, keepOpen: true, parent: debugRect, fontSize: 30);
             AddButton(font, "Remove Given", DebugWeapons.RemoveGiven, keepOpen: true, parent: debugRect, fontSize: 30);
@@ -298,6 +300,7 @@ namespace DFUVR
             if (debugPage)
             {
                 materialLabel.text = "Material: " + DebugWeapons.Material;
+                skinLabel.text = HandSkeleton.SkinLabel;
                 handLabel.text = DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands";
             }
             if (calibrationView)

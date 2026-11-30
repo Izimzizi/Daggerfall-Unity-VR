@@ -52,6 +52,15 @@ namespace DFUVR
                  (Var.offHandWeaponObject != null && Var.offHandWeaponObject.transform.IsChildOf(handTransform)));
         }
 
+        // Something visible is held in that hand (a weapon hidden while a menu is open doesn't count)
+        public static bool HoldingShown(VRHand hand)
+        {
+            Transform handTransform = HandObject(hand) != null ? HandObject(hand).transform : null;
+            return handTransform != null &&
+                ((Var.weaponObject != null && Var.weaponObject.activeInHierarchy && Var.weaponObject.transform.IsChildOf(handTransform)) ||
+                 (Var.offHandWeaponObject != null && Var.offHandWeaponObject.activeInHierarchy && Var.offHandWeaponObject.transform.IsChildOf(handTransform)));
+        }
+
         static GameObject HandObject(VRHand hand) { return hand == VRHand.Left ? Var.leftHand : Var.rightHand; }
         static GameObject ControllerModel(VRHand hand) { return hand == VRHand.Left ? Hands.lHand : Hands.rHand; }
 
