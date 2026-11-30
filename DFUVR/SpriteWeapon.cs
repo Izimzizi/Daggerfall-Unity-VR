@@ -82,11 +82,6 @@ namespace DFUVR
             { Weapons.Long_Bow,   new Shape(1.50f, 0.50f, true) },
         };
 
-        // Pose of the grip point relative to the tracked hand. The 3D sword model used identity, so the
-        // blade points along the controller's forward axis; tune here after a headset test.
-        public static readonly Vector3 HeldPosition = Vector3.zero;
-        public static readonly Quaternion HeldRotation = Quaternion.identity;
-
         // Thickest a blade may get, so long weapons with big pixels don't turn into planks
         const float MaxThickness = 0.015f;
         const byte AlphaCutoff = 128;
@@ -300,7 +295,7 @@ namespace DFUVR
             {
                 Transform upper = AddPart(go, "Upper limb", built.upperLimb, built.material);
                 Transform lower = AddPart(go, "Lower limb", built.lowerLimb, built.material);
-                go.AddComponent<BowDraw>().Configure(upper, lower, built.tipTop, built.tipBottom, built.stringColour, built.drawLength);
+                go.AddComponent<BowDraw>().Configure(item.TemplateIndex, upper, lower, built.tipTop, built.tipBottom, built.stringColour, built.drawLength);
             }
             return go;
         }

@@ -88,7 +88,7 @@ namespace DFUVR
 
 
                 // Weapon hand grip triggers the slot's action once per grab (not while a menu is open)
-                if (VRUIInput.IsUIOpen()) { alreadyGripped = true; return; }
+                if (VRUIInput.IsUIOpen() || WeaponFit.Adjusting) { alreadyGripped = true; return; }
                 gripFlag = VRControls.Grip(VRControls.Dominant);
                 if (!gripFlag) { alreadyGripped = false; }
                 if ((gripFlag && slotCollision.flag) && !alreadyGripped)

@@ -184,9 +184,12 @@ namespace DFUVR
                 held = SpriteWeapon.Create(item);
                 if (held != null)
                 {
+                    // Its grip in the hand, aligned to the drawn hand or the controller (WeaponFit)
                     held.transform.SetParent(HandObject(hand).transform, false);
-                    held.transform.localPosition = SpriteWeapon.HeldPosition;
-                    held.transform.localRotation = SpriteWeapon.HeldRotation;
+                    HeldFit fit = held.AddComponent<HeldFit>();
+                    fit.hand = hand;
+                    fit.template = item.TemplateIndex;
+                    fit.Apply();
                 }
             }
             if (held == null)
@@ -218,9 +221,13 @@ namespace DFUVR
             shield.transform.SetParent(HandObject(hand).transform, false);
             bool left = hand == VRHand.Left;
             // On a right hand the shield is mirrored (not turned), so its straps still run towards the elbow
-            shield.transform.localPosition = new Vector3(left ? -ShieldOut : ShieldOut, 0f, 0f);
-            shield.transform.localRotation = Quaternion.identity;
             shield.transform.localScale = new Vector3(left ? 1f : -1f, 1f, 1f);
+            // Placed like the weapons, so Adjust Fit can move it (the default: face out from the controller)
+            HeldFit fit = shield.AddComponent<HeldFit>();
+            fit.hand = hand;
+            fit.template = item.TemplateIndex;
+            fit.fallback = new Vector3(ShieldOut, 0f, 0f);
+            fit.Apply();
             GameObject controller = ControllerModel(hand);
             if (controller != null)
                 controller.SetActive(false);

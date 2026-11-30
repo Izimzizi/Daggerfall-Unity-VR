@@ -1234,7 +1234,7 @@ namespace DFUVR
                 //Vector3 raycastOffset = Var.VRCamera.transform.position - new Vector3(0, isStanding ? 0 : 1, 0);
                 //Vector3 raycastOffset = Var.VRCamera.transform.position - new Vector3(0, 1, 0);
                 AccessTools.Field(typeof(ClimbingMotor), "myLedgeDirection").SetValue(__instance, Var.VRCamera.transform.forward);
-                bool lGripButton = VRControls.Grip(VRControls.OffHand);
+                bool lGripButton = VRControls.Grip(VRControls.OffHand) && !WeaponFit.Adjusting;
                 //Plugin.LoggerInstance.LogInfo("entered patch");
                 //AccessTools.Field(typeof(ClimbingMotor), "startClimbHorizontalTolerance").SetValue(__instance,1000f);
                 ////Plugin.LoggerInstance.LogInfo(__instance.IsClimbing);

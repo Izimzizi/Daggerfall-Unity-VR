@@ -60,7 +60,7 @@ Still open, carried over from the original developer's list:
 - The weapon should never trigger hits on the player themselves.
 - Dual wielding: a weapon in each hand, two sheaths, and the off hand switching between weapon and free hand. Not possible with a shield.
 - Hold two-handed weapons with both hands.
-- In-game grip editor (next, after voxel hands): with a weapon or shield held, enter an adjust mode, see where the hand sits on it, slide and turn the hand along the object to fine-tune the grip, and save it to the item's `.txt` in `SpriteWeapons` (which `SpriteWeapon` already reads), without editing pixel coordinates by hand.
+- Grip editor, the rest: Adjust Fit (`WeaponFit.cs`) sets each weapon type's grip, and a bow's arrow rest, string and arrow. Still to do: good default hand-aligned grips baked in once they're set in the headset (they're in the player's `WeaponFit.txt` now).
 - Real shield blocking (planned, as an option): when an enemy's hit lands while the held shield is between the player and the attacker, reduce or cancel the damage and rumble the off hand. A gameplay rule DFU doesn't have, so it needs a setting and balancing.
 - Weapon weight from the weapon's stats. A minimum swing speed to attack, with speed raising minimum damage (optional, since it's hard on seated players). Maximum attacks based on weapon stats.
 - Wearable lanterns and torches ([mod 391](https://www.nexusmods.com/daggerfallunity/mods/391)).
