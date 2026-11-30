@@ -103,9 +103,8 @@ All my beta testers! Including but not limited to:
 - Martin
 - Dexrexx Media
 
-## Custom Assets
-The [WISA(3D Weapons Items And Shields Array)](https://www.nexusmods.com/daggerfallunity/mods/1058) Mod is made by [WestingTyler](https://westingtyler.com/). The newest version can always be found on Nexus Mods.
-DFUVR includes fallback models, but using the WISA mod is highly recommended!!!
+## Weapons
+The weapon in your hand is built from Daggerfall's own pixel art, as blocks of pixels, in its material's colours. Shields are built the same way and held on your off hand; put away, weapons hang at your hip or across your back. DFUVR no longer bundles the WISA 3D weapons mod; if you installed an older DFUVR, you can delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods`.
 ## Additional Assets used
 I have used the following Unity Asset Store Standard License Assets as weapon models for this project:
 - https://assetstore.unity.com/packages/3d/props/weapons/ukit-medieval-hammer-free-97625

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.Items;
 using UnityEngine;
 using UnityEngine.UI;
 using static DaggerfallWorkshop.Game.InputManager;
@@ -50,9 +51,12 @@ namespace DFUVR
         RectTransform panel;
         GameObject buttonsRoot;
         GameObject calibrationRoot;
+        GameObject debugRoot;
         Text titleText;
         Text calibrationStatus;
+        Text materialLabel, handLabel;
         bool open;
+        bool debugView;
         bool wasCalibrating;
 
         static int lastPollFrame = -1;
@@ -111,6 +115,7 @@ namespace DFUVR
             AddButton(font, "Quick Load", () => SendAction(Actions.QuickLoad));
             AddButton(font, "Calibrate", ControllerPatch.StartCalibration, keepOpen: true);
             AddButton(font, "Pause Menu", () => SendAction(Actions.Escape));
+            AddButton(font, "Debug: Weapons", () => { debugView = true; }, keepOpen: true);
 
             int rows = (entries.Count + 1) / 2;
             float buttonsHeight = rows * ButtonHeight + (rows - 1) * Gap;
@@ -152,6 +157,35 @@ namespace DFUVR
             float helpBottom = buttonsTop + 56f + Gap;
             Layout(help.rectTransform, Gap * 2, helpBottom, Width - 4 * Gap, height - HeaderHeight - helpBottom);
 
+            // Debug page: one button per weapon (gives and equips it in the chosen material), three columns
+            debugRoot = new GameObject("Debug", typeof(RectTransform));
+            debugRoot.transform.SetParent(panel, false);
+            Stretch((RectTransform)debugRoot.transform);
+            RectTransform debugRect = (RectTransform)debugRoot.transform;
+            first = entries.Count;
+            foreach (Weapons weapon in DebugWeapons.All)
+            {
+                Weapons w = weapon;
+                AddButton(font, DebugWeapons.Label(w), () => DebugWeapons.Give(w), keepOpen: true, parent: debugRect, fontSize: 30);
+            }
+            AddButton(font, "Give Shield", DebugWeapons.GiveShield, keepOpen: true, parent: debugRect, fontSize: 30);
+            materialLabel = AddButton(font, "", DebugWeapons.NextMaterial, keepOpen: true, parent: debugRect, fontSize: 30);
+            handLabel = AddButton(font, "", DebugWeapons.ToggleHand, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Remove Given", DebugWeapons.RemoveGiven, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Export Pixel Art", DebugWeapons.ExportArt, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Reload Pixel Art", DebugWeapons.ReloadArt, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Back", () => { debugView = false; }, keepOpen: true, parent: debugRect, fontSize: 30);
+            const int DebugColumns = 3;
+            int debugRows = (entries.Count - first + DebugColumns - 1) / DebugColumns;
+            float debugButtonWidth = (Width - (DebugColumns + 1) * Gap) / DebugColumns;
+            float debugButtonHeight = Mathf.Min(ButtonHeight, (height - HeaderHeight - Gap * 2 - (debugRows - 1) * Gap) / debugRows);
+            for (int i = first; i < entries.Count; i++)
+            {
+                int index = i - first, row = index / DebugColumns, column = index % DebugColumns;
+                float y = height - HeaderHeight - (row + 1) * debugButtonHeight - row * Gap;
+                Layout(entries[i].rect, Gap + column * (debugButtonWidth + Gap), y, debugButtonWidth, debugButtonHeight);
+            }
+
             SetVisible(false);
         }
 
@@ -188,18 +222,19 @@ namespace DFUVR
             rect.sizeDelta = new Vector2(width, height);
         }
 
-        void AddButton(Font font, string label, Action onClick, Func<bool> isActive = null, bool keepOpen = false, RectTransform parent = null)
+        Text AddButton(Font font, string label, Action onClick, Func<bool> isActive = null, bool keepOpen = false, RectTransform parent = null, int fontSize = 36)
         {
             GameObject go = new GameObject(label, typeof(RectTransform));
             go.transform.SetParent(parent != null ? parent : buttonsRoot.transform, false);
             Image image = go.AddComponent<Image>();
             image.color = ButtonColor;
-            Text text = AddText((RectTransform)go.transform, font, label, 36, FontStyle.Normal);
+            Text text = AddText((RectTransform)go.transform, font, label, fontSize, FontStyle.Normal);
             RectTransform textRect = text.rectTransform;
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
             textRect.offsetMin = textRect.offsetMax = Vector2.zero;
             entries.Add(new Entry { rect = (RectTransform)go.transform, background = image, onClick = onClick, isActive = isActive, keepOpen = keepOpen });
+            return text;
         }
 
         void AddModeButton(Font font, string label, PlayerActivateModes mode)
@@ -221,6 +256,9 @@ namespace DFUVR
             open = visible;
             gameObject.SetActive(visible);
             hovered = null;
+            // Reopening starts on the main page
+            if (!visible)
+                debugView = false;
         }
 
         // Called every frame by QuickMenuDriver (this object is inactive while closed)
@@ -252,9 +290,16 @@ namespace DFUVR
             if (!show) return;
 
             bool calibrationView = ControllerPatch.calibrating;
-            buttonsRoot.SetActive(!calibrationView);
+            bool debugPage = debugView && !calibrationView;
+            buttonsRoot.SetActive(!calibrationView && !debugPage);
             calibrationRoot.SetActive(calibrationView);
-            titleText.text = calibrationView ? "Calibration" : "Quick Menu";
+            debugRoot.SetActive(debugPage);
+            titleText.text = calibrationView ? "Calibration" : debugPage ? "Debug: Weapons" : "Quick Menu";
+            if (debugPage)
+            {
+                materialLabel.text = "Material: " + DebugWeapons.Material;
+                handLabel.text = DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands";
+            }
             if (calibrationView)
                 calibrationStatus.text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "Height offset {0:0.00} m    Laser tilt {1:0}°", Var.heightOffset, Var.laserPitchOffset);

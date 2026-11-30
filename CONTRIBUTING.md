@@ -77,7 +77,7 @@ Generated files: the SteamVR manifest and bindings in `DFUVR/GameFolderFiles/Bep
 
 ## Releases
 
-A release is one complete download. Players extract the whole package into the game folder, overwriting existing files, and nothing else needs copying. That package is the CI artifact (`windows64`): `GameFolderFiles` (BepInEx, VRPatcher, the bundled WISA mod, asset bundles, SteamVR input files) plus `DFUVR.dll` and the README.
+A release is one complete download. Players extract the whole package into the game folder, overwriting existing files, and nothing else needs copying. That package is the CI artifact (`windows64`): `GameFolderFiles` (BepInEx, VRPatcher, asset bundles, SteamVR input files) plus `DFUVR.dll` and the README.
 
 1. On a `chore/release-vX.Y.Z` branch, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, start a new empty `## [Unreleased]` above it, and merge that through a PR.
 2. Tag the merge on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
