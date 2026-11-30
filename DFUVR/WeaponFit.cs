@@ -20,7 +20,7 @@ namespace DFUVR
     //   until it's moved it sits on top of the bow hand) and the string's two ends. Shared by all bows: the
     //   point of the drawing hand that holds the string.
     //
-    // Everything is set in the headset with the quick menu's Debug page (Adjust Fit: grip a weapon or a
+    // Everything is set in the headset with the VR settings window (Adjust Weapon Fit: grip a weapon or a
     // marker with the other hand and move it; Quick Menu saves, B (Inventory) throws the changes away) and
     // kept in BepInEx/plugins/WeaponFit.txt. The mod's own defaults are WeaponFit.default.txt (same format),
     // used for anything WeaponFit.txt doesn't set; Reset Fit goes back to them. Offsets are in
@@ -54,7 +54,7 @@ namespace DFUVR
         // In-headset adjusting (WeaponFitAdjuster): grip doesn't sheathe, use body slots, activate or climb
         public static bool Adjusting { get { return WeaponFitAdjuster.Instance != null; } }
 
-        // The quick menu closes while adjusting; its button ends adjusting and opens it again (QuickMenu.Tick)
+        // The VR settings window closes while adjusting; Quick Menu ends adjusting and opens it again (WorldMenuDriver)
         public static void StartAdjust()
         {
             if (WeaponFitAdjuster.Instance != null)
@@ -409,7 +409,7 @@ namespace DFUVR
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("# DFUVR weapon fit, set in the headset (quick menu > Debug: Weapons > Adjust Fit).");
+                sb.AppendLine("# DFUVR weapon fit, set in the headset (VR settings window > Adjust Weapon Fit).");
                 sb.AppendLine("# <hand|controller> <Weapon> position/rotation: that weapon type's grip offset on the drawn hand, or on the controller when");
                 sb.AppendLine("#   there's no hand model; right hand (mirrored for the left).");
                 sb.AppendLine("# <hand|controller> string point: where the drawing hand holds the bow string (all bows).");

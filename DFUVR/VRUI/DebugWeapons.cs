@@ -6,7 +6,7 @@ using DaggerfallWorkshop.Game.Items;
 
 namespace DFUVR
 {
-    // Debug page of the quick menu: gives the player any weapon in any material and equips it, so held
+    // Debug page of the VR settings window: gives the player any weapon in any material and equips it, so held
     // weapon models can be checked quickly. Weapons given here are tracked and can all be removed again.
     public static class DebugWeapons
     {

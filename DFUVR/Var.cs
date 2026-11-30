@@ -377,27 +377,34 @@ namespace DFUVR
                 return;
             }
         }
-        //THis saves the players height in Settings.txt. Gets called after exiting calibration mode
-        public static void SaveHeight()
+        // Settings.txt's lines, padded to every known line; a line missing from an older file gets its current value
+        static string[] ReadSettingsLines(string filePath)
         {
-            string filePath = Path.Combine(Paths.PluginPath, "Settings.txt");
             string[] lines = File.ReadAllLines(filePath);
-            // Older settings files stop at line 8; pad optional lines with their defaults before writing line 10
             if (lines.Length < 11)
             {
                 string[] padded = new string[11];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
-            // Never write a blank line for a setting that was missing; write its current value
             string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
-                Var.noTurn ? "none" : Var.smoothTurn ? "smooth" : "snap", toggleRun ? "true" : "false",
-                uiTextureHeight.ToString(CultureInfo.InvariantCulture), null };
+                TurnSetting, toggleRun ? "true" : "false",
+                uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture) };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
                     lines[i] = current[i];
             }
+            return lines;
+        }
+
+        static string TurnSetting { get { return Var.noTurn ? "none" : Var.smoothTurn ? "smooth" : "snap"; } }
+
+        //THis saves the players height in Settings.txt. Gets called after exiting calibration mode
+        public static void SaveHeight()
+        {
+            string filePath = Path.Combine(Paths.PluginPath, "Settings.txt");
+            string[] lines = ReadSettingsLines(filePath);
 
             lines[0] = string.Format(CultureInfo.InvariantCulture,"{0}", Var.heightOffset);//Var.heightOffset.ToString();
             lines[3] = string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", Var.sphereObject.transform.localPosition.x, Var.sphereObject.transform.localPosition.y, Var.sphereObject.transform.localPosition.z);//Var.sphereObject.transform.localPosition.ToString();//Var.sheathOffset.ToString();
@@ -405,6 +412,23 @@ namespace DFUVR
             lines[10] = laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture);
 
             File.WriteAllLines(filePath, lines);
+        }
+
+        // Saves the options the VR settings window changes: turning and toggle run (line 9 is written back as it is)
+        public static void SaveOptions()
+        {
+            try
+            {
+                string filePath = Path.Combine(Paths.PluginPath, "Settings.txt");
+                string[] lines = ReadSettingsLines(filePath);
+                lines[7] = TurnSetting;
+                lines[8] = toggleRun ? "true" : "false";
+                File.WriteAllLines(filePath, lines);
+            }
+            catch (Exception e)
+            {
+                Plugin.LoggerInstance.LogError("Saving settings failed: " + e.Message);
+            }
         }
         //deprecated. Ignore.
         public static void SaveAxis()

@@ -226,6 +226,18 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            },
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/view",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
             }
           }
         },
@@ -256,6 +268,9 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            },
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
             }
           }
         },
@@ -292,6 +307,15 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/menu",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
             }
           }
         }

@@ -154,6 +154,9 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            },
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
             }
           }
         },
@@ -211,6 +214,9 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            },
+            "click": {
+              "output": "/actions/hands/in/vr_settings"
             }
           }
         },

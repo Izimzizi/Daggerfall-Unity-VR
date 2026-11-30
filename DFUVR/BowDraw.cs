@@ -361,7 +361,7 @@ namespace DFUVR
 
             if (!drawing)
             {
-                bool atString = hand != null && VRControls.TriggerDown(drawHand) && !QuickMenu.Hovering &&
+                bool atString = hand != null && VRControls.TriggerDown(drawHand) && !WorldMenu.Hovering &&
                     Mathf.Min((DrawPoint(hand) - restNockWorld).sqrMagnitude, (hand.position - restNockWorld).sqrMagnitude) < GrabRadius * GrabRadius;
                 if (atString && WeaponFit.Adjusting)
                 {
