@@ -101,6 +101,31 @@ namespace DFUVR
             RefreshHeldWeapon();
         }
 
+        // Gives and equips gauntlets in the next material (leather, chain, then iron to daedric), to check the
+        // hands' colour
+        static readonly ArmorMaterialTypes[] GauntletMaterials =
+        {
+            ArmorMaterialTypes.Leather, ArmorMaterialTypes.Chain, ArmorMaterialTypes.Iron, ArmorMaterialTypes.Steel,
+            ArmorMaterialTypes.Silver, ArmorMaterialTypes.Elven, ArmorMaterialTypes.Dwarven, ArmorMaterialTypes.Mithril,
+            ArmorMaterialTypes.Adamantium, ArmorMaterialTypes.Ebony, ArmorMaterialTypes.Orcish, ArmorMaterialTypes.Daedric,
+        };
+        static int gauntletIndex;
+        public static void GiveGauntlets()
+        {
+            PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            if (player == null)
+                return;
+            ArmorMaterialTypes material = GauntletMaterials[gauntletIndex];
+            gauntletIndex = (gauntletIndex + 1) % GauntletMaterials.Length;
+            DaggerfallUnityItem item = ItemBuilder.CreateArmor(player.Gender, player.Race, Armor.Gauntlets, material);
+            player.Items.AddItem(item);
+            given.Add(item);
+            player.ItemEquipTable.UnequipItem(EquipSlots.Gloves);
+            player.ItemEquipTable.EquipItem(item, true, false);
+            VRToast.Show(item.LongName, 1.5f);
+            Plugin.LoggerInstance.LogInfo("Debug: gave and equipped " + item.LongName + " (dye " + item.dyeColor + ")");
+        }
+
         // Writes the game's weapon art to BepInEx/plugins/SpriteWeapons for editing (keeps existing files)
         public static void ExportArt()
         {
@@ -134,7 +159,7 @@ namespace DFUVR
                 if (player.Items.Contains(item))
                     player.Items.RemoveItem(item);
             }
-            Plugin.LoggerInstance.LogInfo("Debug: removed " + given.Count + " given weapons");
+            Plugin.LoggerInstance.LogInfo("Debug: removed " + given.Count + " given items");
             given.Clear();
         }
     }

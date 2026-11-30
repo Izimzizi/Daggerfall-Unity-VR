@@ -103,6 +103,9 @@ All my beta testers! Including but not limited to:
 - Martin
 - Dexrexx Media
 
+## Hands
+Your hands are shown as low-poly hands that point, give a thumbs-up, make a fist or hold your weapon, depending on which buttons your fingers rest on. They're Kickin It Studios' *Low Poly Hands*, which can't be included: buy the pack, then run `python tools/bake_hand.py LowPoly "Low_Poly_Hands_by_Kickin_It_Studios.fbx" "<game>/BepInEx/plugins/Hands"` (needs SteamVR installed, for where the hand sits). Without them you see your controllers.
+
 ## Weapons
 The weapon in your hand is built from Daggerfall's own pixel art, as blocks of pixels, in its material's colours. Shields are built the same way and held on your off hand; put away, weapons hang at your hip or across your back. DFUVR no longer bundles the WISA 3D weapons mod; if you installed an older DFUVR, you can delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods`.
 ## Additional Assets used

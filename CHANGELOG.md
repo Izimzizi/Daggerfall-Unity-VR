@@ -7,7 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
-- **Debug: Weapons** page in the quick menu: gives you any weapon in any material and equips it, for checking held weapons quickly. **Remove Given** takes them away again.
+- **Hands**: your hands are shown in place of the controllers, as chunky low-poly hands with big pixels: bare skin in your race's tone, or your gauntlets' leather, chain or metal. They point when you hold grip with your index finger off the trigger, give a thumbs-up when your thumb is off the buttons, make a fist when you hold grip, are open otherwise, and hold your weapon with a half-closed grip. They use Kickin It Studios' *Low Poly Hands*, which you buy yourself and bake with `tools/bake_hand.py` into `BepInEx/plugins/Hands`; without them you see the controllers as before.
+- **Debug: Weapons** page in the quick menu: gives you any weapon in any material and equips it, for checking held weapons quickly. **Give Gauntlets** equips gauntlets in the next material, to see your hands' colour, and **Skin** shows the bare hands in another race's skin. **Remove Given** takes them away again.
 - **Pixel-art weapons**: the weapon in your hand is built from the game's own picture of it, as chunky blocks of pixels, so it looks like Daggerfall and matches its material (iron, elven, daedric...) and dye. Bows are held upright with the string toward you. Daggerfall's pictures leave out the pixels under the paper doll's hand and are cut off at the paper doll's edge, so touched-up copies can replace them: **Export Pixel Art** on the Debug: Weapons page writes the original pictures, a palette and a grip/direction/length file per weapon to `BepInEx/plugins/SpriteWeapons`, a picture there is used in place of the game's, and **Reload Pixel Art** picks up changes without restarting.
 - **Drawing bows**: the bow is held in your off hand. Pull the trigger with your other hand near the string, pull back and let go to shoot. The string follows your hand, the limbs bend, Daggerfall's own arrow lies on the string, and the arrow flies from where it lay, through the grip, faster the further you drew.
 - **Pixel-art shields**: bucklers, round, kite and tower shields are built from their paper-doll pictures and held face out on your off hand, at real sizes; put away, a shield hangs on your back. Daggerfall draws them at an angle, so they're reshaped into symmetric outlines (a buckler wide at the top and narrower at its flat bottom, a round shield with four spikes, a kite shield with horns and winged shoulders, and a teardrop tower shield; the kite and tower shields curve around your arm, and the buckler and kite shield show a mirrored half of Daggerfall's picture), and their back is a wooden side with a metal rim and leather straps instead of a copy of the face. They can be exported (straightened, with the back as its own picture) and touched up like the weapons. They only add armour, as in Daggerfall; they don't block.
@@ -27,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - automatic height (stand straight and press the button)
   - laser tilt on its own stick axis, so it no longer changes height too
   - a button to reset the laser tilt
+
+### Upgrading
+- If you picked your own controller bindings in SteamVR, switch back to **DFUVR default** (or bind the new *Index Finger on Trigger* and *Thumb Resting* actions) so the hands can point and give a thumbs-up.
 
 ### Changed
 - **The game UI works without your monitor.** Menus render straight into the VR panel at their own resolution. You no longer need 1920x1080 monitors, and the game window doesn't need focus. Laser clicks and VR keyboard typing go straight into the game, never to other apps.

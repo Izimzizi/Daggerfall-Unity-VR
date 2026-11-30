@@ -12,7 +12,7 @@ namespace DFUVR
     // Reads input through SteamVR Input (IVRInput). Unity 2019.4's built-in OpenVR support has
     // already initialised OpenVR, so this only registers our action manifest and polls it.
     // Action sets:
-    //   /actions/hands  always active, per hand: trigger, grab, pointer (tip pose), raw pose, haptic
+    //   /actions/hands  always active, per hand: trigger, grab, index and thumb touch, pointer (tip pose), raw pose, haptic
     //   /actions/game   active while no DFU window is open
     //   /actions/menu   active while a DFU window is open
     internal static class SteamVRInputBackend
@@ -30,10 +30,12 @@ namespace DFUVR
         static readonly ulong[] actionHandles = new ulong[(int)VRAction.Count];
         static ulong moveHandle, turnHandle, scrollHandle;
         static ulong triggerHandle, grabHandle, pointerPoseHandle, rawPoseHandle, hapticHandle;
+        // Optional: fingers resting on the controller, for the hand's pose (0 when the manifest lacks them)
+        static ulong indexTouchHandle, thumbTouchHandle;
         static readonly ulong[] handSource = new ulong[2];
         // Optional per-hand skeletal actions (finger tracking / hand pose around the controller)
         static readonly ulong[] skeletonHandles = new ulong[2];
-        public const int BoneCount = 31;
+        const int BoneCount = 31, WristBone = 1;
         static readonly VRBoneTransform_t[] boneBuffer = new VRBoneTransform_t[BoneCount];
 
         static readonly VRActiveActionSet_t[] activeSets = new VRActiveActionSet_t[2];
@@ -127,6 +129,8 @@ namespace DFUVR
                 ok &= GetAction("/actions/hands/in/pointer", out pointerPoseHandle);
                 ok &= GetAction("/actions/hands/in/raw_pose", out rawPoseHandle);
                 ok &= GetAction("/actions/hands/out/haptic", out hapticHandle);
+                if (!GetAction("/actions/hands/in/index_touch", out indexTouchHandle)) indexTouchHandle = 0;
+                if (!GetAction("/actions/hands/in/thumb_touch", out thumbTouchHandle)) thumbTouchHandle = 0;
                 // Skeletons are optional: older manifests or runtimes without them still get full input
                 if (!GetAction("/actions/hands/in/skeleton_left", out skeletonHandles[(int)VRHand.Left]) |
                     !GetAction("/actions/hands/in/skeleton_right", out skeletonHandles[(int)VRHand.Right]))
@@ -177,6 +181,9 @@ namespace DFUVR
                     if (input.GetAnalogActionData(triggerHandle, ref trigger, analogSize, handSource[h]) == EVRInputError.None && trigger.bActive)
                         VRControls.rawTrigger[h] = trigger.x;
                     VRControls.rawGrip[h] = Digital(grabHandle, handSource[h]);
+                    // A touch action that isn't bound for this controller is inactive: the hand then guesses
+                    VRControls.rawIndexTouchKnown[h] = Touch(indexTouchHandle, handSource[h], out VRControls.rawIndexTouch[h]);
+                    VRControls.rawThumbTouchKnown[h] = Touch(thumbTouchHandle, handSource[h], out VRControls.rawThumbTouch[h]);
                 }
 
                 LogControllersOnce();
@@ -206,14 +213,13 @@ namespace DFUVR
             return true;
         }
 
-        // Hand bones, relative to the controller's raw pose (the space Var.leftHand/rightHand track).
-        // The skeleton is posed around the controller (WithController), like SteamVR's own hands.
-        // The skeleton action's pose places the root; bones are in model space under it. Bones are
-        // converted the same way as poses (Z mirrored, see ToUnity). The SteamVR Unity plugin mirrors X
-        // instead, which only suits its own hand models: mixed with Z-mirrored poses it turns the hand
-        // 180 degrees about the root and puts it in front of the controller.
-        public static bool TryGetHandSkeleton(VRHand hand, Vector3[] positions, Quaternion[] rotations)
+        // SteamVR's wrist bone for this controller, relative to its raw pose (the space Var.leftHand/rightHand
+        // track): where the hand model goes. Only the wrist is used, not the fingers. Bones are converted the
+        // same way as poses (Z mirrored, see ToUnity).
+        public static bool TryGetWrist(VRHand hand, out Vector3 position, out Quaternion rotation)
         {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
             if (!ready) return false;
             ulong action = skeletonHandles[(int)hand];
             if (action == 0) return false;
@@ -222,20 +228,15 @@ namespace DFUVR
             Quaternion rootRot, rawRot;
             if (!GetPose(action, hand, out rootPos, out rootRot) || !GetPose(rawPoseHandle, hand, out rawPos, out rawRot))
                 return false;
-            if (input.GetSkeletalBoneData(action, EVRSkeletalTransformSpace.Model, EVRSkeletalMotionRange.WithController, boneBuffer) != EVRInputError.None)
+            if (input.GetSkeletalBoneData(action, EVRSkeletalTransformSpace.Model, EVRSkeletalMotionRange.WithoutController, boneBuffer) != EVRInputError.None)
                 return false;
 
             Quaternion inverseRaw = Quaternion.Inverse(rawRot);
             Quaternion rootRotation = inverseRaw * rootRot;
             Vector3 rootPosition = inverseRaw * (rootPos - rawPos);
-            for (int i = 0; i < BoneCount; i++)
-            {
-                VRBoneTransform_t bone = boneBuffer[i];
-                Vector3 p = new Vector3(bone.position.v0, bone.position.v1, -bone.position.v2);
-                Quaternion q = new Quaternion(-bone.orientation.x, -bone.orientation.y, bone.orientation.z, bone.orientation.w);
-                positions[i] = rootPosition + rootRotation * p;
-                rotations[i] = rootRotation * q;
-            }
+            VRBoneTransform_t wrist = boneBuffer[WristBone];
+            position = rootPosition + rootRotation * new Vector3(wrist.position.v0, wrist.position.v1, -wrist.position.v2);
+            rotation = rootRotation * new Quaternion(-wrist.orientation.x, -wrist.orientation.y, wrist.orientation.z, wrist.orientation.w);
             return true;
         }
 
@@ -268,6 +269,18 @@ namespace DFUVR
             u[2, 0] = -m.m8; u[2, 1] = -m.m9; u[2, 2] = m.m10; u[2, 3] = -m.m11;
             position = u.GetColumn(3);
             rotation = Quaternion.LookRotation(u.GetColumn(2), u.GetColumn(1));
+        }
+
+        // A touch action's state; false when it isn't there or isn't bound for this controller
+        static bool Touch(ulong action, ulong restrict, out bool touched)
+        {
+            touched = false;
+            if (action == 0) return false;
+            InputDigitalActionData_t data = new InputDigitalActionData_t();
+            if (input.GetDigitalActionData(action, ref data, digitalSize, restrict) != EVRInputError.None || !data.bActive)
+                return false;
+            touched = data.bState;
+            return true;
         }
 
         static bool Digital(ulong action, ulong restrict)

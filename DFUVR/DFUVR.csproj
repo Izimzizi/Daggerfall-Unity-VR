@@ -142,6 +142,7 @@
     <Compile Include="VRUI\DebugWeapons.cs" />
     <Compile Include="VRUI\QuickMenu.cs" />
     <Compile Include="VRUI\HandSkeleton.cs" />
+    <Compile Include="VRUI\HandModel.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />
     <Compile Include="VRUI\VRToast.cs" />
     <Compile Include="VRUI\UIInputPatches.cs" />

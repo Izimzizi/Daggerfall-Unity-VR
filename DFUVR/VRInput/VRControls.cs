@@ -36,6 +36,9 @@ namespace DFUVR
         internal static Vector2 rawMove, rawTurn, rawMenuScroll;
         internal static readonly float[] rawTrigger = new float[2];
         internal static readonly bool[] rawGrip = new bool[2];
+        // Fingers resting on the controller (capacitive touch), and whether the controller reports it
+        internal static readonly bool[] rawIndexTouch = new bool[2], rawThumbTouch = new bool[2];
+        internal static readonly bool[] rawIndexTouchKnown = new bool[2], rawThumbTouchKnown = new bool[2];
 
         static readonly bool[] held = new bool[(int)VRAction.Count];
         static readonly bool[] prevHeld = new bool[(int)VRAction.Count];
@@ -77,6 +80,22 @@ namespace DFUVR
 
         public static bool Grip(VRHand hand) { Update(); return grip[(int)hand]; }
         public static bool GripDown(VRHand hand) { Update(); return grip[(int)hand] && !prevGrip[(int)hand]; }
+
+        // The index finger is on the trigger. Without touch sensing, only while the trigger is pressed a little.
+        public static bool IndexOnTrigger(VRHand hand)
+        {
+            Update();
+            int h = (int)hand;
+            return rawIndexTouchKnown[h] ? rawIndexTouch[h] || rawTrigger[h] > 0.05f : rawTrigger[h] > 0.05f;
+        }
+
+        // The thumb is on the stick, the face buttons or the thumb rest. Without touch sensing it counts as resting.
+        public static bool ThumbResting(VRHand hand)
+        {
+            Update();
+            int h = (int)hand;
+            return !rawThumbTouchKnown[h] || rawThumbTouch[h];
+        }
 
         // Rotation and position of the pointing direction relative to the controller's raw pose.
         // SteamVR defines a "tip" pose per controller model, which is what fixes the laser angle.
@@ -124,6 +143,10 @@ namespace DFUVR
             rawMove = rawTurn = rawMenuScroll = Vector2.zero;
             rawTrigger[0] = rawTrigger[1] = 0;
             rawGrip[0] = rawGrip[1] = false;
+            Array.Clear(rawIndexTouch, 0, 2);
+            Array.Clear(rawThumbTouch, 0, 2);
+            Array.Clear(rawIndexTouchKnown, 0, 2);
+            Array.Clear(rawThumbTouchKnown, 0, 2);
 
             if (SteamVRInputBackend.TryInit() && SteamVRInputBackend.Read(uiOpen))
             {
