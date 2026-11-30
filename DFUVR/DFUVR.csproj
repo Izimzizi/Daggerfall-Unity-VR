@@ -151,6 +151,7 @@
     <Compile Include="VRUI\VRUIInput.cs" />
     <Compile Include="WatchController.cs" />
     <Compile Include="WeaponCollision.cs" />
+    <Compile Include="WeaponFit.cs" />
     <Compile Include="WinAPIMonitor.cs" />
   </ItemGroup>
   <ItemGroup>

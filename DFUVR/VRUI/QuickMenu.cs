@@ -176,6 +176,9 @@ namespace DFUVR
             AddButton(font, "Remove Given", DebugWeapons.RemoveGiven, keepOpen: true, parent: debugRect, fontSize: 30);
             AddButton(font, "Export Pixel Art", DebugWeapons.ExportArt, keepOpen: true, parent: debugRect, fontSize: 30);
             AddButton(font, "Reload Pixel Art", DebugWeapons.ReloadArt, keepOpen: true, parent: debugRect, fontSize: 30);
+            AddButton(font, "Adjust Fit", WeaponFit.StartAdjust, parent: debugRect, fontSize: 30);
+            // Resetting undoes adjustments, so it needs a second press
+            AddButton(font, "Reset Fit", Confirmed("reset the held weapons' fit", WeaponFit.Reset), keepOpen: true, parent: debugRect, fontSize: 30);
             AddButton(font, "Back", () => { debugView = false; }, keepOpen: true, parent: debugRect, fontSize: 30);
             const int DebugColumns = 3;
             int debugRows = (entries.Count - first + DebugColumns - 1) / DebugColumns;
@@ -247,6 +250,25 @@ namespace DFUVR
                 keepOpen: true);
         }
 
+        // An action that only runs on a second press within a few seconds (the first one says so)
+        static string armed;
+        static float armedUntil;
+        static Action Confirmed(string what, Action action)
+        {
+            return () =>
+            {
+                if (armed == what && Time.unscaledTime < armedUntil)
+                {
+                    armed = null;
+                    action();
+                    return;
+                }
+                armed = what;
+                armedUntil = Time.unscaledTime + 3f;
+                VRToast.Show("Press again to " + what, 2.5f);
+            };
+        }
+
         // Queued DFU actions are injected next frame by VRGameplayActionsPatch
         static void SendAction(Actions action)
         {
@@ -269,9 +291,23 @@ namespace DFUVR
             bool calibrating = ControllerPatch.calibrating;
             bool windowOpen = VRUIInput.IsUIOpen();
 
-            if (VRControls.Down(VRAction.QuickMenu))
+            // B (Inventory) while adjusting the weapon fit: throw the changes away, back to the debug page
+            if (WeaponFit.Adjusting && VRControls.Down(VRAction.Inventory))
             {
-                if (calibrating)
+                WeaponFit.CancelAdjust();
+                SetVisible(true);
+                debugView = true;
+            }
+            else if (VRControls.Down(VRAction.QuickMenu))
+            {
+                if (WeaponFit.Adjusting)
+                {
+                    // Done adjusting: back to the debug page it was started from
+                    WeaponFit.StopAdjust();
+                    SetVisible(true);
+                    debugView = true;
+                }
+                else if (calibrating)
                     ControllerPatch.StopCalibration();
                 else if (!windowOpen)
                     SetVisible(!open);

@@ -34,6 +34,10 @@ namespace DFUVR
         Quaternion wristRotation;
         bool valid;
         Vector3 indexTipWorld;
+        // The model's anchor as placed on the wrist (SteamVR's right wrist frame, mirrored on a left hand),
+        // in this object's space: the frame held weapons are aligned to (WeaponFit)
+        Vector3 framePosition;
+        Quaternion frameRotation = Quaternion.identity;
 
         HandModel model;
         bool modelFailed;
@@ -72,6 +76,56 @@ namespace DFUVR
             return pointer != null;
         }
 
+        // The placed hand's frame relative to its controller (the tracked transform this lives under). False
+        // without the hand model or SteamVR's wrist.
+        public static bool TryGetHandFrame(VRHand hand, out Vector3 position, out Quaternion rotation)
+        {
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton != null && skeleton.valid)
+            {
+                position = skeleton.framePosition;
+                rotation = skeleton.frameRotation;
+                return true;
+            }
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            return false;
+        }
+
+        // The grab pose's vertices where the hand is now, in world space (for fitting things to the hand, like
+        // the bow's arrow rest). False without the hand model or SteamVR's wrist.
+        public static bool TryGetGrabVertices(VRHand hand, System.Collections.Generic.List<Vector3> world)
+        {
+            world.Clear();
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton == null || !skeleton.valid || skeleton.glove == null)
+                return false;
+            if (skeleton.grabVertices == null)
+                skeleton.grabVertices = skeleton.model.poses[skeleton.model.Pose("grab")].vertices;
+            Matrix4x4 toWorld = skeleton.glove.transform.localToWorldMatrix;
+            foreach (Vector3 v in skeleton.grabVertices)
+                world.Add(toWorld.MultiplyPoint3x4(v));
+            return world.Count > 0;
+        }
+
+        Vector3[] grabVertices;
+
+        // The middle of a pose's mesh, relative to the hand's controller (this object sits at identity on it)
+        public static bool TryGetPoseCentre(VRHand hand, string pose, out Vector3 local)
+        {
+            local = Vector3.zero;
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton == null || !skeleton.valid || skeleton.glove == null)
+                return false;
+            Mesh mesh = skeleton.model.poses[skeleton.model.Pose(pose)];
+            Transform glove = skeleton.glove.transform;
+            local = glove.localPosition + glove.localRotation * mesh.bounds.center;
+            return true;
+        }
+
         // Frame-guarded so pokes read this frame's hand whichever script asks first
         public static void Refresh()
         {
@@ -107,6 +161,8 @@ namespace DFUVR
             Quaternion placedRotation;
             Vector3 placedPosition;
             model.Placement(out placedRotation, out placedPosition);
+            framePosition = wristPosition + wristRotation * placedPosition;
+            frameRotation = wristRotation * placedRotation;
             Quaternion toWrist = wristRotation * placedRotation * Quaternion.Inverse(model.anchorRotation);
             Vector3 offset = wristPosition + wristRotation * placedPosition - toWrist * model.anchorPosition;
             glove.transform.localPosition = offset;
@@ -116,6 +172,9 @@ namespace DFUVR
 
         string PoseName()
         {
+            // Holding a bow's string while drawing
+            if (BowDraw.Held != null && BowDraw.Held.DrawingWith(hand))
+                return "fist";
             if (HeldWeapons.HoldingShown(hand))
                 return "grab";
             if (!VRControls.Grip(hand))

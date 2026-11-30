@@ -46,8 +46,9 @@ namespace DFUVR
 
             List<Actions> currentActions = currentActionsRef(__instance);
 
+            bool noInventory = WeaponFit.BlocksInventory;   // B cancels adjusting the weapon fit
             foreach (KeyValuePair<VRAction, Actions> pair in heldActions)
-                if (VRControls.Get(pair.Key))
+                if (VRControls.Get(pair.Key) && !(noInventory && pair.Key == VRAction.Inventory))
                     currentActions.Add(pair.Value);
 
             // DFU toggles crouch on every frame the action is present, so only send the press
@@ -58,7 +59,7 @@ namespace DFUVR
                 GameManager.Instance.PlayerActivate.NextInteractionMode();
 
             bool climbing = Var.climbingMotor.IsClimbing;
-            bool grip = VRControls.Grip(VRControls.Dominant);
+            bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting;   // adjusting the weapon fit uses grip
             if (climbing)
             {
                 // While climbing, the turn stick moves along the wall and grip jumps off
