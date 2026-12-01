@@ -127,6 +127,29 @@ namespace DFUVR
             return true;
         }
 
+        // A capsule round the pose the hand shows now (its mesh's bounds, along their longest side), relative to
+        // the hand's controller like TryGetPoseCentre. False without the hand model or SteamVR's wrist.
+        public static bool TryGetPoseCapsule(VRHand hand, out Vector3 a, out Vector3 b, out float radius)
+        {
+            a = b = Vector3.zero;
+            radius = 0f;
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton == null || !skeleton.valid || skeleton.glove == null || skeleton.gloveFilter.sharedMesh == null)
+                return false;
+            Bounds bounds = skeleton.gloveFilter.sharedMesh.bounds;
+            Vector3 extents = bounds.extents;
+            int longest = extents.x >= extents.y && extents.x >= extents.z ? 0 : extents.y >= extents.z ? 1 : 2;
+            float other1 = extents[(longest + 1) % 3], other2 = extents[(longest + 2) % 3];
+            radius = Mathf.Clamp(Mathf.Max(other1, other2), 0.025f, 0.05f);
+            Vector3 axis = Vector3.zero;
+            axis[longest] = Mathf.Max(0f, extents[longest] - radius);
+            Transform glove = skeleton.glove.transform;
+            a = glove.localPosition + glove.localRotation * (bounds.center - axis);
+            b = glove.localPosition + glove.localRotation * (bounds.center + axis);
+            return true;
+        }
+
         // Frame-guarded so pokes read this frame's hand whichever script asks first
         public static void Refresh()
         {

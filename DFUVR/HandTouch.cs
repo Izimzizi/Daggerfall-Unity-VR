@@ -19,10 +19,11 @@ namespace DFUVR
     //   - grip with an empty hand on something activatable (within GripReach of the palm): doors, levers and
     //     switches, people, enemies (info, pickpocketing), loot and corpses, bulletin boards, ladders, shelves,
     //     quest objects, and in Info mode a building's walls.
-    //   - push: an open, empty hand pressed PushDepth into a solid fixture (doors, levers and switches, bulletin
-    //     boards, ladders, shelves; not people or loot) quickly enough, the way a door is pushed or a button
-    //     pressed. Brushing past, leaning on or slowly drifting into something doesn't count, and the hand has
-    //     to come back out before it pushes again.
+    //   - push: an open, empty hand moved PushDepth into a solid fixture (doors, open ones too, levers and
+    //     switches, bulletin boards, ladders, shelves; not people or loot) within PushTime of touching it and at
+    //     PushSpeed at some point, the way a door is shoved or a button pressed. The hand's movement is measured
+    //     relative to the body, so walking into a door with a still hand, brushing past, leaning on or slowly
+    //     drifting into something doesn't count, and the hand has to come back out before it pushes again.
     //   - a main-hand grip that touched nothing (no activatable thing, no climbing hold, no body slot, sheath
     //     or weapon on the back) still activates what the view centre points at, on release, as before.
     // Not with a weapon or shield shown in that hand, while climbing, while a menu, world menu or the VR settings
@@ -30,8 +31,9 @@ namespace DFUVR
     public static class HandTouch
     {
         const float GripReach = 0.08f;     // palm to an activatable thing for grip
-        const float PushDepth = 0.04f;     // tracked hand past the drawn hand into a fixture
+        const float PushDepth = 0.05f;     // the hand moved this far into a fixture after touching it (body space)
         const float PushTime = 0.4f;       // from touching to PushDepth, at most (a deliberate press)
+        const float PushSpeed = 0.6f;      // m/s into the surface, at least once during the press (body space)
         const float RearmDepth = 0.01f;    // back out to this before pushing again
         const float Cooldown = 0.6f;
         const float PendingFrames = 5;
@@ -41,6 +43,10 @@ namespace DFUVR
         static readonly bool[] gripUsed = new bool[2];        // this grip touched or held something
         static readonly bool[] armed = { true, true };
         static readonly float[] touchStart = new float[2];
+        static readonly Vector3[] touchLocal = new Vector3[2];   // the hand where it touched, VRParent space
+        static readonly Vector3[] lastLocal = new Vector3[2];
+        static readonly bool[] hasLastLocal = new bool[2];
+        static readonly float[] maxSpeed = new float[2];
         static readonly float[] nextAllowed = new float[2];
         static readonly Collider[] overlap = new Collider[32];
         static int lastTickFrame = -10;
@@ -59,6 +65,7 @@ namespace DFUVR
                 {
                     prevGrip[h] = VRControls.Grip((VRHand)h);
                     gripSeen[h] = false;
+                    hasLastLocal[h] = false;
                 }
             }
             lastTickFrame = Time.frameCount;
@@ -81,11 +88,18 @@ namespace DFUVR
                     gripSeen[h] = true;
                     gripUsed[h] = AtBodyGrip(hand);
                     RaycastHit hit;
-                    if (!gripUsed[h] && canTouch && empty && FindTouched(hand, out hit))
+                    if (gripUsed[h])
+                        Log(hand, "grip at a body slot, sheath or back grip");
+                    else if (!canTouch || !empty)
+                        Log(hand, "grip, touch off: " + WhyOff(adjusting, empty));
+                    else if (FindTouched(hand, out hit))
                     {
+                        Log(hand, "grip on '" + hit.transform.name + "'");
                         Activate(hand, hit, currentActions);
                         gripUsed[h] = true;
                     }
+                    else
+                        Log(hand, "grip, nothing to use within reach");
                 }
                 if (grip && PhysicalClimbing.Holding(hand))
                     gripUsed[h] = true;
@@ -100,9 +114,34 @@ namespace DFUVR
             }
         }
 
+        static void Log(VRHand hand, string what)
+        {
+            Plugin.LoggerInstance.LogInfo("Touch (" + hand + "): " + what);
+        }
+
+        static string WhyOff(bool adjusting, bool empty)
+        {
+            if (!empty) return "holding a weapon or shield";
+            if (adjusting) return "adjusting weapon fit or settings window";
+            if (VRUIInput.IsUIOpen()) return "menu open";
+            if (PhysicalClimbing.Engaged) return "climbing";
+            if (WorldMenu.AnyOpen) return "world menu open";
+            if (NonTouchSpellReady()) return "spell ready";
+            return "no camera or PlayerActivate";
+        }
+
+        // Only the hand's own movement counts, measured in the body's space (VRParent): walking into a door with
+        // a still hand drives the tracked hand through it too, but that isn't a push.
         static void Push(VRHand hand, bool allowed, List<Actions> currentActions)
         {
             int h = (int)hand;
+            Transform space = Var.VRParent != null ? Var.VRParent.transform : null;
+            if (space == null) return;
+            Vector3 local = space.InverseTransformPoint(PhysicalClimbing.PalmPoint(hand));
+            Vector3 velocity = hasLastLocal[h] ? space.TransformVector(local - lastLocal[h]) / Mathf.Max(Time.deltaTime, 1e-3f) : Vector3.zero;
+            lastLocal[h] = local;
+            hasLastLocal[h] = true;
+
             float depth = HandContact.Depth(hand);
             if (depth < RearmDepth)
             {
@@ -110,18 +149,33 @@ namespace DFUVR
                 touchStart[h] = -1f;
                 return;
             }
+            Vector3 inward = -HandContact.Contact(hand).normal;
             if (touchStart[h] < 0f)
+            {
                 touchStart[h] = Time.time;
-            if (!allowed || !armed[h] || depth < PushDepth)
+                touchLocal[h] = local;
+                maxSpeed[h] = 0f;
+            }
+            maxSpeed[h] = Mathf.Max(maxSpeed[h], Vector3.Dot(velocity, inward));
+            float pushed = Vector3.Dot(space.TransformVector(local - touchLocal[h]), inward);
+            if (!allowed || !armed[h] || pushed < PushDepth)
                 return;
             armed[h] = false;   // one push per press, whatever happens
-            if (Time.time - touchStart[h] > PushTime || Time.unscaledTime < nextAllowed[h])
+            if (Time.time - touchStart[h] > PushTime || maxSpeed[h] < PushSpeed || Time.unscaledTime < nextAllowed[h])
+            {
+                Log(hand, "press too slow to push (" + maxSpeed[h].ToString("0.00") + " m/s)");
                 return;
+            }
 
             RaycastHit contact = HandContact.Contact(hand);
             RaycastHit hit;
             if (contact.collider != null && RayTo(contact.collider, contact.point, contact.normal, out hit) && Activatable(hit, false))
+            {
+                Log(hand, "push on '" + hit.transform.name + "'");
                 Activate(hand, hit, currentActions);
+            }
+            else
+                Log(hand, "push on '" + (contact.collider != null ? contact.collider.name : "nothing") + "', not usable by pushing");
         }
 
         static void Activate(VRHand hand, RaycastHit hit, List<Actions> currentActions)
