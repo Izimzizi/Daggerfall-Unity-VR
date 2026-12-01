@@ -40,7 +40,16 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
   - `Failed to run Initializer of Patcher: NullReferenceException` at startup, from a BepInEx preloader patcher (probably VRPatcher). The game still runs.
   - `Failed to load asset 'Iron Dagger' from DaggerfallResources` and the same for the other iron weapons, while loading the hand object list.
 - **Rappelling** isn't reachable with physical climbing (`PhysicalClimbing.cs`): there's no way to back off a ledge and climb down from it.
-- **Touch to activate and solid hands need a headset test** (open, `HandTouch.cs`, `HandContact.cs`): grip reach (8 cm), the push (5 cm of hand movement within 0.4 s at 0.6 m/s, relative to the body), whether static building doors are found from the hand's hit point, the hand capsule's fit to each pose, sliding along walls, pushing open doors shut, and how held weapons feel when pushed out of walls (bows aren't; the fist's sphere relies on the hand's capsule). Mod-registered custom doors and custom model activations (`PlayerActivate.RegisterCustomActivation`) aren't recognised by touch; they still work with the view-centre grip.
+- **Touch to activate and solid hands: the rest of the headset test** (open, `HandTouch.cs`, `HandContact.cs`). Tested on Steam Frame: doors by grip and push with either hand, closing open doors from either side, walking through doorways without closing them, and hands and weapons against walls. Not tested yet:
+  - by touch: talking to people (static and mobile NPCs), loot piles and corpses, levers and switches, bulletin boards, ladders, bookshelves and quest objects;
+  - entering buildings and dungeons through their doors by touch (whether static doors are found from the hand's hit point);
+  - Info mode on a building's wall, pickpocketing an enemy in Steal mode, and lockpicking a locked door by touch;
+  - a readied touch spell with an enemy touched;
+  - grip reach (8 cm) and the push (5 cm within 0.4 s at 0.6 m/s, body-relative) beyond doors;
+  - held weapons and shields against walls for each type (bows aren't pushed out; the fist relies on the hand's capsule), and the flail;
+  - the left-handed setting, and Index, Touch and Vive controllers.
+  Mod-registered custom doors and custom model activations (`PlayerActivate.RegisterCustomActivation`) aren't recognised by touch; they still work with the view-centre grip.
+- **Skipped startup window, the rest** (open, `SpawnUI.cs`): with DFU's startup window turned off the title menu and loading work (Steam Frame). Not re-checked with the window turned on. The mod's own first-start setup menu (`Var.fStartMenu`, shown once on a new install) still assumes the startup scene's world, so a new player who has turned the window off may hit the same problem there.
 - **Left-handed mode** (partly): `Var.leftHanded` (Settings line 6) is partly wired up and the README says there's no left-handed mode. Held weapons follow it (`HeldWeapons.cs`: the right-hand slot goes in the main hand, the bow in the other), but there's no setting for it in game, and the quick menu, the wrist HUD and the default bindings assume right-handed play.
 
 ## Ideas and improvements
