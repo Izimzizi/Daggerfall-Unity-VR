@@ -47,6 +47,24 @@ namespace DFUVR
         }
     }
 
+    // DFU's videos (the intro, a new game's start, death) end on any key or Back
+    // (DaggerfallVidPlayerWindow.Update reads AnyKeyDownIgnoreAxisBinds). A trigger pull on either hand, aimed
+    // anywhere, or a fingertip press on the panel counts as that key while a video is the top window.
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.AnyKeyDownIgnoreAxisBinds), MethodType.Getter)]
+    public class VRSkipVideoPatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(ref bool __result)
+        {
+            if (__result) return;
+            DaggerfallUI ui = VRUIInput.TrackedUI;
+            if (ui == null || !(ui.UserInterfaceManager.TopWindow is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallVidPlayerWindow))
+                return;
+            VRUIInput.Poll();
+            __result = VRUIInput.ButtonDown || VRControls.TriggerDown(VRHand.Left) || VRControls.TriggerDown(VRHand.Right);
+        }
+    }
+
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetMouseButton))]
     public class VRUIMouseHeldPatch
     {
