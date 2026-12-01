@@ -34,9 +34,9 @@
 <h4 id="step-3">Step 3:</h4>
 <p>Start SteamVR, then Daggerfall Unity.</p>
 <h4 id="step-4">Step 4:</h4>
-<p>The first time, a setup menu appears. Set your headset's refresh rate, turning style and main hand, then restart the game. (The controller type there no longer matters: SteamVR's bindings decide the controls.)</p>
+<p>The first time you reach the title menu, a welcome page opens: pick your main hand, turning and run style, and set your height (<strong>World Scale</strong> standing, <strong>Auto Height</strong> seated). It all takes effect straight away; press <strong>Done</strong> to get to the title menu.</p>
 <h4 id="step-5">Step 5:</h4>
-<p>Start a new game or load a save, then calibrate (see <a href="#calibration">Calibration</a>).</p>
+<p>Start a new game or load a save. To fine-tune your height, the laser and the sheath, see <a href="#height-laser-and-sheath">Height, laser and sheath</a>.</p>
 <p>The mod doesn't change your Daggerfall Unity key bindings, and the game window doesn't need focus or a particular monitor resolution.</p>
 <h2 id="controls">Controls</h2>
 <p>Every VR action can be rebound in SteamVR's controller binding screen (SteamVR settings &gt; Controllers &gt; Manage Controller Bindings &gt; Daggerfall Unity). Default bindings come with the mod for Steam Frame, Meta Touch, Valve Index and HTC Vive wands. Only the Steam Frame has been tested in the headset so far.</p>
@@ -55,6 +55,7 @@
 <tr><td>Use magic item</td><td>Right bumper</td><td></td><td></td><td></td></tr>
 <tr><td>Cycle interaction mode</td><td>Left bumper</td><td></td><td></td><td></td></tr>
 <tr><td>VR settings window (hold half a second)</td><td>Both sticks in, or View + Menu</td><td>Both sticks in</td><td>Both sticks in</td><td>Both trackpads clicked</td></tr>
+<tr><td>Recenter (click them together)</td><td>Both sticks in, or View + Menu</td><td>Both sticks in</td><td>Both sticks in</td><td>Both trackpads clicked</td></tr>
 </table>
 <p>The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.</p>
 <h3 id="fighting-and-using-things">Fighting and using things</h3>
@@ -72,11 +73,20 @@
 <li><strong>Moving the panel</strong>: grip the menu panel by one of its edges and carry it. The <strong>Recenter</strong> button above the panel puts it back in front of you.</li>
 <li><strong>Keyboard</strong>: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.</li>
 <li><strong>Quick menu</strong>: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.</li>
-<li><strong>VR settings window</strong>: hold the VR settings buttons (see the table) for half a second. It has turning, run, calibration, 3D menus, weapon fit and more. Grip its edge to move it.</li>
+<li><strong>VR settings window</strong>: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip its edge to move it.</li>
 <li><strong>Lookout compass</strong>: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.</li>
 </ul>
-<h2 id="calibration">Calibration</h2>
-<p>Open the VR settings window, go to <strong>Body</strong> and press <strong>Calibrate Height &amp; Laser</strong>. Stand straight and press <strong>Auto Height (stand straight)</strong>, or move the right stick up and down to fine-tune it. Right stick left and right tilts the laser. Hold your off hand where the sheath should go. Press <strong>Save &amp; Exit</strong> (or B, or Quick Menu) when you're done.</p>
+<h2 id="height-laser-and-sheath">Height, laser and sheath</h2>
+<p>All of it but recentring is on the VR settings window's <strong>Player</strong> page, and every change is saved straight away.</p>
+<ul>
+<li><strong>Recenter</strong>: click both sticks in together (the VR settings buttons, let go before the window opens) to put you over your character, facing its way. It also happens by itself when the game starts, when a save loads and when a new character starts, so where you stand in your room between sessions doesn't matter.</li>
+<li><strong>Match World Scale</strong> (standing; <strong>World Scale</strong> on the welcome page): stand straight and press it. You're scaled to your character, with your eyes at its eye height and your feet on the game's floor. The <strong>World Scale</strong> arrows fine-tune it.</li>
+<li><strong>Auto Height</strong> (seated or standing): your eyes at your character's eye height, at your own size (world scale back to 1).</li>
+<li><strong>Floor</strong>: moves the floor up or down a centimetre at a time.</li>
+<li><strong>Laser Tilt</strong>: tilts the laser up or down a degree at a time.</li>
+<li><strong>Place Sheath</strong>: the window closes. Grip the sheath (the scabbard or belt loop at your hip) with either hand and move it where you want it; it only moves while you hold it. Press Quick Menu to keep it there, or B to put it back. <strong>Reset Sheath</strong> puts it back at the hip.</li>
+</ul>
+<p>Hold an arrow to keep stepping.</p>
 <h2 id="hands">Hands</h2>
 <p>Your hands are shown as low-poly hands that point, give a thumbs-up, make a fist or hold your weapon, depending on which buttons your fingers rest on. They're Kickin It Studios' <em>Low Poly Hands</em>, which can't be included: buy the pack, then run <code>python tools/bake_hand.py LowPoly "Low_Poly_Hands_by_Kickin_It_Studios.fbx" "&lt;game&gt;/BepInEx/plugins/Hands"</code> (needs SteamVR installed, for where the hand sits). Without them you see your controllers.</p>
 <p>If you set your own bindings in SteamVR before, switch back to <strong>DFUVR default</strong> (or bind <em>Index Finger on Trigger</em> and <em>Thumb Resting</em>) so the hands can point and give a thumbs-up.</p>
@@ -91,19 +101,20 @@
 <p><code>BepInEx/plugins/Settings.txt</code> holds the mod's settings, one per line. You don't need to edit it: the setup menu and the VR settings window write it for you.</p>
 <table>
 <tr><th>Line</th><th>Setting</th></tr>
-<tr><td>1</td><td>Height offset (set by calibration)</td></tr>
-<tr><td>2</td><td>Headset refresh rate</td></tr>
+<tr><td>1</td><td>Height offset (Floor, Auto Height, Match World Scale)</td></tr>
+<tr><td>2</td><td>Refresh rate, used only if the headset doesn't report one</td></tr>
 <tr><td>3</td><td>Controller profile (no longer used)</td></tr>
-<tr><td>4</td><td>Sheath position (set by calibration)</td></tr>
+<tr><td>4</td><td>Sheath position (Place Sheath)</td></tr>
 <tr><td>5</td><td>Connected joystick count</td></tr>
-<tr><td>6</td><td>First-start setup done</td></tr>
+<tr><td>6</td><td>First-start welcome still to show</td></tr>
 <tr><td>7</td><td>Main hand: <code>right</code> or <code>left</code></td></tr>
 <tr><td>8</td><td>Turning: <code>snap</code>, <code>smooth</code> or <code>none</code></td></tr>
 <tr><td>9</td><td>Toggle run</td></tr>
 <tr><td>10</td><td>Menu panel resolution (height in pixels, default 1440)</td></tr>
-<tr><td>11</td><td>Extra laser tilt in degrees (set by calibration)</td></tr>
+<tr><td>11</td><td>Extra laser tilt in degrees (Laser Tilt)</td></tr>
 <tr><td>12</td><td>3D menus</td></tr>
 <tr><td>13</td><td>How items show in 3D menus</td></tr>
+<tr><td>14</td><td>World scale (set by Match World Scale)</td></tr>
 </table>
 <h1 id="building-dfuvr-from-source">Building DFUVR from source</h1>
 <p>You don't need to build the mod to play it. See <code>CONTRIBUTING.md</code> for how to build, test and contribute. In short:</p>

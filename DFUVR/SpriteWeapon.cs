@@ -350,25 +350,10 @@ namespace DFUVR
             if (cache.TryGetValue(key, out built) && built.mesh != null)
                 return built;
 
-            // The touched-up picture in SpriteWeapons/ if there is one, else the game's own picture as it is
-            DFBitmap bitmap;
             string source;
-            if (SpriteArt.TryLoad((int)weapon, item.dyeColor, item.IsArtifact, out bitmap))
-                source = "edited art in " + SpriteArt.Folder;
-            else
-            {
-                bitmap = SpriteArt.LoadGameImage(weapon);
-                if (bitmap == null)
-                {
-                    Plugin.LoggerInstance.LogWarning("No paper-doll image for '" + item.LongName + "'");
-                    return null;
-                }
-                if (!item.IsArtifact)
-                    bitmap = ImageProcessing.ChangeDye(bitmap, item.dyeColor, DyeTargets.WeaponsAndArmor);
-                int archive, record;
-                SpriteArt.SourceImage(weapon, out archive, out record);
-                source = "TEXTURE." + archive.ToString("000") + " record " + record;
-            }
+            DFBitmap bitmap = LoadBitmap(item, out source);
+            if (bitmap == null)
+                return null;
             int h = bitmap.Height;
             // The .txt's points are top-down picture coordinates; flip them to Unity's bottom-up rows
             Func<Vector2, Vector2> flip = p => new Vector2(p.x, h - p.y);
@@ -410,10 +395,281 @@ namespace DFUVR
             return built;
         }
 
+        // The touched-up picture in SpriteWeapons/ if there is one, else the game's own picture as it is
+        static DFBitmap LoadBitmap(DaggerfallUnityItem item, out string source)
+        {
+            Weapons weapon = (Weapons)item.TemplateIndex;
+            DFBitmap bitmap;
+            if (SpriteArt.TryLoad((int)weapon, item.dyeColor, item.IsArtifact, out bitmap))
+            {
+                source = "edited art in " + SpriteArt.Folder;
+                return bitmap;
+            }
+            source = null;
+            bitmap = SpriteArt.LoadGameImage(weapon);
+            if (bitmap == null)
+            {
+                Plugin.LoggerInstance.LogWarning("No paper-doll image for '" + item.LongName + "'");
+                return null;
+            }
+            if (!item.IsArtifact)
+                bitmap = ImageProcessing.ChangeDye(bitmap, item.dyeColor, DyeTargets.WeaponsAndArmor);
+            int archive, record;
+            SpriteArt.SourceImage(weapon, out archive, out record);
+            source = "TEXTURE." + archive.ToString("000") + " record " + record;
+            return bitmap;
+        }
+
+        // The held weapon's mesh (grip at the origin, tip along +Z), or null
+        public static Mesh WeaponMesh(DaggerfallUnityItem item)
+        {
+            if (!Supports(item)) return null;
+            try { Built built = Build(item); return built != null ? built.mesh : null; }
+            catch (Exception) { return null; }
+        }
+
+        #region Scabbards and belt loops
+
+        // Blades get a scabbard; everything else (maces, flails, hammers, axes, staves) a belt loop
+        public static bool IsBlade(DaggerfallUnityItem item)
+        {
+            return item != null && Supports(item) && IsBlade((Weapons)item.TemplateIndex);
+        }
+
+        // Leather, darkest to lightest, in Daggerfall's browns
+        static readonly Color32[] Leather = { new Color32(52, 32, 18, 255), new Color32(78, 49, 27, 255), new Color32(97, 62, 34, 255), new Color32(120, 79, 44, 255) };
+        static readonly Dictionary<int, Built> scabbards = new Dictionary<int, Built>();
+
+        // A scabbard for the weapon, in the held weapon's frame (grip at the origin, tip along +Z), so it
+        // goes where the weapon hangs and the sheathed blade sits inside it. Its shape is the blade's own
+        // pixels from the weapon's picture, one pixel wider all round: leather, with a band of the blade's
+        // metal at the mouth and a metal tip. Null for weapons that aren't blades.
+        public static GameObject CreateScabbard(DaggerfallUnityItem item)
+        {
+            if (!IsBlade(item)) return null;
+            Built built;
+            int key = Key(item);
+            try
+            {
+                if (!scabbards.TryGetValue(key, out built) || built.mesh == null)
+                {
+                    built = BuildScabbard(item);
+                    if (built == null) return null;
+                    scabbards[key] = built;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.LoggerInstance.LogError("Scabbard for '" + item.LongName + "' failed: " + e);
+                return null;
+            }
+            GameObject go = new GameObject("Scabbard " + item.LongName);
+            go.AddComponent<MeshFilter>().sharedMesh = built.mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = built.material;
+            return go;
+        }
+
+        static Built BuildScabbard(DaggerfallUnityItem item)
+        {
+            Weapons weapon = (Weapons)item.TemplateIndex;
+            string source;
+            DFBitmap bitmap = LoadBitmap(item, out source);
+            if (bitmap == null) return null;
+            int w = bitmap.Width, h = bitmap.Height;
+            Color32[] pixels = bitmap.GetColor32(0);
+            Vector2 grip, axis, side;
+            float scale;
+            if (!ScabbardFrame(weapon, pixels, w, h, out grip, out axis, out side, out scale))
+                return null;
+
+            // An edited <Weapon>_scabbard.png (same size as the weapon's picture, dyed like it) wins
+            Color32[] art = null;
+            DFBitmap edited;
+            if (SpriteArt.TryLoad((int)weapon, item.dyeColor, item.IsArtifact, out edited, SpriteArt.ScabbardSuffix))
+            {
+                if (edited.Width == w && edited.Height == h)
+                    art = edited.GetColor32(0);
+                else
+                    Plugin.LoggerInstance.LogWarning(SpriteArt.ArtName((int)weapon) + SpriteArt.ScabbardSuffix + ".png is " + edited.Width + "x" + edited.Height +
+                        " but the weapon's picture is " + w + "x" + h + ": it has to be the same size (the scabbard lies over the weapon). Using the generated one.");
+            }
+            if (art == null)
+                art = ScabbardArt(weapon, pixels, w, h, grip, axis);
+            if (art == null) return null;
+
+            // A little thicker than the blade, so the blade stays inside it
+            float bladeHalf = 0.5f * Mathf.Min(1f, MaxThickness / scale);
+            float halfDepth = bladeHalf + 0.5f * Mathf.Min(1f, 0.008f / scale);
+            Func<Vector2, Vector3> planeToLocal = p => new Vector3(0, -Vector2.Dot(p, side), Vector2.Dot(p, axis));
+            Func<float, float, float, Vector3> toLocal = (x, y, d) => (planeToLocal(new Vector2(x, y) - grip) + new Vector3(d, 0, 0)) * scale;
+            Func<Vector3, Vector3> dirToLocal = n => (planeToLocal(new Vector2(n.x, n.y)) + new Vector3(n.z, 0, 0)).normalized;
+            Built built = new Built();
+            built.mesh = PartMesh(art, w, h, new int[w * h], 0, Vector3.zero, halfDepth, toLocal, dirToLocal, item.LongName + " scabbard");
+            built.material = MakeMaterial(art, w, h, item.LongName + " scabbard");
+            return built;
+        }
+
+        // The weapon's grip, axis (towards the tip), side and metres per pixel, as Build works them out
+        static bool ScabbardFrame(Weapons weapon, Color32[] pixels, int w, int h, out Vector2 grip, out Vector2 axis, out Vector2 side, out float scale)
+        {
+            Shape shape = shapes[weapon];
+            SpriteArt.Sidecar sidecar = SpriteArt.ReadSidecar((int)weapon);
+            Vector2 gripPoint = sidecar.Point("grip"), towards = sidecar.Point("point");
+            bool hasGrip = !float.IsNaN(gripPoint.x), axisFixed = false;
+            grip = hasGrip ? new Vector2(gripPoint.x, h - gripPoint.y) : Vector2.zero;
+            Vector2 gripDir = Vector2.zero;
+            if (hasGrip && !float.IsNaN(towards.x))
+            {
+                gripDir = new Vector2(towards.x, h - towards.y) - grip;
+                axisFixed = gripDir.sqrMagnitude > 0.01f;
+            }
+            float length = sidecar.Number("length", 0f);
+            float extent;
+            scale = 0f;
+            if (!Analyse(pixels, w, h, shape, hasGrip, ref grip, gripDir, axisFixed, out axis, out side, out extent))
+                return false;
+            scale = (length > 0f ? length : shape.length) / extent;
+            return true;
+        }
+
+        // The generated scabbard picture (bottom-up rows, transparent elsewhere), the size of the weapon's:
+        // how wide the weapon is along its axis, a pixel step at a time from the grip, gives the guard (the
+        // widest step near the grip) and the blade (from where it narrows after that); the blade's pixels one
+        // pixel wider all round are the scabbard, leather with a darker edge and a little grain, with the
+        // blade's metal at the mouth and the tip
+        static Color32[] ScabbardArt(Weapons weapon, Color32[] pixels, int w, int h, Vector2 grip, Vector2 axis)
+        {
+            Func<int, int, bool> solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && pixels[y * w + x].a >= AlphaCutoff;
+            Func<int, int, float> along = (x, y) => Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - grip, axis);
+            float tip = 0f;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (solid(x, y)) tip = Mathf.Max(tip, along(x, y));
+            int steps = Mathf.CeilToInt(tip) + 2;
+            int[] width = new int[steps];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (!solid(x, y)) continue;
+                    int s = Mathf.FloorToInt(along(x, y));
+                    if (s >= 0 && s < steps) width[s]++;
+                }
+            int peak = 0;
+            int guardSearch = Mathf.Max(2, Mathf.CeilToInt(tip * 0.35f));
+            for (int s = 0; s < guardSearch && s < steps; s++)
+                if (width[s] > width[peak]) peak = s;
+            int bladeStart = peak + 1;
+            while (bladeStart < steps - 1 && width[bladeStart] > Mathf.Max(2f, width[peak] * 0.6f)) bladeStart++;
+
+            bool[] blade = new bool[w * h];
+            Color sum = Color.black;
+            int count = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (solid(x, y) && along(x, y) >= bladeStart)
+                    {
+                        blade[y * w + x] = true;
+                        sum += (Color)pixels[y * w + x];
+                        count++;
+                    }
+            if (count == 0) return null;
+            Color metal = sum / count * 0.85f;
+            metal.a = 1f;
+            bool[] cover = new bool[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (along(x, y) < bladeStart - 0.5f) continue;
+                    for (int dy = -1; dy <= 1 && !cover[y * w + x]; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx >= 0 && ny >= 0 && nx < w && ny < h && blade[ny * w + nx]) { cover[y * w + x] = true; break; }
+                        }
+                }
+
+            Color32[] art = new Color32[w * h];
+            Func<int, int, bool> covered = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cover[y * w + x];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (!cover[y * w + x]) { art[y * w + x] = new Color32(0, 0, 0, 0); continue; }
+                    float a = along(x, y);
+                    if (a < bladeStart + 2f || a > tip - 2.5f)
+                    {
+                        art[y * w + x] = metal;
+                        continue;
+                    }
+                    bool edge = !covered(x - 1, y) || !covered(x + 1, y) || !covered(x, y - 1) || !covered(x, y + 1);
+                    int grain = ((x * 7 + y * 13) ^ (x * y)) & 3;
+                    art[y * w + x] = edge ? Leather[0] : Leather[grain == 0 ? 3 : grain == 1 ? 1 : 2];
+                }
+            Plugin.LoggerInstance.LogInfo("Scabbard for " + weapon + ": blade from pixel " + bladeStart + " of " + tip.ToString("0") + " along the weapon");
+            return art;
+        }
+
+        // For the art export: the generated scabbard of an undyed weapon picture (bottom-up rows), or null
+        public static Color32[] ExportScabbard(Weapons weapon, Color32[] pixels, int w, int h)
+        {
+            Vector2 grip, axis, side;
+            float scale;
+            if (!ScabbardFrame(weapon, pixels, w, h, out grip, out axis, out side, out scale))
+                return null;
+            return ScabbardArt(weapon, pixels, w, h, grip, axis);
+        }
+
+        public static bool IsBlade(Weapons weapon)
+        {
+            switch (weapon)
+            {
+                case Weapons.Dagger: case Weapons.Tanto: case Weapons.Shortsword: case Weapons.Wakazashi:
+                case Weapons.Broadsword: case Weapons.Saber: case Weapons.Longsword: case Weapons.Katana:
+                case Weapons.Claymore: case Weapons.Dai_Katana:
+                    return true;
+            }
+            return false;
+        }
+
+        static Built beltLoop;
+
+        // A leather belt loop round a handle at the grip (the origin, the handle along Z), for weapons that
+        // aren't blades, and to show where the sheath is when nothing hangs there
+        public static GameObject CreateBeltLoop()
+        {
+            if (beltLoop == null || beltLoop.mesh == null)
+            {
+                // A square ring of 1.2 cm leather pixels round the handle, two pixels deep, as a 7 x 7 picture
+                // standing across the handle (extruded along Z)
+                const int n = 7;
+                const float pixel = 0.012f;
+                Color32[] art = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        bool ring = x == 0 || y == 0 || x == n - 1 || y == n - 1;
+                        bool corner = (x == 0 || x == n - 1) && (y == 0 || y == n - 1);
+                        art[y * n + x] = !ring || corner ? new Color32(0, 0, 0, 0) : (x + y) % 3 == 0 ? Leather[1] : Leather[2];
+                    }
+                // Picture x, y across the handle (local X, Y); depth along it (local Z), at 3 cm below the grip
+                Func<float, float, float, Vector3> toLocal = (x, y, d) => new Vector3((x - n / 2f) * pixel, (y - n / 2f) * pixel, 0.03f + d * pixel);
+                Func<Vector3, Vector3> dirToLocal = v => v.normalized;
+                beltLoop = new Built();
+                beltLoop.mesh = PartMesh(art, n, n, new int[n * n], 0, Vector3.zero, 1f, toLocal, dirToLocal, "belt loop");
+                beltLoop.material = MakeMaterial(art, n, n, "belt loop");
+            }
+            GameObject go = new GameObject("Belt loop");
+            go.AddComponent<MeshFilter>().sharedMesh = beltLoop.mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = beltLoop.material;
+            return go;
+        }
+
+        #endregion
+
         // Forget built weapons so edited art is read again
         public static void ClearCache()
         {
             cache.Clear();
+            scabbards.Clear();
         }
 
         // For the art export: a starting grip (from the length table), a point further along towards the tip

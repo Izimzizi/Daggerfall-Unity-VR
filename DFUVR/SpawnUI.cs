@@ -34,15 +34,7 @@ namespace DFUVR
             // that window off in DFU's own settings, and then the game scene is the first scene this runs in, so
             // the scene is told apart by the player's SmoothFollower, not by being first.
             bool startupScene = GameObject.Find("SmoothFollower") == null;
-            // The first-start setup menu needs the startup scene's rig and world. With DFU's startup window turned
-            // off the game scene is all there is, so skip the menu for this session (Settings.txt keeps asking for
-            // it, so it shows the next time the startup window is on) and build the normal rig.
-            if (Var.fStartMenu && !startupScene)
-            {
-                Plugin.LoggerInstance.LogInfo("First-start setup skipped: DFU's startup window is off");
-                Var.fStartMenu = false;
-            }
-            bool startupScreen = !Var.fStartMenu && startupScene;
+            bool startupScreen = startupScene;
             
             string assetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles", "assetbundle0");
 
@@ -63,209 +55,50 @@ namespace DFUVR
             collider.convex = true;
             vrui.AddComponent<PanelGrab>();
             vrui.AddComponent<Panel3D>();
-            if (!Var.fStartMenu)
+            if (startupScene)
             {
-                if (startupScene)
-                {
-                    GameObject parentObject = new GameObject("CamParent");
+                GameObject parentObject = new GameObject("CamParent");
 
-                    GameObject cam = Camera.main.gameObject;
-                    GameObject tracker = new GameObject("Tracker");
-                    TrackedPoseDriver trackedPoseDriver = tracker.AddComponent<TrackedPoseDriver>();
-                    trackedPoseDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRDevice, TrackedPoseDriver.TrackedPose.Head);
-                    //parentObject.transform.position = cam.transform.position-new Vector3(0,-1.2f,0);
-                    //parentObject.transform.position = new Vector3(-33-cam.transform.localPosition.x,-10, -54.41f-cam.transform.localPosition.z);
-                    //cam.transform.Rotate(0, -90, 0);
-                    cam.transform.parent = parentObject.transform;
-                    //Debug.Log(tracker.transform.position.x);
-                    //parentObject.transform.position = new Vector3(-33 - cam.transform.localPosition.x, -10, -54.41f - cam.transform.localPosition.z);
-                    yield return new WaitForSecondsRealtime(1);
-                    //Plugin.LoggerInstance.LogInfo(tracker.transform.position);
-                    parentObject.transform.position = new Vector3(-cam.transform.localPosition.x + tracker.transform.localPosition.x, -10, -cam.transform.localPosition.z + tracker.transform.localPosition.z);
-                    parentObject.transform.RotateAround(new Vector3(cam.transform.position.x, 0, cam.transform.position.z), Vector3.up, -90f);
-                    //parentObject.transform.position = new Vector3(-cam.);
-                    //cam.transform.position = Vector3.zero;
-
-
-
-                    // Same panel as in game: DFU's UI is rendered into it (Calibrate below), sized by screen aspect
-                    Transform head = Camera.main.transform;
-                    PanelGrab.PlaceInFront(vrui.transform, head, PanelGrab.DefaultDistance);
-                    float startupAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
-                    vrui.transform.localScale = new Vector3(UIPanelHeight * startupAspect, UIPanelHeight, 1);
-
-                    try
-                    {
-                        GameObject menuWorld = GameObject.Find("DaggerfallBlock [CUSTAA06.RMB]");
-                        menuWorld.transform.localPosition = new Vector3(55, 0, -40);
-                        menuWorld.transform.localRotation = Quaternion.Euler(0, 270, 0);
-                    }
-                    catch
-                    {
-                        Plugin.LoggerInstance.LogError("Background world not found");
-                    }
-
-                }
-                else
-                {
-                    GameObject cameraObject = new GameObject("VRCamera");
-                    GameObject vrparent = new GameObject("VRParent");
-                    vrparent.transform.parent = GameObject.Find("SmoothFollower").transform;
-
-                    //cameraObject.transform.parent = GameObject.Find("SmoothFollower").transform;
-                    cameraObject.transform.parent = vrparent.transform;
-
-                    Camera.main.stereoTargetEye = StereoTargetEyeMask.None;
-                    Camera.main.gameObject.GetComponent<AudioListener>().enabled = false;
-                    Var.VRCamera = cameraObject.AddComponent<Camera>();
-                    Var.VRCamera.stereoTargetEye = StereoTargetEyeMask.Both;
-                    Var.VRCamera.nearClipPlane = 0.01f;
-                    Var.VRCamera.gameObject.AddComponent<AudioListener>().enabled = true;
-
-                    int automapLayer = LayerMask.NameToLayer("Automap");
-                    Var.VRCamera.cullingMask = ~(1 << automapLayer);
-
-                    Var.VRCamera.farClipPlane = Camera.main.farClipPlane;
-
-                    vrparent.transform.localPosition = new Vector3(0, (float)Var.heightOffset, 0);
-
-
-                    //GameObject laserPointer = GameObject.Find("LaserPointer");
-                    //laserPointer.transform.parent = vrparent.transform;
-
-                    //vrui.transform.position = Var.VRCamera.transform.position + new Vector3(0, 1.5f, 2f);
-
-                    //vrui.transform.parent = GameObject.Find("SmoothFollower").transform;
-                    vrui.transform.parent = vrparent.transform;
-                    // Keep the panel height and follow the screen aspect, which is the aspect DFU lays its UI out in
-                    float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
-                    vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
-
-                    Hands.Spawn();
-
-                    // No world is loaded until a game starts, so stand in a small room meanwhile
-                    LoadingRoom.Create(vrparent.transform);
+                GameObject cam = Camera.main.gameObject;
+                GameObject tracker = new GameObject("Tracker");
+                TrackedPoseDriver trackedPoseDriver = tracker.AddComponent<TrackedPoseDriver>();
+                trackedPoseDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRDevice, TrackedPoseDriver.TrackedPose.Head);
+                //parentObject.transform.position = cam.transform.position-new Vector3(0,-1.2f,0);
+                //parentObject.transform.position = new Vector3(-33-cam.transform.localPosition.x,-10, -54.41f-cam.transform.localPosition.z);
+                //cam.transform.Rotate(0, -90, 0);
+                cam.transform.parent = parentObject.transform;
+                //Debug.Log(tracker.transform.position.x);
+                //parentObject.transform.position = new Vector3(-33 - cam.transform.localPosition.x, -10, -54.41f - cam.transform.localPosition.z);
+                // Wait for the headset's pose (at least a second, as before), then turn and shift the camera's
+                // parent so the head is at the same spot facing the same way every time, wherever SteamVR's
+                // tracking origin has drifted to (the startup window and its town behind it are laid out for that)
+                yield return new WaitForSecondsRealtime(1);
+                float giveUp = Time.realtimeSinceStartup + 5f;
+                while (tracker.transform.localPosition.sqrMagnitude < 1e-6f && Time.realtimeSinceStartup < giveUp)
+                    yield return null;
+                Vector3 tracked = tracker.transform.localPosition;
+                Vector3 facing = tracker.transform.localRotation * Vector3.forward;
+                Vector3 top = tracker.transform.localRotation * Vector3.up;
+                Vector3 flat = facing - top * facing.y;
+                float trackedYaw = flat.x * flat.x + flat.z * flat.z > 1e-6f ? Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg : 0f;
+                // The old fixed turn (-90 degrees), now from the head's own facing instead of the tracking origin's
+                Quaternion turn = Quaternion.Euler(0f, -90f - trackedYaw, 0f);
+                parentObject.transform.rotation = turn;
+                Vector3 shift = turn * new Vector3(tracked.x, 0f, tracked.z);
+                parentObject.transform.position = new Vector3(-shift.x, -10, -shift.z);
+                Plugin.LoggerInstance.LogInfo("Startup scene recentred: head tracked at " + tracked.ToString("F2") + " facing " + trackedYaw.ToString("0")
+                    + " degrees; camera now at " + cam.transform.position.ToString("F2") + " facing " + cam.transform.eulerAngles.y.ToString("0"));
+                //parentObject.transform.position = new Vector3(-cam.);
+                //cam.transform.position = Vector3.zero;
 
 
 
+                // Same panel as in game: DFU's UI is rendered into it (Calibrate below), sized by screen aspect
+                Transform head = Camera.main.transform;
+                PanelGrab.PlaceInFront(vrui.transform, head, PanelGrab.DefaultDistance);
+                float startupAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+                vrui.transform.localScale = new Vector3(UIPanelHeight * startupAspect, UIPanelHeight, 1);
 
-                }
-            }
-            else
-            {
-                
-                    
-                    Plugin.LoggerInstance.LogInfo("FirstSpawn.");
-                    string fMenuassetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles/firstspawnmenu");
-                    string watchBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles/watchandfonts");
-
-                    AssetBundle watchBundle = AssetBundle.LoadFromFile(watchBundlePath);
-
-                    GameObject watch = Instantiate(watchBundle.LoadAsset<GameObject>("Watch"));
-                    watch.transform.position = new Vector3(1000, 1000, 1000);
-                    //watch.AddComponent<WatchController>();
-
-                    watchBundle.Unload(false);
-                    Plugin.LoggerInstance.LogInfo("1");
-                    AssetBundle fMenuassetBundle = AssetBundle.LoadFromFile(fMenuassetBundlePath);
-
-
-                //Var.fSpawnMenu = Instantiate(fMenuassetBundle.LoadAsset<GameObject>("FirstSpawnCanvas_New"));
-                    Var.fSpawnMenu = Instantiate(fMenuassetBundle.LoadAsset<GameObject>("FirstSpawnCanvas_V3"));
-                    GameObject parentObject = new GameObject("CamParent");
-
-                    GameObject cam = Camera.main.gameObject;
-                    GameObject tracker = new GameObject("Tracker");
-                    TrackedPoseDriver trackedPoseDriver = tracker.AddComponent<TrackedPoseDriver>();
-                    trackedPoseDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRDevice, TrackedPoseDriver.TrackedPose.Head);
-                    //parentObject.transform.position = cam.transform.position-new Vector3(0,-1.2f,0);
-                    //parentObject.transform.position = new Vector3(-33-cam.transform.localPosition.x,-10, -54.41f-cam.transform.localPosition.z);
-                    //cam.transform.Rotate(0, -90, 0);
-                    cam.transform.parent = parentObject.transform;
-                    //Debug.Log(tracker.transform.position.x);
-                    //parentObject.transform.position = new Vector3(-33 - cam.transform.localPosition.x, -10, -54.41f - cam.transform.localPosition.z);
-                    yield return new WaitForSecondsRealtime(1);
-                    //Plugin.LoggerInstance.LogInfo(tracker.transform.position);
-                    parentObject.transform.position = new Vector3(-cam.transform.localPosition.x + tracker.transform.localPosition.x, -10, -cam.transform.localPosition.z + tracker.transform.localPosition.z);
-                    parentObject.transform.RotateAround(new Vector3(cam.transform.position.x, 0, cam.transform.position.z), Vector3.up, -90f);
-
-                    //Var.fSpawnMenu.transform.position = Var.VRCamera.transform.position;
-                    //Var.VRCamera.transform.position = new Vector3(0, 0, 0);
-                    Var.fSpawnMenu.transform.position = Camera.main.transform.position + new Vector3(0, 0, 2f);
-
-
-
-                    UnityEngine.UI.Button[] buttons = Var.fSpawnMenu.GetComponentsInChildren<UnityEngine.UI.Button>();
-
-                    foreach (UnityEngine.UI.Button button in buttons)
-                    {
-                        BoxCollider boxcollider = button.gameObject.AddComponent<BoxCollider>();
-                        Vector2 buttonSize = button.gameObject.GetComponent<RectTransform>().sizeDelta;
-                        boxcollider.size = new Vector3(buttonSize.x, buttonSize.y, 0.1f);
-                    }
-                    UnityEngine.UI.Dropdown[] dropdowns = Var.fSpawnMenu.GetComponentsInChildren<UnityEngine.UI.Dropdown>();
-
-                    foreach (UnityEngine.UI.Dropdown dropdown in dropdowns)
-                    {
-                        BoxCollider boxcollider = dropdown.gameObject.AddComponent<BoxCollider>();
-                        Vector2 dropdownSize = dropdown.gameObject.GetComponent<RectTransform>().sizeDelta;
-                        boxcollider.size = new Vector3(dropdownSize.x, dropdownSize.y, 0.1f);
-                    }
-                    Text[] texts = Var.fSpawnMenu.GetComponentsInChildren<Text>();
-                    foreach (Text text in texts)
-                    {
-                        text.font=watch.GetComponent<TextMesh>().font;
-                    }
-                    Var.cMenu0 = GameObject.Find("MainMenu"); //shitty name.It's not the main menu. It's the main menu of the setup menu. will fix later
-
-                    Var.cMenu1 = GameObject.Find("HSetup");
-
-                    Var.mMenu = GameObject.Find("Monitor");
-
-
-                    Toggle HToggle = GameObject.Find("HSetupToggle").GetComponent<Toggle>();
-                    HToggle.interactable = false;
-                    HToggle.isOn = false;
-                    Toggle MToggle = GameObject.Find("MSetupToggle").GetComponent<Toggle>();
-                    MToggle.interactable = false;
-                    MToggle.isOn = false;
-                    //Main Menu "finished Setup" button
-                    //GameObject.Find("DoneButton").GetComponent<UnityEngine.UI.Button>().interactable = true;
-
-                    Var.fSpawnDoneButton = GameObject.Find("DoneButton");
-                    GameObject.Find("DoneButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(ButtonHandler.Done);
-                    Var.fSpawnDoneButton.GetComponent<UnityEngine.UI.Button>().interactable = false;
-
-                    //Next Step buttons
-
-                    GameObject.Find("HSetupButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.MenuTransition(Var.cMenu0, Var.cMenu1, false, false));
-
-                    GameObject.Find("MSetupButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.MenuTransition(Var.cMenu0, Var.mMenu, false, false));
-
-                    GameObject.Find("HDoneButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.SaveButtonClick(Var.cMenu1, Var.cMenu0, true, false));
-
-                    GameObject.Find("MDoneButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.MenuTransition(Var.mMenu, Var.cMenu0, false, true));
-
-                    GameObject.Find("MQuitButton").GetComponent<UnityEngine.UI.Button>().onClick.AddListener(Application.Quit);
-
-                    GameObject turnOptionsButton = GameObject.Find("tOptionsButton");
-                    GameObject handOptionsButton = GameObject.Find("handOptionsButton");
-                    
-                    Var.turnOptionsText = turnOptionsButton.transform.GetChild(0).GetComponent<Text>();
-                    Var.handOptionsText = handOptionsButton.transform.GetChild(0).GetComponent<Text>();
-
-                    turnOptionsButton.GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.turnCycleAction());
-                    handOptionsButton.GetComponent<UnityEngine.UI.Button>().onClick.AddListener(() => ButtonHandler.handCycleAction());
-
-                    //Setting up next and previous axis selection
-                    //left
-
-                    //trigger
-                    Var.cMenu1.SetActive(false);
-                    //Var.cMenu2.SetActive(false);
-
-
-                    Var.mMenu.SetActive(false);
                 try
                 {
                     GameObject menuWorld = GameObject.Find("DaggerfallBlock [CUSTAA06.RMB]");
@@ -277,22 +110,60 @@ namespace DFUVR
                     Plugin.LoggerInstance.LogError("Background world not found");
                 }
 
+            }
+            else
+            {
+                GameObject cameraObject = new GameObject("VRCamera");
+                GameObject vrparent = new GameObject("VRParent");
+                vrparent.transform.parent = GameObject.Find("SmoothFollower").transform;
 
-                fMenuassetBundle.Unload(false);
+                //cameraObject.transform.parent = GameObject.Find("SmoothFollower").transform;
+                cameraObject.transform.parent = vrparent.transform;
+
+                Camera.main.stereoTargetEye = StereoTargetEyeMask.None;
+                Camera.main.gameObject.GetComponent<AudioListener>().enabled = false;
+                Var.VRCamera = cameraObject.AddComponent<Camera>();
+                Var.VRCamera.stereoTargetEye = StereoTargetEyeMask.Both;
+                Var.VRCamera.nearClipPlane = 0.01f;
+                Var.VRCamera.gameObject.AddComponent<AudioListener>().enabled = true;
+
+                int automapLayer = LayerMask.NameToLayer("Automap");
+                Var.VRCamera.cullingMask = ~(1 << automapLayer);
+
+                Var.VRCamera.farClipPlane = Camera.main.farClipPlane;
+
+                vrparent.transform.localPosition = new Vector3(0, (float)Var.heightOffset, 0);
+                vrparent.transform.localScale = Vector3.one * Var.worldScale;
+
+
+                //GameObject laserPointer = GameObject.Find("LaserPointer");
+                //laserPointer.transform.parent = vrparent.transform;
+
+                //vrui.transform.position = Var.VRCamera.transform.position + new Vector3(0, 1.5f, 2f);
+
+                //vrui.transform.parent = GameObject.Find("SmoothFollower").transform;
+                vrui.transform.parent = vrparent.transform;
+                // Keep the panel height and follow the screen aspect, which is the aspect DFU lays its UI out in
+                float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
+                vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
+
+                Hands.Spawn();
+
+                // Head over the character, facing its way, once tracked (Recenter); the cellar and panels wait for it
+                Var.VRParent = vrparent;
+                Recenter.RigBuilt();
+
+                // No world is loaded until a game starts, so stand in a small room meanwhile
+                LoadingRoom.Create(vrparent.transform);
+
 
 
 
             }
-
-
-
 
 
             CreateMenuController();
-            if (!Var.fStartMenu)
-            {
-                Var.isFirst = false;
-            }
+            Var.isFirst = false;
 
             if (startupScreen)
                 yield return Calibrate();

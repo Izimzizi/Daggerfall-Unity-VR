@@ -18,6 +18,8 @@ namespace DFUVR
         QuickSave, QuickLoad,
         // Not bound to one input: holding the VR settings chord (one button on each hand) for half a second
         VRSettings,
+        // Not bound to one input: clicking the settings chord (both together, let go before it opens the window)
+        Recenter,
         // Menus (active while a DFU window is open)
         MenuSelect, MenuBack, MenuInfo,
         Count
@@ -221,7 +223,8 @@ namespace DFUVR
             rawActions[(int)VRAction.QuickMenu] |= quickMenuFromHold;
         }
 
-        // Both hands holding their settings chord button for ChordHoldSeconds fires VRAction.VRSettings.
+        // Both hands holding their settings chord button for ChordHoldSeconds fires VRAction.VRSettings;
+        // pressing both and letting go sooner fires VRAction.Recenter (on the release).
         // The chord buttons also have their own actions (run, crouch, quick menu, pause), which must not
         // fire as part of the chord: whatever started together with one hand's chord button waits up
         // to ChordWindowSeconds for the other hand (a quick tap still arrives, a moment late), and
@@ -232,16 +235,20 @@ namespace DFUVR
             bool left = rawSettingsChord[0], right = rawSettingsChord[1];
             bool any = left || right, both = left && right;
             bool pressed = (left && !prevChord[0]) || (right && !prevChord[1]);
-            int settings = (int)VRAction.VRSettings;
+            int settings = (int)VRAction.VRSettings, recenter = (int)VRAction.Recenter;
 
-            bool fire = false;
-            if (both && !uiOpen)
+            bool fire = false, click = false;
+            // Both down together and one let go before the hold opened the settings window: a click (recentre)
+            if (!both && chordStart >= 0 && !chordFired && now - chordStart < ChordHoldSeconds)
+                click = true;
+            // The click works with a DFU window open too (the title menu in the cellar); the hold doesn't
+            if (both)
             {
                 if (chordStart < 0) chordStart = now;
                 chordLatched = true;
                 if (!chordFired && now - chordStart >= ChordHoldSeconds)
                     chordFired = true;
-                fire = chordFired;
+                fire = chordFired && !uiOpen;
             }
             else
                 chordStart = -1;
@@ -282,6 +289,8 @@ namespace DFUVR
 
             rawActions[settings] = fire;
             suppressed[settings] = false;
+            rawActions[recenter] = click;
+            suppressed[recenter] = false;
             Array.Copy(rawBeforeChord, prevRaw, prevRaw.Length);
             prevChord[0] = left;
             prevChord[1] = right;
@@ -312,6 +321,7 @@ namespace DFUVR
         void Update()
         {
             VRControls.Update();
+            HeadsetRate.Tick();
         }
     }
 }

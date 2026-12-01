@@ -95,14 +95,16 @@ namespace DFUVR
             if (forward.sqrMagnitude < 1e-4f) forward = Vector3.ProjectOnPlane(head.up, Vector3.up);
             forward.Normalize();
 
-            Vector3 target = head.position + forward * distance - Vector3.up * BelowEyes;
+            // Distances are the player's own metres, scaled with the rig (Var.worldScale)
+            distance *= Var.worldScale;
+            Vector3 target = head.position + forward * distance - Vector3.up * BelowEyes * Var.worldScale;
             Vector3 toTarget = target - head.position;
             float placeDistance = toTarget.magnitude;
             int layerMask = ~LayerMask.GetMask("Automap");
             foreach (RaycastHit hit in Physics.RaycastAll(head.position, toTarget.normalized, placeDistance, layerMask, QueryTriggerInteraction.Ignore))
             {
                 if (hit.transform == panel || CanStandPatch.IsModObject(hit.transform)) continue;
-                placeDistance = Mathf.Min(placeDistance, Mathf.Max(0.3f, hit.distance - 0.05f));
+                placeDistance = Mathf.Min(placeDistance, Mathf.Max(0.3f * Var.worldScale, hit.distance - 0.05f * Var.worldScale));
             }
 
             panel.position = head.position + toTarget.normalized * placeDistance;
@@ -120,7 +122,7 @@ namespace DFUVR
 
         void Update()
         {
-            bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null;
+            bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null && !VRSettingsWindow.Welcoming;
             if (bar != null && bar.gameObject.activeSelf != uiOpen)
                 bar.gameObject.SetActive(uiOpen);
             HideWeaponWhile((uiOpen || VRSettingsWindow.Blocking) && Var.VRCamera != null);
@@ -181,11 +183,13 @@ namespace DFUVR
             float aspect = crop.height > 0 && Screen.height > 0
                 ? crop.width * Screen.width / (crop.height * Screen.height) : 16f / 10f;
             Vector3 meshSize = meshBounds.size;
+            // The panel scales with the rig (Var.worldScale), like the hands; Panel3D's block does too
             Vector3 parentScale = transform.parent != null ? transform.parent.lossyScale : Vector3.one;
+            float rig = Var.worldScale;
             transform.localScale = new Vector3(
-                PanelHeight * aspect / Mathf.Max(meshSize.x, 1e-4f) / parentScale.x,
-                PanelHeight / Mathf.Max(meshSize.y, 1e-4f) / parentScale.y,
-                hiddenScale.z);
+                PanelHeight * aspect / Mathf.Max(meshSize.x, 1e-4f) * rig / parentScale.x,
+                PanelHeight / Mathf.Max(meshSize.y, 1e-4f) * rig / parentScale.y,
+                hiddenScale.z * rig / parentScale.z);
         }
 
         void Hide()
@@ -390,7 +394,7 @@ namespace DFUVR
             Rect area = ContentLocal();
             Vector3 bottom = transform.TransformPoint(new Vector3(area.center.x, area.yMin, meshBounds.min.z));
             // Toward the viewer is the panel's -Z
-            position = bottom - transform.up * KeyboardBelow - transform.forward * KeyboardToward;
+            position = bottom - (transform.up * KeyboardBelow + transform.forward * KeyboardToward) * Var.worldScale;
             rotation = transform.rotation * Quaternion.Euler(KeyboardTilt, 0f, 0f);
             return true;
         }

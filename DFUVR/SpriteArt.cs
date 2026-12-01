@@ -28,6 +28,8 @@ namespace DFUVR
     public static class SpriteArt
     {
         public static string Folder { get { return Path.Combine(Paths.PluginPath, "SpriteWeapons"); } }
+        // A blade's scabbard: <Weapon>_scabbard.png, the same size as <Weapon>.png and lying over it
+        public const string ScabbardSuffix = "_scabbard";
 
         // Template, archive and record whose art a weapon uses. One-handed weapons use their second image
         // (record + 1, drawn diagonally and not cut off by the paper-doll window), except the katana, whose
@@ -305,10 +307,38 @@ namespace DFUVR
                     Plugin.LoggerInstance.LogWarning("Export of " + weapon + " failed: " + e.Message);
                 }
             }
+            // Scabbards, generated over the weapon's picture as it is now (edited or the game's), undyed
+            int scabbards = 0;
+            foreach (Weapons weapon in DebugWeapons.All)
+            {
+                if (!SpriteWeapon.IsBlade(weapon) || File.Exists(PngPath((int)weapon, ScabbardSuffix)))
+                    continue;
+                try
+                {
+                    DFBitmap picture;
+                    if (!TryLoad((int)weapon, DyeColors.Iron, true, out picture))
+                        picture = LoadGameImage(weapon);
+                    if (picture == null)
+                        continue;
+                    Color32[] art = SpriteWeapon.ExportScabbard(weapon, picture.GetColor32(0), picture.Width, picture.Height);
+                    if (art == null)
+                        continue;
+                    Texture2D texture = new Texture2D(picture.Width, picture.Height, TextureFormat.RGBA32, false);
+                    texture.SetPixels32(art);   // bottom-up rows
+                    texture.Apply(false);
+                    File.WriteAllBytes(PngPath((int)weapon, ScabbardSuffix), texture.EncodeToPNG());
+                    UnityEngine.Object.Destroy(texture);
+                    scabbards++;
+                }
+                catch (Exception e)
+                {
+                    Plugin.LoggerInstance.LogWarning("Export of the " + weapon + " scabbard failed: " + e.Message);
+                }
+            }
             if (palette != null)
                 WritePalette(palette);
             WriteReadme();
-            string message = "Exported " + written + " weapons to " + Folder + (kept > 0 ? " (" + kept + " existing kept)" : "");
+            string message = "Exported " + written + " weapons and " + scabbards + " scabbards to " + Folder + (kept > 0 ? " (" + kept + " existing kept)" : "");
             Plugin.LoggerInstance.LogInfo(message);
             return message;
         }
@@ -420,6 +450,10 @@ namespace DFUVR
                 "- <Weapon>.txt says where the hand holds it (grip), which way it points (point) and how long it\r\n" +
                 "  is in metres (length). Coordinates are pixels from the top-left corner. If you grow the canvas\r\n" +
                 "  to the left or top (for example to finish a bow limb), move these coordinates by the same amount.\r\n" +
+                "- <Weapon>_scabbard.png is the blade's scabbard. Keep it the same size as <Weapon>.png: it lies\r\n" +
+                "  over the weapon's picture (paint it over the blade, a pixel wider all round, so the blade stays\r\n" +
+                "  inside). Metal colours there are dyed with the weapon's material. Delete it to get the generated\r\n" +
+                "  one again (export once more to have it to edit).\r\n" +
                 "- After editing, press \"Reload Pixel Art\" on the Debug: Weapons page.\r\n" +
                 "- \"Export Pixel Art\" never overwrites files that are here. Delete a file to export it again.\r\n");
         }

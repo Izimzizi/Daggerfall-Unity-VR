@@ -327,6 +327,10 @@ namespace DFUVR
             GameObject vrui = GameObject.Find("VRUI");
             //delay is strictly necessary.
             yield return new WaitForSecondsRealtime(0.2f);
+            // After the rig is recentred (the head over the character, facing its way), or a few seconds
+            float giveUp = Time.realtimeSinceStartup + 10f;
+            while (!Recenter.Done && Time.realtimeSinceStartup < giveUp)
+                yield return null;
             // In front of the player, pulled in front of walls (triggers and the mod's own objects don't count)
             PanelGrab.PlaceInFront(vrui.transform, Var.VRCamera.transform, PanelGrab.DefaultDistance);
             /*
@@ -341,26 +345,8 @@ namespace DFUVR
             */
 
 
-            GameObject tempObject = new GameObject("tempObject");
-            GameObject playerAdvanced = GameObject.Find("PlayerAdvanced");
-            GameObject smoothTransform = GameObject.Find("SmoothFollower");
-
-            tempObject.transform.position = playerAdvanced.transform.position;
-            tempObject.transform.rotation = playerAdvanced.transform.rotation;
-
-            GameObject vrParent = GameObject.Find("VRParent");
-            Var.VRParent = vrParent;
-            vrParent.transform.parent = tempObject.transform;
-
-            playerAdvanced.GetComponent<CharacterController>().enabled = false;
-            playerAdvanced.transform.position = new Vector3(Var.VRCamera.transform.position.x, playerAdvanced.transform.position.y, Var.VRCamera.transform.position.z);
-            playerAdvanced.GetComponent<CharacterController>().center = Vector3.zero;
-            //smoothTransform.transform.localPosition = Vector3.zero;
-            vrParent.transform.parent = smoothTransform.transform;
-            Vector3 offset= playerAdvanced.transform.position-tempObject.transform.position;
-            vrParent.transform.localPosition = new Vector3(0-Var.VRCamera.transform.localPosition.x, vrParent.transform.localPosition.y, 0 - Var.VRCamera.transform.localPosition.z);
-            playerAdvanced.GetComponent<CharacterController>().enabled = true;
-            GameObject.Destroy(tempObject);
+            // The rig itself is recentred by Recenter (once the head is tracked, before this panel is placed)
+            Var.VRParent = GameObject.Find("VRParent");
 
             //GameObject playerAdvanced = GameObject.Find("PlayerAdvanced");
             //GameObject smoothTransform = GameObject.Find("SmoothFollower");
@@ -542,17 +528,122 @@ namespace DFUVR
     [HarmonyPatch(typeof(InputManager), "Update")]
     public class ControllerPatch : MonoBehaviour
     {
-        public static bool isChanging = false;
-        public static bool calibrating = false;
+        // Height, floor, world scale and laser tilt are set straight from the VR settings window's Player page
+        // (no calibration mode), each saved as it changes
 
-        const float CalibrationDeadzone = 0.3f;
-        // Meters per second and degrees per second at full stick
-        const float HeightSpeed = 0.25f;
-        const float LaserTiltSpeed = 30f;
-
-        public static void StartCalibration()
+        static void ApplyHeight()
         {
-            calibrating = true;
+            GameObject vrparent = GameObject.Find("VRParent");
+            if (vrparent != null)
+                vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
+        }
+
+        // Moves the VR rig up by change metres (world)
+        static void RaiseRig(float change, string what)
+        {
+            Var.heightOffset += change;
+            ApplyHeight();
+            Plugin.LoggerInstance.LogInfo(what + ": offset " + Var.heightOffset.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // Moves the VR rig so SteamVR's floor (the tracking origin) is the game's floor: the cellar's on the
+        // title menu, the character's feet in game. For standing players whose SteamVR floor is set up right.
+        public static void MatchFloor()
+        {
+            GameObject vrparent = GameObject.Find("VRParent");
+            if (vrparent == null) return;
+            float floor, eye;
+            if (!LoadingRoom.TryGetFloor(out floor, out eye))
+            {
+                CharacterController controller = GameManager.HasInstance ? GameManager.Instance.PlayerController : null;
+                if (controller == null) return;
+                if (GameManager.Instance.PlayerMotor.IsCrouching)
+                {
+                    Plugin.LoggerInstance.LogInfo("Match floor skipped: player is crouching");
+                    return;
+                }
+                Transform t = controller.transform;
+                floor = t.TransformPoint(controller.center).y - controller.height * 0.5f * t.lossyScale.y;
+            }
+            RaiseRig(floor - vrparent.transform.position.y, "Match floor");
+        }
+
+        public static void MatchFloorAndSave()
+        {
+            MatchFloor();
+            Var.SaveHeight();
+        }
+
+        // World scale: stand straight, and the rig is scaled so the eyes (their height above SteamVR's floor,
+        // times the scale) are the character's, with SteamVR's floor on the game's floor
+        public static void FitToCharacter()
+        {
+            GameObject vrparent = GameObject.Find("VRParent");
+            if (vrparent == null || Var.VRCamera == null) return;
+            float realEye = Var.VRCamera.transform.localPosition.y;
+            if (realEye < 0.5f)
+            {
+                Plugin.LoggerInstance.LogInfo("Fit to character skipped: eyes " + realEye.ToString("0.00") + " m above SteamVR's floor (seated, or the floor isn't set up)");
+                return;
+            }
+            float floor, eye;
+            if (!LoadingRoom.TryGetFloor(out floor, out eye))
+            {
+                Camera flatCamera = GameManager.Instance.MainCamera;
+                CharacterController controller = GameManager.Instance.PlayerController;
+                if (flatCamera == null || controller == null) return;
+                if (GameManager.Instance.PlayerMotor.IsCrouching)
+                {
+                    Plugin.LoggerInstance.LogInfo("Fit to character skipped: player is crouching");
+                    return;
+                }
+                Transform t = controller.transform;
+                floor = t.TransformPoint(controller.center).y - controller.height * 0.5f * t.lossyScale.y;
+                eye = flatCamera.transform.position.y - floor;
+            }
+            // Standing adults' eyes are within about this of a character's; further off, the player is seated or
+            // SteamVR's floor is wrong, and scaling would be far too much
+            float ratio = eye / realEye;
+            if (ratio < 0.8f || ratio > 1.3f)
+            {
+                Plugin.LoggerInstance.LogInfo("Fit to character skipped: scale " + ratio.ToString("0.00") + " (eyes " + realEye.ToString("0.00") + " m, character's " + eye.ToString("0.00") + " m)");
+                VRToast.Show("Match World Scale needs you standing straight. Seated? Use Auto Height.", 4f);
+                return;
+            }
+            SetWorldScale(ratio);
+            MatchFloor();
+            Var.SaveHeight();
+            Plugin.LoggerInstance.LogInfo("Fit to character: eyes " + realEye.ToString("0.00") + " m, character's " + eye.ToString("0.00") + " m, scale " + Var.worldScale.ToString("0.00"));
+        }
+
+        // Sets the rig's scale, keeping the floor (VRParent's origin) where it is
+        public static void SetWorldScale(float scale)
+        {
+            Var.worldScale = Mathf.Clamp(scale, Var.MinWorldScale, Var.MaxWorldScale);
+            GameObject vrparent = GameObject.Find("VRParent");
+            if (vrparent != null)
+                vrparent.transform.localScale = Vector3.one * Var.worldScale;
+        }
+
+        // The Player page's Floor arrows: the rig up or down a centimetre a step, saved
+        public static void StepHeight(int step)
+        {
+            RaiseRig(step * 0.01f, "Floor");
+            Var.SaveHeight();
+        }
+
+        // The Player page's Laser Tilt arrows: a degree a step, saved
+        public static void StepLaserTilt(int step)
+        {
+            Var.laserPitchOffset = Mathf.Clamp(Mathf.Round(Var.laserPitchOffset) + step, -90f, 90f);
+            Var.SaveHeight();
+        }
+
+        // The settings window's World Scale arrows: a step of 0.01, saved
+        public static void StepWorldScale(int step)
+        {
+            SetWorldScale(Mathf.Round(Var.worldScale * 100f + step) / 100f);
+            Var.SaveHeight();
         }
 
         // Moves the VR rig so the headset sits at the character's eye height. DFU keeps its flat-screen
@@ -560,28 +651,34 @@ namespace DFUVR
         // shares SmoothFollower with VRParent, so the world-space difference is the offset change.
         public static void AutoHeight()
         {
+            if (Var.VRCamera == null) return;
+            // Your own size, as before world scale: undo any Match World Scale first (before measuring the
+            // eyes, which the scale moves). Saved with the height by AutoHeightAndSave.
+            SetWorldScale(1f);
+            // On the title menu the cellar is the floor (the character isn't placed yet)
+            float floor, eye;
+            if (LoadingRoom.TryGetFloor(out floor, out eye))
+            {
+                RaiseRig(floor + eye - Var.VRCamera.transform.position.y, "Auto height (cellar)");
+                return;
+            }
             Camera flatCamera = GameManager.Instance.MainCamera;
-            if (flatCamera == null || Var.VRCamera == null) return;
+            if (flatCamera == null) return;
             if (GameManager.Instance.PlayerMotor.IsCrouching)
             {
                 Plugin.LoggerInstance.LogInfo("Auto height skipped: player is crouching");
                 return;
             }
-            float change = flatCamera.transform.position.y - Var.VRCamera.transform.position.y;
-            Var.heightOffset += change;
-            GameObject vrparent = GameObject.Find("VRParent");
-            vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
-            Plugin.LoggerInstance.LogInfo("Auto height: offset " + Var.heightOffset.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
+            RaiseRig(flatCamera.transform.position.y - Var.VRCamera.transform.position.y, "Auto height");
         }
 
-        // Saving happens on the next ControllerPatch run, when isChanging is cleared
-        public static void StopCalibration()
+        // Auto height outside calibration (the first-start welcome), saved straight away
+        public static void AutoHeightAndSave()
         {
-            calibrating = false;
-            // The B / Quick Menu press that ended calibration must not also open the inventory or the menu
-            VRControls.SuppressUntilReleased(VRAction.Inventory);
-            VRControls.SuppressUntilReleased(VRAction.QuickMenu);
+            AutoHeight();
+            Var.SaveHeight();
         }
+
         private static bool changedCam = false;
         public static bool bindingCalibrated=false;
         [HarmonyPrefix]
@@ -608,7 +705,10 @@ namespace DFUVR
             //handles the player collision and makes it room scale
             if (Var.charControllerCalibrated)
             {
-                Var.characterController.center = new Vector3(Var.VRCamera.transform.localPosition.x+Var.VRParent.transform.localPosition.x, Var.characterController.center.y, Var.VRCamera.transform.localPosition.z + Var.VRParent.transform.localPosition.z);
+                // The head in VRParent's parent's frame (VRParent is turned and shifted by Recenter, and scaled)
+                Transform rig = Var.VRParent.transform;
+                Vector3 head = rig.localPosition + rig.localRotation * Vector3.Scale(Var.VRCamera.transform.localPosition, rig.localScale);
+                Var.characterController.center = new Vector3(head.x, Var.characterController.center.y, head.z);
             }
             else if (!Var.charControllerCalibrated&&Var.characterController!=null)
             {
@@ -631,40 +731,8 @@ namespace DFUVR
             //    Plugin.LoggerInstance.LogInfo("Sent");
             //}
 
-            // Calibration mode: started from the VR settings window, ended with B, the Quick Menu input or its
-            // Save & Exit button (VRSettingsWindow.cs). The right stick adjusts one thing at a time: up/down
-            // fine-tunes height, left/right tilts the laser. The sheath follows the off hand. Saved on exit.
-            if (calibrating && VRControls.Down(VRAction.Inventory))
-                StopCalibration();
-            if (calibrating && Var.sphereObject != null)
-            {
-                isChanging = true;
-                Vector2 stick = VRControls.Turn;
-                float dt = Time.unscaledDeltaTime;
-                // Only the axis pushed furthest counts, so a diagonal doesn't change both
-                if (Mathf.Abs(stick.y) >= Mathf.Abs(stick.x))
-                {
-                    if (Mathf.Abs(stick.y) > CalibrationDeadzone)
-                        Var.heightOffset += stick.y * HeightSpeed * dt;
-                }
-                else if (Mathf.Abs(stick.x) > CalibrationDeadzone)
-                {
-                    Var.laserPitchOffset = Mathf.Clamp(Var.laserPitchOffset + stick.x * LaserTiltSpeed * dt, -90f, 90f);
-                }
-                Var.sheathOffset = (VRControls.OffHand == VRHand.Left ? Var.leftHand : Var.rightHand).transform.position;
-                Var.sphereObject.transform.position = Var.sheathOffset;
-                GameObject vrparent = GameObject.Find("VRParent");
-                vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
-            }
-            else if (isChanging)
-            {
-                isChanging = false;
-                Var.SaveHeight();
-            }
-
             //snap turning
-            if (!isChanging)
-                SnapTurnProvider.Snap();
+            SnapTurnProvider.Snap();
 
             
             GameObject exterior = GameObject.Find("Exterior");

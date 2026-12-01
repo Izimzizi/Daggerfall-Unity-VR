@@ -59,6 +59,8 @@ namespace DFUVR
             public Action onClick;
             public Func<bool> isActive;
             public bool keepOpen;
+            // Clicks again while held, like a keyboard key: after RepeatDelay, then every RepeatInterval
+            public bool repeat;
         }
 
         protected static readonly Color DaggerfallYellow = new Color32(243, 239, 44, 255);
@@ -91,6 +93,8 @@ namespace DFUVR
 
         static int lastPollFrame = -1;
         static WorldMenu hoveredMenu;
+        // The dominant hand's laser or fingertip is on this menu
+        protected bool Hovered { get { return hoveredMenu == this; } }
         static Entry hovered;
         static Vector3 hitPoint;
         static bool pokeClicked;
@@ -101,12 +105,21 @@ namespace DFUVR
         static Entry offEntry;
         static bool offClicked;
         static float lastOffDepth = float.MaxValue;
+        // The main hand the depths above were last tracked for: switching hands (VRSettingsWindow's Main Hand)
+        // swaps them, so each finger keeps its own depth and a finger already through a menu doesn't read as a new press
+        static VRHand depthDominant = VRHand.Right;
         const float PokeReach = 0.06f;
         const float PokeBehind = 0.04f;
         const float LaserRange = 3f;
 
         // Canvas units: 1 unit = scale meters. Large units with a small scale keep text sharp.
         protected void BuildPanel(float scale, Vector2 pivot) { BuildPanel(scale, pivot, PanelColor); }
+
+        // Metres per canvas unit, in the player's own metres: in the world it's times Var.worldScale, so the
+        // menu scales with the VR rig like the hands (WorldMenuDriver.KeepRigSize). Every size and depth in
+        // the menus (tile heights, plate, poke reach) is in these metres; world distances are divided by
+        // Var.worldScale before they're compared with them.
+        public float unitScale = 1f;
 
         protected void BuildPanel(float scale, Vector2 pivot, Color background)
         {
@@ -117,6 +130,7 @@ namespace DFUVR
             gameObject.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 2f;
             panel = (RectTransform)transform;
             panel.localScale = Vector3.one * scale;
+            unitScale = scale;
             panel.pivot = pivot;
             gameObject.AddComponent<Image>().color = background;
 
@@ -299,10 +313,11 @@ namespace DFUVR
                 if (menu == null || !menu.gameObject.activeSelf || !menu.AutoPoint) continue;
                 if (hand != VRControls.Dominant && !menu.BothHands) continue;
                 Vector3 front = -menu.transform.forward;
-                float depth = Vector3.Dot(tip - menu.transform.position, front);
+                float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
+                float depth = worldDepth / Var.worldScale;
                 if (depth > AutoPointReach || depth < -PokeBehind) continue;
-                Vector3 local = menu.panel.InverseTransformPoint(tip - front * depth);
-                float margin = AutoPointMargin / Mathf.Max(1e-6f, menu.panel.lossyScale.x);
+                Vector3 local = menu.panel.InverseTransformPoint(tip - front * worldDepth);
+                float margin = AutoPointMargin / Mathf.Max(1e-6f, menu.unitScale);
                 Rect r = menu.panel.rect;
                 if (local.x >= r.xMin - margin && local.x <= r.xMax + margin && local.y >= r.yMin - margin && local.y <= r.yMax + margin)
                     return true;
@@ -404,6 +419,11 @@ namespace DFUVR
 
         // Colours the buttons and runs the one that was clicked. Returns false when a click on a
         // button without keepOpen asks the menu to close.
+        const float RepeatDelay = 0.4f, RepeatInterval = 0.08f;
+        // The repeating button held by each hand, and when it next clicks
+        Entry repeatEntry, offRepeatEntry;
+        float repeatAt, offRepeatAt;
+
         protected bool UpdateButtons()
         {
             Poll();
@@ -413,7 +433,7 @@ namespace DFUVR
             // Held down on a button (trigger, or the fingertip through the surface) shows it pressed too
             bool holding = current != null && (poking ? lastPokeDepth <= 0f : VRControls.TriggerHeld(VRControls.Dominant));
             bool solid = Panel3D.On;
-            float metresPerUnit = Mathf.Max(1e-6f, panel.lossyScale.x);
+            float metresPerUnit = Mathf.Max(1e-6f, unitScale);
             foreach (Entry entry in entries)
             {
                 bool active = entry.isActive != null && entry.isActive();
@@ -438,11 +458,31 @@ namespace DFUVR
 
             UpdatePokeRing(holding, current != null && current.block != null ? current.block.Depth : 0f);
 
+            // A repeating button goes on clicking while it's held (trigger, or the fingertip pushed in)
+            if (repeatEntry != null && (repeatEntry != current || !holding || pendingClick != null)) repeatEntry = null;
+            if (repeatEntry != null && now >= repeatAt)
+            {
+                repeatAt = now + RepeatInterval;
+                repeatEntry.pressedUntil = now + PressedSeconds;
+                VRControls.Haptic(VRControls.Dominant, 0.02f, 0.3f);
+                Run(repeatEntry);
+            }
+            bool offHolding = offCurrent != null && lastOffDepth <= 0f;
+            if (offRepeatEntry != null && (offRepeatEntry != offCurrent || !offHolding || pendingClick != null)) offRepeatEntry = null;
+            if (offRepeatEntry != null && now >= offRepeatAt)
+            {
+                offRepeatAt = now + RepeatInterval;
+                offRepeatEntry.pressedUntil = now + PressedSeconds;
+                VRControls.Haptic(VRControls.OffHand, 0.02f, 0.3f);
+                Run(offRepeatEntry);
+            }
+
             // The off hand's fingertip types on its own (keyboard)
             if (pendingClick == null && offCurrent != null && offClicked)
             {
                 VRControls.Haptic(VRControls.OffHand, 0.04f, 0.6f);
                 offCurrent.pressedUntil = now + PressedSeconds;
+                if (offCurrent.repeat) { offRepeatEntry = offCurrent; offRepeatAt = now + RepeatDelay; }
                 offClicked = false;
                 offEntry = null;
                 Run(offCurrent);
@@ -462,6 +502,7 @@ namespace DFUVR
             {
                 VRControls.Haptic(VRControls.Dominant, 0.04f, 0.6f);
                 current.pressedUntil = now + PressedSeconds;
+                if (current.repeat) { repeatEntry = current; repeatAt = now + RepeatDelay; }
                 // A click is used once, even if the button opens another menu under the pointer
                 pokeClicked = false;
                 hovered = null;
@@ -522,7 +563,7 @@ namespace DFUVR
         protected float UpdateSurface(StoneBlock block, float slabDepth, float flatDepth)
         {
             bool solid = Panel3D.On;
-            float metresPerUnit = Mathf.Max(1e-6f, panel.localScale.x);
+            float metresPerUnit = Mathf.Max(1e-6f, unitScale);
             wells.Clear();
             if (solid)
             {
@@ -530,12 +571,9 @@ namespace DFUVR
                 foreach (Entry entry in entries)
                 {
                     if (entry.art == null || !entry.rect.gameObject.activeInHierarchy) continue;
-                    entry.rect.GetLocalCorners(corners);
-                    Vector3 a = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[0]));
-                    Vector3 b = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[2]));
-                    wells.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x) - margin, Mathf.Min(a.y, b.y) - margin,
-                        Mathf.Max(a.x, b.x) + margin, Mathf.Max(a.y, b.y) + margin));
+                    wells.Add(PanelRect(entry.rect, margin));
                 }
+                AddWells(wells);
             }
             block.SetSurface(solid, slabDepth, flatDepth, metresPerUnit, wells);
             SurfaceLift = solid ? Surface3D.PlateHeight : 0f;
@@ -544,6 +582,19 @@ namespace DFUVR
                 if (entry.block != null && entry.block.SolidSides)
                     entry.block.Chamfer = solid ? Surface3D.ButtonChamfer / metresPerUnit : 0f;
             return solid ? Surface3D.PlateHeight / metresPerUnit : 0f;
+        }
+
+        // More wells in the plate (panel units), e.g. a scroll bar's sunken housing
+        protected virtual void AddWells(List<Rect> wells) { }
+
+        // A rect's place on the panel (panel units), grown by margin on each side
+        protected Rect PanelRect(RectTransform rect, float margin)
+        {
+            rect.GetLocalCorners(corners);
+            Vector3 a = panel.InverseTransformPoint(rect.TransformPoint(corners[0]));
+            Vector3 b = panel.InverseTransformPoint(rect.TransformPoint(corners[2]));
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x) - margin, Mathf.Min(a.y, b.y) - margin,
+                Mathf.Max(a.x, b.x) + margin, Mathf.Max(a.y, b.y) + margin);
         }
 
         protected static void SetZ(Transform t, float z)
@@ -566,7 +617,7 @@ namespace DFUVR
             Vector3 local = panel.InverseTransformPoint(hitPoint);
             pokeRing.anchoredPosition = new Vector2(local.x, local.y) - panel.rect.center;
             SetZ(pokeRing, -lift - 0.5f);
-            float size = PokeRingSize / Mathf.Max(1e-6f, panel.lossyScale.x) * (pressed ? 0.7f : 1f);
+            float size = PokeRingSize / Mathf.Max(1e-6f, unitScale) * (pressed ? 0.7f : 1f);
             pokeRing.sizeDelta = new Vector2(size, size);
         }
 
@@ -607,6 +658,14 @@ namespace DFUVR
             if (lastPollFrame == Time.frameCount) return;
             lastPollFrame = Time.frameCount;
 
+            if (VRControls.Dominant != depthDominant)
+            {
+                depthDominant = VRControls.Dominant;
+                float swap = lastPokeDepth;
+                lastPokeDepth = lastOffDepth;
+                lastOffDepth = swap;
+            }
+
             WorldMenu previousMenu = hoveredMenu;
             Entry previous = hovered;
             hoveredMenu = null;
@@ -626,8 +685,9 @@ namespace DFUVR
                 {
                     if (menu == null || !menu.gameObject.activeSelf) continue;
                     Vector3 front = -menu.transform.forward;
-                    float depth = Vector3.Dot(tip - menu.transform.position, front);
-                    Vector3 point = tip - front * depth;
+                    float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
+                    Vector3 point = tip - front * worldDepth;
+                    float depth = worldDepth / Var.worldScale;
                     if (depth > PokeReach || depth < -PokeBehind || !menu.Contains(point)) continue;
                     pokeClicked = lastPokeDepth > 0f && depth <= 0f;
                     lastPokeDepth = depth;
@@ -682,8 +742,9 @@ namespace DFUVR
                 {
                     if (menu == null || !menu.gameObject.activeSelf || !menu.BothHands) continue;
                     Vector3 front = -menu.transform.forward;
-                    float depth = Vector3.Dot(tip - menu.transform.position, front);
-                    Vector3 point = tip - front * depth;
+                    float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
+                    Vector3 point = tip - front * worldDepth;
+                    float depth = worldDepth / Var.worldScale;
                     if (depth > PokeReach || depth < -PokeBehind || !menu.Contains(point)) continue;
                     offClicked = lastOffDepth > 0f && depth <= 0f;
                     lastOffDepth = depth;
@@ -703,7 +764,7 @@ namespace DFUVR
         static void Hit(WorldMenu menu, Vector3 point)
         {
             hoveredMenu = menu;
-            hitPoint = point - menu.transform.forward * menu.SurfaceLift;
+            hitPoint = point - menu.transform.forward * menu.SurfaceLift * Var.worldScale;
             hovered = menu.EntryAt(point);
         }
 
@@ -720,6 +781,17 @@ namespace DFUVR
     // their own GameObjects are inactive (closed)
     public class WorldMenuDriver : MonoBehaviour
     {
+        // The menu's own canvas scale (unitScale) times the rig's (Var.worldScale), whatever it's parented to
+        static void KeepRigSize(WorldMenu menu)
+        {
+            Transform t = menu.transform;
+            float s = menu.unitScale * Var.worldScale;
+            Vector3 parent = t.parent != null ? t.parent.lossyScale : Vector3.one;
+            Vector3 wanted = new Vector3(s / Mathf.Max(1e-4f, parent.x), s / Mathf.Max(1e-4f, parent.y), s / Mathf.Max(1e-4f, parent.z));
+            if ((t.localScale - wanted).sqrMagnitude > 1e-8f)
+                t.localScale = wanted;
+        }
+
         public static void Ensure()
         {
             if (FindObjectOfType<WorldMenuDriver>() != null) return;
@@ -738,9 +810,17 @@ namespace DFUVR
             StoneKeyboard keyboard = StoneKeyboard.Instance;
             if (quick == null || settings == null || keyboard == null || Var.leftHand == null || Var.rightHand == null || Var.VRCamera == null)
                 return;
+            // The menus scale with the VR rig (Var.worldScale), like the hands, so they look the same size at
+            // any world scale
+            KeepRigSize(quick);
+            KeepRigSize(settings);
+            KeepRigSize(keyboard);
 
             bool windowOpen = VRUIInput.IsUIOpen();
             bool settingsChord = VRControls.Down(VRAction.VRSettings);
+            // A click of both chord buttons (both thumbsticks) recentres
+            if (VRControls.Down(VRAction.Recenter))
+                Recenter.Apply("stick click");
             bool quickMenu = VRControls.Down(VRAction.QuickMenu);
 
             if (WeaponFit.Adjusting)
@@ -758,11 +838,19 @@ namespace DFUVR
                     settings.Open();
                 }
             }
-            else if (ControllerPatch.calibrating)
+            else if (SheathPlacer.Active)
             {
-                // B is handled by ControllerPatch
-                if (quickMenu || settingsChord)
-                    ControllerPatch.StopCalibration();
+                // Same as the weapon fit: B puts it back, Quick Menu or the settings hold keeps it
+                if (VRControls.Down(VRAction.Inventory))
+                {
+                    SheathPlacer.Cancel();
+                    settings.Open();
+                }
+                else if (quickMenu || settingsChord)
+                {
+                    SheathPlacer.Stop();
+                    settings.Open();
+                }
             }
             else if (!windowOpen)
             {

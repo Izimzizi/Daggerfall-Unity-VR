@@ -207,7 +207,35 @@ namespace DFUVR
             model.anchorRotation = new Quaternion(-(float)(double)r[0], -(float)(double)r[1], (float)(double)r[2], (float)(double)r[3]);
             List<object> tip = List(roles["tip"]);
             model.tip = new Vector3((float)(double)tip[0], (float)(double)tip[1], -(float)(double)tip[2]);
+            model.tip = CentredTip(model);
             return model;
+        }
+
+        // The baked tip is the pointing finger's furthest vertex, a corner of its low-poly end, off to one
+        // side of the finger. The poke point is put in the middle of the fingertip instead: the centre of
+        // the pointing pose's vertices near that end, moved out along the hand to the end itself.
+        static Vector3 CentredTip(HandModel model)
+        {
+            int point = Array.IndexOf(model.poseNames, "point");
+            if (point < 0) return model.tip;
+            Vector3 forward = (model.tip - model.anchorPosition).normalized;
+            Vector3 sum = Vector3.zero;
+            int count = 0;
+            foreach (Vector3 v in model.poses[point].vertices)
+            {
+                // Within the last centimetre of the finger, and near the tip (not another finger)
+                if (Vector3.Dot(model.tip - v, forward) < 0.01f && (v - model.tip).sqrMagnitude < 0.025f * 0.025f)
+                {
+                    sum += v;
+                    count++;
+                }
+            }
+            if (count == 0) return model.tip;
+            Vector3 centre = sum / count;
+            Vector3 tip = centre + forward * Vector3.Dot(model.tip - centre, forward);
+            Plugin.LoggerInstance.LogInfo("Hand model " + (model.right ? "right" : "left") + ": fingertip centred "
+                + ((tip - model.tip).magnitude * 1000f).ToString("0.0") + " mm from the baked tip (" + count + " vertices)");
+            return tip;
         }
 
         static Mesh ReadMesh(Func<int, int, float[]> floats, Dictionary<string, object> primitive, string name)

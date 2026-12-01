@@ -110,7 +110,7 @@ namespace DFUVR
 
             bool wasPoking = PokeActive;
             PokeActive = false;
-            Collider col = Var.isCalibrated && IsUIOpen() ? GetPanelCollider() : null;
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
             bool panelUsable = col != null && col.enabled && col.gameObject.activeInHierarchy;
 
             if (panelUsable)
@@ -132,7 +132,7 @@ namespace DFUVR
                     {
                         Vector3 normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
                         float distance;
-                        if (new Plane(normal, hit.point + normal * lift).Raycast(ray, out distance))
+                        if (new Plane(normal, hit.point + normal * lift * Var.worldScale).Raycast(ray, out distance))
                             point = ray.GetPoint(distance);
                     }
                     if (InContent(HitToUV(point), 0f))
@@ -207,11 +207,13 @@ namespace DFUVR
                 if (!VRControls.Grip((VRHand)h)) continue;
                 if (!HandSkeleton.TryGetFingertip((VRHand)h, out tip)) continue;
                 bool continuing = wasPoking && PokeHand == (VRHand)h;
-                float depth = Vector3.Dot(tip - origin, normal);
+                // In the player's own metres (the rig's scale divided out), like Panel3D's key heights
+                float worldDepth = Vector3.Dot(tip - origin, normal);
+                float depth = worldDepth / Var.worldScale;
                 if (depth > (continuing ? PokeExit : PokeEnter) || depth < -PokeBehind) continue;
                 // A new poke has to start in front of the panel
                 if (!continuing && depth <= 0f) continue;
-                Vector3 onPanel = tip - normal * depth;
+                Vector3 onPanel = tip - normal * worldDepth;
                 Vector2 uv = HitToUV(onPanel);
                 if (!InContent(uv, PokeMargin)) continue;
                 if (depth < bestDepth)

@@ -18,12 +18,17 @@ namespace DFUVR
     // run down the left; the open section's settings fill the right. A setting is one line in its
     // section (see BuildSections):
     //   Choice(section, "Name", () => current value's name, step => go one value forward (+1) or back (-1))
+    //     (repeat: true for numbers, so holding an arrow keeps stepping; not for a few named values,
+    //     which would flip back and forth)
     //   Toggle(section, "Name", () => on, on => set it)
     //   Action(section, "Name", what it does)
     //   Group(section, "Heading")
     // A choice is its name and value as text, with Daggerfall's red scroll arrows (INVE07I0.IMG, turned
     // on their side) to step it; they save through Var.SaveOptions.
-    // While calibrating, the content area shows the calibration instructions instead.
+    // A page longer than the content area scrolls a row at a time, with a scroll bar like the inventory's
+    // (INVE00I0.IMG's column, INVE07I0.IMG's red arrows): its arrows (hold to keep going) or the right
+    // stick up and down while pointing at the window. Rows are what overlaps vertically (a choice's name,
+    // value and arrows), so nothing is ever cut in half.
     public class VRSettingsWindow : WorldMenu
     {
         public static VRSettingsWindow Instance { get; private set; }
@@ -46,6 +51,9 @@ namespace DFUVR
         // Open or being carried: grip then belongs to the window (no drawing, sheathing, body slots,
         // activating or climbing), like while a game window is open
         public static bool Blocking { get { return Instance != null && (Instance.open || Instance.grabHand >= 0); } }
+        // The first-start welcome is up (Settings.txt line 5): it opens by itself on the title menu and stays
+        // over the game's windows, whose panel is put away meanwhile (PanelGrab, VRUIInput, SPC)
+        public static bool Welcoming { get { return Var.fStartMenu && Instance != null && Instance.open; } }
 
         // Either fingertip presses its buttons
         protected override bool BothHands { get { return true; } }
@@ -60,10 +68,25 @@ namespace DFUVR
         const float TabWidth = 84f, RowHeight = 24f, GroupHeight = 14f;
         // Buttons in the content area are smaller than the section tabs, with wider gaps between them
         const float ButtonHeight = 18f, ButtonGap = 6f, MaxButtonWidth = 150f;
-        const float ContentX = Margin + TabWidth + Margin;
-        const float ContentWidth = Width - ContentX - Margin;
-        const float ContentTop = Height - Margin - TitleHeight - Gap;
-        const float ContentBottom = Margin + FooterHeight + Gap;
+        // The page's box: right of the tabs, under the title, over the footer, framed so it stands apart
+        // from them; the page's settings and its scroll bar sit inside it, BoxPadding in from its frame
+        const float BoxX = Margin + TabWidth + Margin, BoxRight = Width - Margin;
+        const float BoxTop = Height - Margin - TitleHeight - Gap, BoxBottom = Margin + FooterHeight + Gap;
+        const float BoxPadding = 5f;
+        const float ContentX = BoxX + BoxPadding;
+        // The scroll bar, at the right of the page's box (Daggerfall pixels): big enough to press easily
+        const float BarWidth = 18f, BarGap = 5f;
+        const float BarX = BoxRight - BoxPadding - BarWidth;
+        // The arrows sit inside the track's edges (a ninth of its width each) and their wells (a Daggerfall
+        // pixel): as tall as Daggerfall's 9 x 16 arrow pictures are for that width
+        const float BarArrowInset = BarWidth / 9f + 1f;
+        const float BarArrowHeight = (BarWidth - 2f * BarArrowInset) * 16f / 9f;
+        // How far the track's well stops short of its ends (the arrows' wells, a Daggerfall pixel, and a wall as thick as the
+        // track's edges), Daggerfall pixels: the thumb stays inside it
+        const float TrackWellInset = 1f + BarWidth / 9f;
+        const float ContentWidth = BarX - BarGap - ContentX;
+        const float ContentTop = BoxTop - BoxPadding;
+        const float ContentBottom = BoxBottom + BoxPadding;
         // How thick the stone block is, in metres: with 3D menus, and without (just a back)
         const float SlabDepth = 0.01f, FlatDepth = 0.002f;
         // With 3D menus the surface is Surface3D's raised plate (WorldMenu.UpdateSurface); the text on it
@@ -82,6 +105,16 @@ namespace DFUVR
             public int columns;
             public int column;
             public float y = ContentTop;
+            // Scrolling: the page's rows (FinishLayout), the first one shown, and the most it can scroll
+            public readonly List<Row> rows = new List<Row>();
+            public int scroll, maxScroll, applied = -1;
+        }
+
+        class Row
+        {
+            public float top, bottom;
+            public readonly List<RectTransform> items = new List<RectTransform>();
+            public readonly List<Vector2> positions = new List<Vector2>();
         }
 
         // A line of pixel text whose words can change (a choice's value)
@@ -99,7 +132,6 @@ namespace DFUVR
         }
 
         bool open;
-        bool wasCalibrating;
         Texture2D stone;
         Block3D slab;
         StoneBlock block;
@@ -108,8 +140,21 @@ namespace DFUVR
         readonly List<RectTransform> onSurface = new List<RectTransform>();
         readonly List<Section> sections = new List<Section>();
         readonly List<LiveLabel> choices = new List<LiveLabel>();
-        Section shown, calibration;
-        PixelText title, calibrationStatus;
+        Section shown, player, welcome;
+        readonly List<GameObject> tabs = new List<GameObject>();
+        PixelText title;
+        // The scroll bar, always there like the inventory's: its arrows green while the page can scroll that
+        // way (red otherwise), and the white thumb only while it can scroll
+        // With 3D menus the track is a well in the plate (its housing, sunk to the face) and the thumb a
+        // block standing Surface3D.ButtonHeight out of it, flush with the buttons
+        RectTransform thumb, track;
+        readonly List<Block3D> thumbPieces = new List<Block3D>();
+        Block3D thumbArt;
+        int thumbArtHeight;
+        Entry scrollUp, scrollDown;
+        Texture2D greenArrows, redArrows;
+        float nextStickScroll;
+        bool stickHeld;
 
         public static void Create()
         {
@@ -145,8 +190,12 @@ namespace DFUVR
             Place(close.rect, Width - Margin - 64f, Margin, 64f, FooterHeight);
             AddCentredLabel(close, "Close");
 
+            BuildScrollBar(frame);
             BuildSections();
-            BuildCalibration();
+            BuildWelcome();
+            foreach (Section section in sections)
+                FinishLayout(section);
+            FinishLayout(welcome);
             shown = sections[0];
             SetShown(false);
         }
@@ -158,8 +207,28 @@ namespace DFUVR
             Choice(movement, "Turning", () => Var.noTurn ? "Off" : Var.smoothTurn ? "Smooth" : "Snap", StepTurn);
             Choice(movement, "Run", () => Var.toggleRun ? "Toggle" : "Hold", step => ToggleRun());
 
-            Section body = AddSection("Body");
-            Action(body, "Calibrate Height & Laser", ControllerPatch.StartCalibration);
+            // You: your size and height, main hand, laser and sheath. Everything takes effect and is saved
+            // straight away.
+            player = AddSection("Player");
+            // Match World Scale: stand straight; you're scaled to the character's size, feet on its floor.
+            // Auto Height: your eyes at the character's at your own size (world scale back to 1), seated or standing.
+            player.columns = 2;
+            Action(player, "Match World Scale", ControllerPatch.FitToCharacter);
+            Action(player, "Auto Height", ControllerPatch.AutoHeightAndSave);
+            player.columns = 1;
+            NewRow(player);
+            Choice(player, "World Scale", () => Var.worldScale.ToString("0.00", CultureInfo.InvariantCulture) + "x", ControllerPatch.StepWorldScale, repeat: true);
+            Choice(player, "Floor", () => (Var.heightOffset * 100.0).ToString("+0;-0;0", CultureInfo.InvariantCulture) + " cm",
+                ControllerPatch.StepHeight, repeat: true);
+            Group(player, "Hands");
+            Choice(player, "Main Hand", () => Var.leftHanded ? "Left" : "Right", step => Var.SetMainHand(!Var.leftHanded));
+            Choice(player, "Laser Tilt", () => Var.laserPitchOffset.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " deg",
+                ControllerPatch.StepLaserTilt, repeat: true);
+            // Place Sheath closes the window: grip the sheath to move it, Quick Menu saves (SheathPlacer)
+            player.columns = 2;
+            Action(player, "Place Sheath", SheathPlacer.Begin, keepOpen: false);
+            Action(player, "Reset Sheath", SheathPlacer.Reset);
+            player.columns = 1;
 
             Section display = AddSection("Display");
             Toggle(display, "3D Menus", () => Panel3D.On, on => Panel3D.On = on);
@@ -186,7 +255,8 @@ namespace DFUVR
             Action(weapons, "Reset Weapon Fit", Confirmed("reset the held weapons' fit", WeaponFit.Reset));
 
             // Gives and equips any weapon in the chosen material
-            Section debug = AddSection("Debug", 4);
+            // Two columns, so the labels are readable; the page scrolls
+            Section debug = AddSection("Debug", 2);
             foreach (Weapons weapon in DebugWeapons.All)
             {
                 Weapons w = weapon;
@@ -205,34 +275,247 @@ namespace DFUVR
             for (int i = 0; i < sections.Count; i++)
             {
                 Section section = sections[i];
-                Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section && !ControllerPatch.calibrating, true);
-                Place(tab.rect, Margin, ContentTop - (i + 1) * RowHeight - i * ButtonGap, TabWidth, RowHeight);
+                Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section, true);
+                Place(tab.rect, Margin, BoxTop - (i + 1) * RowHeight - i * ButtonGap, TabWidth, RowHeight);
                 AddCentredLabel(tab, section.name);
+                tabs.Add(tab.rect.gameObject);
             }
         }
 
-        // Shown in the content area while calibrating: the instructions, the current values, and buttons
-        void BuildCalibration()
+        // The first-start welcome: the few choices that matter before playing, all live and saved straight away.
+        // Done (or Close, or the settings hold) ends it; everything here is also in the sections.
+        void BuildWelcome()
         {
-            calibration = NewSection("Calibration", 1);
-            string[] help =
-            {
-                "Right stick up/down: fine-tune height",
-                "Right stick left/right: laser tilt",
-                "Hold your off hand where the sheath goes",
-                "B or Quick Menu: save and exit",
-            };
-            foreach (string line in help)
-                Line(calibration, line);
-            calibration.y -= Gap;
-            calibrationStatus = Line(calibration, "");
-            calibration.y = ContentBottom + 3 * (RowHeight + Gap);
-            Action(calibration, "Auto Height (stand straight)", ControllerPatch.AutoHeight);
-            Action(calibration, "Reset Laser Tilt", () => { Var.laserPitchOffset = 0f; });
-            Action(calibration, "Save & Exit", ControllerPatch.StopCalibration);
+            welcome = NewSection("Welcome", 1);
+            // (it has to fit the page's box without scrolling: Done sits on its bottom line)
+            Line(welcome, "Pick how you play. Hold both sticks in to change it later.");
+            Choice(welcome, "Main Hand", () => Var.leftHanded ? "Left" : "Right", step => Var.SetMainHand(!Var.leftHanded));
+            Choice(welcome, "Turning", () => Var.noTurn ? "Off" : Var.smoothTurn ? "Smooth" : "Snap", StepTurn);
+            Choice(welcome, "Run", () => Var.toggleRun ? "Toggle" : "Hold", step => ToggleRun());
+            Line(welcome, "Standing: stand straight and press World Scale (your size).");
+            Line(welcome, "Seated: press Auto Height. More: floor, laser, sheath.");
+            welcome.columns = 3;
+            Action(welcome, "World Scale", ControllerPatch.FitToCharacter);
+            Action(welcome, "Auto Height", ControllerPatch.AutoHeightAndSave);
+            // Ends the welcome and opens the Player page
+            Action(welcome, "More", () => { FinishWelcome(); shown = player; });
+            welcome.columns = 1;
+            NewRow(welcome);
+            MoveDown(welcome, ContentBottom + ButtonHeight);
+            Action(welcome, "Done", FinishWelcome, keepOpen: false);
         }
 
+        // Ends the first-start welcome: saved as shown, and the game's title menu comes back in front
+        void FinishWelcome()
+        {
+            if (!Var.fStartMenu) return;
+            Var.fStartMenu = false;
+            Var.SaveOptions();
+            shown = sections[0];
+            if (PanelGrab.Instance != null) PanelGrab.Instance.Recenter();
+            Plugin.LoggerInstance.LogInfo("First-start welcome done");
+        }
+
+
         static string OnOff(bool on) { return on ? "On" : "Off"; }
+
+        #region Scrolling
+
+        // The scroll bar at the right of the page's box, like the inventory's: the stone column between
+        // its arrows (green INVE06I0.IMG where it can scroll, red INVE07I0.IMG where it can't), and a solid
+        // white scroll thumb (ThumbPicture) showing where the page is
+        void BuildScrollBar(RectTransform frame)
+        {
+            // The page's box: a dark frame round it
+            RectTransform box = AddArea(frame, "Page Box", BoxX, BoxBottom, BoxRight - BoxX, BoxTop - BoxBottom);
+            AddFrame(box, new Color(0f, 0f, 0f, 0.6f), U * 1.5f);
+
+            Texture2D inventory = DFArt.Img("INVE00I0.IMG");
+            float trackBottom = ContentBottom + BarArrowHeight, trackTop = ContentTop - BarArrowHeight;
+            track = AddArea(frame, "Scroll Track", BarX, trackBottom, BarWidth, trackTop - trackBottom);
+            onSurface.Remove(track);
+            RawImage column = AddRawImage(track, inventory, Color.white);
+            Stretch(column.rectTransform);
+            // The column between the inventory list's arrows (163, 64), 9 x 120
+            column.uvRect = DFArt.UV(inventory, new Rect(163, 64, 9, 120));
+            // Its bevelled edges (the picture's outer pixel columns) stay up on the plate, as round the
+            // inventory's slots and scroll bar; the well is cut inside them (AddWells)
+            // (they run the whole height, past the arrows, which sit between them in wells of their own)
+            float rim = BarWidth / 9f;
+            RectTransform left = AddArea(frame, "Scroll Track Left", BarX, ContentBottom, rim, ContentTop - ContentBottom);
+            RawImage leftEdge = AddRawImage(left, inventory, Color.white);
+            Stretch(leftEdge.rectTransform);
+            leftEdge.uvRect = DFArt.UV(inventory, new Rect(163, 64, 1, 120));
+            RectTransform right = AddArea(frame, "Scroll Track Right", BarX + BarWidth - rim, ContentBottom, rim, ContentTop - ContentBottom);
+            RawImage rightEdge = AddRawImage(right, inventory, Color.white);
+            Stretch(rightEdge.rectTransform);
+            rightEdge.uvRect = DFArt.UV(inventory, new Rect(171, 64, 1, 120));
+
+            thumb = AddArea(frame, "Scroll Thumb", BarX + 2f, trackBottom + TrackWellInset, BarWidth - 4f, 20f);
+            onSurface.Remove(thumb);
+            // A solid white bar with a bevel, like DFU's thumb as the inventory shows it: one block (pieces
+            // would show their inner sides through each other), its picture redrawn for its height (ApplyScroll)
+            thumbArt = AddPicture<Block3D>(thumb, null, Color.white);
+            Stretch(thumbArt.rectTransform);
+            thumbPieces.Add(thumbArt);
+
+            greenArrows = DFArt.Img("INVE06I0.IMG");
+            redArrows = DFArt.Img(ArrowsImg);
+            Entry up = AddTile(frame, "Scroll Up", redArrows, DFArt.UV(redArrows, UpArrow), () => ScrollBy(-1), keepOpen: true);
+            // Inside the track's channel, between its edges, their wells too
+            float inset = BarArrowInset;
+            Place(up.rect, BarX + inset, ContentTop - BarArrowHeight, BarWidth - 2f * inset, BarArrowHeight);
+            Entry down = AddTile(frame, "Scroll Down", redArrows, DFArt.UV(redArrows, DownArrow), () => ScrollBy(1), keepOpen: true);
+            Place(down.rect, BarX + inset, ContentBottom, BarWidth - 2f * inset, BarArrowHeight);
+            foreach (Entry arrow in new[] { up, down })
+            {
+                arrow.repeat = true;
+                arrow.block.SolidSides = true;
+            }
+            scrollUp = up;
+            scrollDown = down;
+        }
+
+        // The scroll thumb's picture, solid, ThumbPixels wide and height tall: a light face, its left and top
+        // edges lighter and its right and bottom edges darker
+        const int ThumbPixels = 7;
+
+        static Texture2D ThumbPicture(int height)
+        {
+            Color face = new Color(0.82f, 0.82f, 0.8f, 1f), light = new Color(0.97f, 0.97f, 0.95f, 1f), dark = new Color(0.52f, 0.52f, 0.5f, 1f);
+            Texture2D picture = new Texture2D(ThumbPixels, height, TextureFormat.RGBA32, false)
+            {
+                name = "Scroll Thumb", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+            };
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < ThumbPixels; x++)
+                {
+                    // Rows count from the bottom
+                    Color c = face;
+                    if (x == 0 || y == height - 1) c = light;
+                    if (x == ThumbPixels - 1 || (y == 0 && x > 0)) c = dark;
+                    picture.SetPixel(x, y, c);
+                }
+            picture.Apply(false, true);
+            return picture;
+        }
+
+        static void Anchor(RectTransform rect, Vector2 min, Vector2 max, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.offsetMin = offsetMin;
+            rect.offsetMax = offsetMax;
+        }
+
+        // Green (INVE06I0.IMG) while it can scroll that way, red (INVE07I0.IMG) when it can't, as in the inventory
+        void SetArrow(Entry arrow, bool canScroll)
+        {
+            Texture texture = canScroll ? greenArrows : redArrows;
+            if (arrow.art.texture != texture) arrow.art.texture = texture;
+        }
+
+        // Splits a built page into rows (what overlaps vertically) and works out how far it can scroll
+        void FinishLayout(Section section)
+        {
+            List<RectTransform> items = new List<RectTransform>();
+            foreach (Transform child in section.page)
+                items.Add((RectTransform)child);
+            items.Sort((a, b) => Top(b).CompareTo(Top(a)));
+            Row row = null;
+            foreach (RectTransform item in items)
+            {
+                float top = Top(item), bottom = item.anchoredPosition.y / U;
+                if (row == null || top <= row.bottom + 0.01f)
+                {
+                    row = new Row { top = top, bottom = bottom };
+                    section.rows.Add(row);
+                }
+                row.bottom = Mathf.Min(row.bottom, bottom);
+                row.items.Add(item);
+                row.positions.Add(item.anchoredPosition);
+            }
+            section.maxScroll = 0;
+            if (section.rows.Count == 0) return;
+            float lowest = section.rows[section.rows.Count - 1].bottom;
+            while (section.maxScroll < section.rows.Count - 1 && lowest + Shift(section, section.maxScroll) < ContentBottom - 0.01f)
+                section.maxScroll++;
+        }
+
+        static float Top(RectTransform item) { return (item.anchoredPosition.y + item.sizeDelta.y) / U; }
+
+        // How far up the page moves to show row k first
+        static float Shift(Section section, int k) { return section.rows[0].top - section.rows[k].top; }
+
+        void ScrollBy(int rows)
+        {
+            Section current = Var.fStartMenu ? welcome : shown;
+            if (current == null) return;
+            current.scroll = Mathf.Clamp(current.scroll + rows, 0, current.maxScroll);
+        }
+
+        // The right stick up and down scrolls while pointing at the window (Menu Scroll while a game window
+        // is open, as on the title menu); held, it keeps going
+        void ScrollWithStick(Section section)
+        {
+            float y = VRControls.Turn.y;
+            if (Mathf.Abs(y) < 0.1f) y = VRControls.MenuScroll.y;
+            if (!Hovered || section.maxScroll == 0 || Mathf.Abs(y) < 0.6f)
+            {
+                stickHeld = false;
+                return;
+            }
+            float now = Time.unscaledTime;
+            if (stickHeld && now < nextStickScroll) return;
+            nextStickScroll = now + (stickHeld ? 0.15f : 0.4f);
+            stickHeld = true;
+            ScrollBy(y > 0f ? -1 : 1);
+        }
+
+        // Moves the page's rows to its scroll position, hides those outside the content area, and shows
+        // the scroll bar if it can scroll
+        void ApplyScroll(Section section)
+        {
+            bool scrolls = section.maxScroll > 0;
+            if (thumb.gameObject.activeSelf != scrolls) thumb.gameObject.SetActive(scrolls);
+            section.scroll = Mathf.Clamp(section.scroll, 0, section.maxScroll);
+            SetArrow(scrollUp, section.scroll > 0);
+            SetArrow(scrollDown, section.scroll < section.maxScroll);
+            if (scrolls)
+            {
+                float trackBottom = ContentBottom + BarArrowHeight + TrackWellInset, trackTop = ContentTop - BarArrowHeight - TrackWellInset;
+                float track = trackTop - trackBottom;
+                int shownRows = section.rows.Count - section.maxScroll;
+                float height = Mathf.Max(8f, track * shownRows / section.rows.Count);
+                float top = trackTop - (track - height) * section.scroll / section.maxScroll;
+                Vector3 at = thumb.anchoredPosition3D;
+                thumb.anchoredPosition3D = new Vector3((BarX + 2f) * U, (top - height) * U, at.z);
+                thumb.sizeDelta = new Vector2((BarWidth - 4f) * U, height * U);
+                // Its picture's pixels as big across as up
+                int pixels = Mathf.Max(4, Mathf.RoundToInt(height * ThumbPixels / (BarWidth - 4f)));
+                if (thumbArt != null && pixels != thumbArtHeight)
+                {
+                    if (thumbArt.texture != null) Destroy(thumbArt.texture);
+                    thumbArt.texture = ThumbPicture(pixels);
+                    thumbArt.color = Color.white;
+                    thumbArtHeight = pixels;
+                }
+            }
+            if (section.applied == section.scroll) return;
+            section.applied = section.scroll;
+            float shift = section.rows.Count > 0 ? Shift(section, section.scroll) : 0f;
+            foreach (Row row in section.rows)
+            {
+                bool visible = row.top + shift <= section.rows[0].top + 0.01f && row.bottom + shift >= ContentBottom - 0.01f;
+                for (int i = 0; i < row.items.Count; i++)
+                {
+                    row.items[i].anchoredPosition = row.positions[i] + new Vector2(0f, shift * U);
+                    if (row.items[i].gameObject.activeSelf != visible) row.items[i].gameObject.SetActive(visible);
+                }
+            }
+        }
+
+        #endregion
 
         #region Building blocks
 
@@ -264,6 +547,19 @@ namespace DFUVR
             return cell;
         }
 
+        // Jumps a section's next row down to y (e.g. to put buttons on the bottom line); warns if that is
+        // above what's already there, which would overlap it
+        void MoveDown(Section section, float y)
+        {
+            NewRow(section);
+            // (the row above already left a ButtonGap under it; using some of that is fine)
+            if (y > section.y + ButtonGap + 0.01f)
+                Plugin.LoggerInstance.LogWarning("VR settings layout: the " + section.name + " page's bottom rows overlap what's above them by "
+                    + (y - section.y).ToString("0") + " px; move it or use columns");
+            else
+                section.y = y;
+        }
+
         void NewRow(Section section)
         {
             if (section.column == 0) return;
@@ -272,14 +568,14 @@ namespace DFUVR
         }
 
         // A setting with values: its name, then the value between red arrows that step it back and forward
-        void Choice(Section section, string name, Func<string> current, Action<int> step)
+        void Choice(Section section, string name, Func<string> current, Action<int> step, bool repeat = false)
         {
             Rect cell = NextCell(section, RowHeight);
             float right = cell.xMax;
             float arrowY = cell.y + (cell.height - ArrowHeight) / 2f;
-            AddArrow(section.page, ">", DownArrow, () => step(1), right - ArrowWidth, arrowY);
+            AddArrow(section.page, ">", DownArrow, () => step(1), right - ArrowWidth, arrowY, repeat);
             float valueX = right - ArrowWidth - Gap - ValueWidth;
-            AddArrow(section.page, "<", UpArrow, () => step(-1), valueX - Gap - ArrowWidth, arrowY);
+            AddArrow(section.page, "<", UpArrow, () => step(-1), valueX - Gap - ArrowWidth, arrowY, repeat);
 
             RectTransform valueArea = AddArea(section.page, name + " Value", valueX, cell.y, ValueWidth, cell.height);
             PixelText value = AddPixelText(valueArea, 0.5f, 0f, ValueWidth - 4f, RowHeight - 8f, TextScale);
@@ -294,7 +590,7 @@ namespace DFUVR
         void Millimetres(Section section, string name, Func<float> get, Action<float> set, float min, float max, float step)
         {
             Choice(section, name, () => (get() * 1000f).ToString("0.00", CultureInfo.InvariantCulture) + " mm",
-                direction => set(Mathf.Clamp(get() + direction * step, min, max)));
+                direction => set(Mathf.Clamp(get() + direction * step, min, max)), repeat: true);
         }
 
         // An On/Off choice; either arrow flips it
@@ -304,10 +600,11 @@ namespace DFUVR
         }
 
         // One of the red scroll arrows, turned on its side to point left (up) or right (down)
-        void AddArrow(RectTransform parent, string name, Rect subrect, System.Action onClick, float x, float y)
+        void AddArrow(RectTransform parent, string name, Rect subrect, System.Action onClick, float x, float y, bool repeat)
         {
             Texture2D arrows = DFArt.Img(ArrowsImg);
             Entry entry = AddTile(parent, name, arrows, DFArt.UV(arrows, subrect), onClick, keepOpen: true);
+            entry.repeat = repeat;
             Place(entry.rect, x, y, ArrowWidth, ArrowHeight);
             entry.block.SolidSides = true;
             // The picture is upright (9 x 16); a quarter turn anticlockwise lays it across the tile
@@ -478,7 +775,12 @@ namespace DFUVR
             }
         }
 
-        public void Close() { open = false; grabHand = -1; SetShown(false); Unparent(); }
+        // Closing it during the welcome ends that
+        public void Close()
+        {
+            FinishWelcome();
+            open = false; grabHand = -1; SetShown(false); Unparent();
+        }
         public void Toggle() { if (open) Close(); else Open(); }
 
         // Off the VR rig while closed: the rig is rebuilt when a game loads and would take the window with it
@@ -487,6 +789,12 @@ namespace DFUVR
             if (transform.parent == null) return;
             transform.SetParent(null, true);
             DontDestroyOnLoad(gameObject);
+        }
+
+        // Placed in front of the eyes again, if it's open (after recentring)
+        public void Replace()
+        {
+            if (open) Place();
         }
 
         // In front of the eyes, on VRParent so it stays with the player
@@ -554,24 +862,38 @@ namespace DFUVR
             float textZ = solid ? -raise - TextLift / Scale : 0f;
             foreach (RectTransform area in onSurface)
                 SetZ(area, textZ);
+            // The scroll bar: its track at the bottom of its well (just off the face), its thumb a block as
+            // high as the buttons
+            float thumbHeight = solid ? Surface3D.ButtonHeight / Scale : 0f;
+            SetZ(track, solid ? -TextLift / Scale : 0f);
+            SetZ(thumb, -thumbHeight);
+            foreach (Block3D piece in thumbPieces)
+                piece.Depth = thumbHeight;
+        }
+
+        // The scroll bar's housing: a well inside its track's bevelled edges, stopping short of the arrows'
+        // wells by a wall as thick as those edges
+        protected override void AddWells(List<Rect> wells)
+        {
+            if (track == null) return;
+            Rect r = PanelRect(track, 0f);
+            float x = BarWidth / 9f * U, y = TrackWellInset * U;
+            wells.Add(Rect.MinMaxRect(r.xMin + x, r.yMin + y, r.xMax - x, r.yMax - y));
         }
 
         // Called every frame by WorldMenuDriver (this object is inactive while closed)
         internal void Tick(bool windowOpen)
         {
-            bool calibrating = ControllerPatch.calibrating;
-            // Calibration shows its instructions here, and comes back to the Body section when it ends
-            if (calibrating && !wasCalibrating)
+            // The first-start welcome opens by itself, over the title menu's window, once the head is tracked
+            // (an untracked head sits at the rig's origin, and the window would be placed there)
+            if (Var.fStartMenu && !open && Recenter.HeadTracked && Recenter.Done)
             {
-                if (!open) { open = true; Place(); }
+                open = true;
+                Place();
             }
-            else if (!calibrating && wasCalibrating)
-                shown = sections.Find(s => s.name == "Body") ?? sections[0];
-            wasCalibrating = calibrating;
-
             // A DFU window closes the window (Adjust Weapon Fit closes it with its click: the adjuster
             // is destroyed at the end of the frame, so it still reads as adjusting when it reopens)
-            if (windowOpen)
+            if (windowOpen && !Var.fStartMenu)
                 open = false;
             SetShown(open);
             if (!open)
@@ -582,18 +904,20 @@ namespace DFUVR
 
             UpdateGrab();
 
-            Section current = calibrating ? calibration : shown;
+            bool welcoming = Var.fStartMenu;
+            Section current = welcoming ? welcome : shown;
             foreach (Section section in sections)
                 section.page.gameObject.SetActive(section == current);
-            calibration.page.gameObject.SetActive(current == calibration);
-            SetText(title, calibrating ? "Calibration" : "VR Settings: " + current.name);
+            welcome.page.gameObject.SetActive(current == welcome);
+            ScrollWithStick(current);
+            ApplyScroll(current);
+            foreach (GameObject tab in tabs)
+                if (tab.activeSelf == Var.fStartMenu) tab.SetActive(!Var.fStartMenu);
+            SetText(title, welcoming ? "Welcome to Daggerfall Unity VR" : "VR Settings: " + current.name);
             UpdateBlock();
 
             foreach (LiveLabel choice in choices)
                 SetText(choice.value, choice.current());
-            if (calibrating)
-                SetText(calibrationStatus, string.Format(CultureInfo.InvariantCulture,
-                    "Height offset {0:0.00} m    Laser tilt {1:0}", Var.heightOffset, Var.laserPitchOffset));
 
             if (!UpdateButtons())
                 Close();

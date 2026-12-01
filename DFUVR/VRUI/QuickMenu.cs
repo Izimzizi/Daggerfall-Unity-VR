@@ -243,8 +243,8 @@ namespace DFUVR
         // Called every frame by WorldMenuDriver (this object is inactive while closed)
         internal void Tick(bool windowOpen)
         {
-            // A DFU window or calibration closes the menu
-            if (windowOpen || ControllerPatch.calibrating || WeaponFit.Adjusting)
+            // A DFU window closes the menu
+            if (windowOpen || WeaponFit.Adjusting || SheathPlacer.Active)
                 open = false;
             if (!open) flyoutOpen = false;
             SetShown(open);
@@ -331,7 +331,7 @@ namespace DFUVR
         {
             Transform hand = (VRControls.OffHand == VRHand.Left ? Var.leftHand : Var.rightHand).transform;
             Vector3 headPosition = Var.VRCamera.transform.position;
-            Vector3 position = hand.position + Vector3.up * AboveWrist;
+            Vector3 position = hand.position + Vector3.up * AboveWrist * Var.worldScale;
             Vector3 toMenu = position - headPosition;
             transform.position = position;
             // uGUI faces -Z, so the canvas looks away from the head
