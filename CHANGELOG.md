@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - If you picked your own controller bindings in SteamVR, switch back to **DFUVR default** (or bind the new *Index Finger on Trigger* and *Thumb Resting* actions) so the hands can point and give a thumbs-up, and bind *VR Settings* on both hands to open the VR settings window.
 
 ### Changed
+- **README rewritten** for how the mod works now: installation without monitor or key binding steps, the default bindings for each controller, the controls, calibration and `Settings.txt`. The README that comes with the download (`README.html`) matches it.
 - **The game UI works without your monitor.** Menus render straight into the VR panel at their own resolution. You no longer need 1920x1080 monitors, and the game window doesn't need focus. Laser clicks and VR keyboard typing go straight into the game, never to other apps.
 - **The title menu** is shown in VR the same way as in-game menus, not through a desktop capture.
 - **New laser**: a soft beam with a dot where it hits, shown only when there is something to point at. It hides while you press with your finger.
@@ -66,5 +67,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Errors every frame on the title menu, which also blocked input there.
 
 ### Removed
+- The unused uWindowCapture libraries left over from the old desktop capture (`uWindowCapture.dll`, `uWindowCapture.Runtime.dll`). You can delete them from `DaggerfallUnity_Data` if an older DFUVR put them there.
 - The bundled WISA 3D weapons mod and DFUVR's support for it: held weapons are pixel art now. Delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods` if an older DFUVR put it there.
 - The "toggle sky" calibration option, which did nothing.

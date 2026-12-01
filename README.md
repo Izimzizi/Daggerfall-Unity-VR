@@ -1,98 +1,119 @@
-# Daggerfall-Unity-VR/
+# Daggerfall-Unity-VR
 ![Bat_Sword - Copy1](https://github.com/user-attachments/assets/562c49e8-9d7b-4ac5-b5f4-c321ea68654c)
- DFUVR is a VR mod for the open source recreation of the classic 1996 RPG Daggerfall in the Unity engine [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity)
 
-### This project is currently in early access. 
-Bugs are to be expected. If you find any, please either create an issue directly here on GitHub or in the Daggerfall Unity VR category on the [Flat2VR discord server](http://flat2vr.com/). This is a hobby project of mine, so please don't expect me to immediately fix them.
-There is currently no left handed mode.
-### Please read through this README carefully before installing and playing!
+DFUVR is a VR mod for [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity), the open source recreation of the classic 1996 RPG Daggerfall in the Unity engine.
+
+### This project is in early access.
+Expect bugs. If you find one, please open an issue here on GitHub or post in the Daggerfall Unity VR category on the [Flat2VR Discord server](http://flat2vr.com/). This is a hobby project, so fixes may take a while.
+
+### Please read this README before installing and playing.
+
 ## Installation
 
 #### You'll need:
 - A working [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity) installation
-- A 1080p monitor or higher
-- (Obviously) A VR headset and a SteamVR compatible computer
-- [SteamVR](https://store.steampowered.com/app/250820/SteamVR/) installed
-- [Daggerfall DOS](https://store.steampowered.com/app/1812390/The_Elder_Scrolls_II_Daggerfall/) installed
-
-
-#### Step 0:
-Start Daggerfall Unity atleast once and go through its installation process. 
-
-If you have previously played Daggerfall Unity, please backup your KeyBinds.txt and Settings.ini(preferably the whole folder) located under 
-%USERPROFILE%\AppData\LocalLow\Daggerfall Workshop\Daggerfall Unity\
-
-The mod WILL irreversibly override your key bindings if you don't!
-
-Additionally, I'd recommend to try this mod first without any other additional mods installed.
+- [Daggerfall (DOS)](https://store.steampowered.com/app/1812390/The_Elder_Scrolls_II_Daggerfall/) installed
+- A PC VR headset and [SteamVR](https://store.steampowered.com/app/250820/SteamVR/)
 
 #### Step 1:
-Download the latest release and unzip all of the folder's content into your Daggerfall Unity installation folder
+Start Daggerfall Unity at least once and go through its setup. We recommend trying the mod without other mods installed first.
 
 #### Step 2:
-Set all of your connected monitors to 1920x1080. Failing to do so will make the in-game UI unusuable, with it outright not rendering in most cases.
+Download the latest release and extract everything in it into your Daggerfall Unity folder, replacing existing files.
 
 #### Step 3:
-Start SteamVR.
+Start SteamVR, then Daggerfall Unity.
 
-#### Step 4: 
-Start Daggerfall Unity.
-
-#### Step 5: 
-Go through the initial setup menu. Under "Controller type", pick "Oculus/Meta" if you use oculus touch controllers or pico 4 controllers. If you use Vive wands, pick "HTC Vive Wands". For any other controllers pick "other". Please note, that other controllers(such as the index knuckles) are currently not fully supported.
-
-#### Step 5.5:
-Restart the game
-
-#### Step 6:
-Start a new game or load a save. Afterwards go into calibration mode to set your height and the position of the scabbard. You can adjust your height by moving the right controller thumbstick up/down.
-
-## Controller bindings:
-### Currently, only Oculus/Meta Touch, Pico 4 controllers and Vive wands are supported. Other controllers may work, but I can't guarantee it.
-#### Touch/Pico Controllers:
-![Oculus Touch bindings](https://github.com/LokiusV/Daggerfall-Unity-VR/blob/main/docs/TouchControllers_DFUVR_Bindings_fin.webp?raw=true)
-#### HTC Vive Wands:
-![HTC Vive wand bindings](https://github.com/LokiusV/Daggerfall-Unity-VR/blob/main/docs/Wands_DFUVR_bindings.webp?raw=true)
-
-## Important tips
-- PLEASE ALWAYS KEEP YOUR GAME WINDOW IN FOCUS!!!!
-After spending way too much time even getting the UI to show up, I got lazy and took the easy way of interacting with the ui, by just simply making the laser click your actual mouse cursor on your monitor. This is not only the reason why the pointer precision gets worse the closer you get to the edges of the UI but also why you should always keep the game window focused in order not to accidentally click on anything you don't want to click on.
-The same goes for the keyboard. It just emulates a keyboard press, so having any other application(like discord) in focus, even just on your second monitor, will press it in that application
-- It's best to do the Daggerfall Unity first setup and the creation of a new character on flat screen. Not that it's not possible to do in VR but it can feel a bit awkward
-
-
-# Building DFUVR from source:
-## You do not need to build the mod from source to play it. Please just follow the installation instructions above. It's only necessary to build it if you want to change something in the mod!
-
-#### You'll need:
-- BepInEx v. 5.4-> please follow the [BepInEx installation instructions](https://docs.bepinex.dev/articles/user_guide/installation/index.html)
-- Visual Studio 2022
-
-#### Step 0:
-
-Backup your Daggerfall Unity installation, including all configuration files(bindings, settings, etc.).
-
-#### Step 1:
-open the project in Visual Studio 2022 and fix any missing assembly references(if any)
-
-#### Step 2:
-Compile the mod
-
-#### Step 3:
-move the now newly created "DFUVR.dll"(located under (yourLocationToTheRepo)/DFUVR/bin/Debug) to (YourGameInstallationRootDirectory)/BepInEx/plugins
-
-#### Step4
-move everything from (yourLocationToTheRepo)/DFUVR/GameFolderFiles to (YourGameInstallationRootDirectory)
+#### Step 4:
+The first time, a setup menu appears. Set your headset's refresh rate, turning style and main hand, then restart the game. (The controller type there no longer matters: SteamVR's bindings decide the controls.)
 
 #### Step 5:
-Adjust settings.txt to your liking-> First line is your height(this can be left at zero and then later calibrated in-game); Second line should be your VR headsets current refresh rate; Third line is your Controller profile(currently only Oculus/Meta Touch controllers are supported); Fourth line is the offsett of the Sheath. Just leave that at the default value for now and calibrate it in-game
+Start a new game or load a save, then calibrate (see [Calibration](#calibration)).
 
-#### Step 6:
-Enjoy!(Or if something doesn't work, create a GitHub issue because I probably forgot a step)
+The mod doesn't change your Daggerfall Unity key bindings, and the game window doesn't need focus or a particular monitor resolution.
 
-### Currently known issues:
- - UI is only visible when monitor resolution is set to 1920x1080
- - The VR laser-pointer is not very precise when clicking on the outer edges of the UI
+## Controls
+
+Every VR action can be rebound in SteamVR's controller binding screen (SteamVR settings > Controllers > Manage Controller Bindings > Daggerfall Unity). Default bindings come with the mod for Steam Frame, Meta Touch, Valve Index and HTC Vive wands. Only the Steam Frame has been tested in the headset so far.
+
+### Default bindings
+
+| Action | Steam Frame | Meta Touch | Valve Index | Vive wands |
+|---|---|---|---|---|
+| Move / run (click) | Left stick | Left stick | Left stick | Left trackpad |
+| Turn / crouch (click) | Right stick | Right stick | Right stick | Right trackpad (crouch: click south) |
+| Jump | A | A | Right A | Right trackpad, click north |
+| Inventory | B | B | Right B | Right menu button |
+| Cast spell | X | X | Left A | Right trackpad, click west |
+| Recast spell | Y | Y | Left B | Right trackpad, click east |
+| Pause (tap) / Quick menu (hold) | Menu | Left menu button | Left trackpad click | Left menu button |
+| Quick menu | View | | | |
+| Travel map, automap, journal, character sheet | Left D-pad up, down, left, right | | | |
+| Use magic item | Right bumper | | | |
+| Cycle interaction mode | Left bumper | | | |
+| VR settings window (hold half a second) | Both sticks in, or View + Menu | Both sticks in | Both sticks in | Both trackpads clicked |
+
+The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.
+
+### Fighting and using things
+- **Weapons**: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand.
+- **Bows**: the bow is in your off hand. Pull the trigger with your other hand near the string, draw back and let go.
+- **Touch to use**: grip a door, lever, person, body, treasure pile, bulletin board or ladder with an empty hand to use it, as if you clicked it. A quick push with an open hand also opens doors and works levers. Gripping in the air with your main hand uses whatever you're looking at, as before.
+- **Solid hands**: your hands and weapons stop at walls and other solid things.
+- **Climbing**: grip a wall or ledge with an empty hand and pull yourself up, hand over hand. Pull until the hand on a ledge is at chest height to climb over it.
+
+### Menus
+- **Laser**: point at a menu and pull the trigger to click. Pull the trigger on your other hand to switch the laser to it.
+- **Finger poke**: hold grip to point, then press buttons with your fingertip. Near the keyboard your hand points on its own.
+- **Moving the panel**: grip the menu panel by one of its edges and carry it. The **Recenter** button above the panel puts it back in front of you.
+- **Keyboard**: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.
+- **Quick menu**: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.
+- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, calibration, 3D menus, weapon fit and more. Grip its edge to move it.
+- **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.
+
+## Calibration
+Open the VR settings window, go to **Body** and press **Calibrate Height & Laser**. Stand straight and press **Auto Height (stand straight)**, or move the right stick up and down to fine-tune it. Right stick left and right tilts the laser. Hold your off hand where the sheath should go. Press **Save & Exit** (or B, or Quick Menu) when you're done.
+
+## Hands
+Your hands are shown as low-poly hands that point, give a thumbs-up, make a fist or hold your weapon, depending on which buttons your fingers rest on. They're Kickin It Studios' *Low Poly Hands*, which can't be included: buy the pack, then run `python tools/bake_hand.py LowPoly "Low_Poly_Hands_by_Kickin_It_Studios.fbx" "<game>/BepInEx/plugins/Hands"` (needs SteamVR installed, for where the hand sits). Without them you see your controllers.
+
+If you set your own bindings in SteamVR before, switch back to **DFUVR default** (or bind *Index Finger on Trigger* and *Thumb Resting*) so the hands can point and give a thumbs-up.
+
+## Weapons
+The weapon in your hand is built from Daggerfall's own pixel art, as blocks of pixels, in its material's colours. Shields are built the same way and held on your off hand; put away, weapons hang at your hip or across your back. **Adjust Weapon Fit** in the VR settings window changes how each weapon type sits in your hand. DFUVR no longer bundles the WISA 3D weapons mod; if you installed an older DFUVR, you can delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods`.
+
+## Known issues
+- Only the Steam Frame has been tested in the headset. Meta Touch, Valve Index and Vive wands have default bindings but may need adjusting.
+- There's no full left-handed mode yet: held weapons follow the main hand setting, but the quick menu, wrist HUD and default bindings assume right-handed play.
+
+## Settings.txt
+`BepInEx/plugins/Settings.txt` holds the mod's settings, one per line. You don't need to edit it: the setup menu and the VR settings window write it for you.
+
+| Line | Setting |
+|---|---|
+| 1 | Height offset (set by calibration) |
+| 2 | Headset refresh rate |
+| 3 | Controller profile (no longer used) |
+| 4 | Sheath position (set by calibration) |
+| 5 | Connected joystick count |
+| 6 | First-start setup done |
+| 7 | Main hand: `right` or `left` |
+| 8 | Turning: `snap`, `smooth` or `none` |
+| 9 | Toggle run |
+| 10 | Menu panel resolution (height in pixels, default 1440) |
+| 11 | Extra laser tilt in degrees (set by calibration) |
+| 12 | 3D menus |
+| 13 | How items show in 3D menus |
+
+# Building DFUVR from source
+You don't need to build the mod to play it. See `CONTRIBUTING.md` for how to build, test and contribute. In short:
+
+```
+nuget restore DFUVR.sln
+msbuild DFUVR.sln /m /p:Configuration=Release
+```
+
+Then copy `DFUVR/bin/Release/DFUVR.dll` to `<game>/BepInEx/plugins/` and the contents of `DFUVR/GameFolderFiles/` to the game folder.
 
 ## Special thanks to:
 All my beta testers! Including but not limited to:
@@ -103,16 +124,10 @@ All my beta testers! Including but not limited to:
 - Martin
 - Dexrexx Media
 
-## Hands
-Your hands are shown as low-poly hands that point, give a thumbs-up, make a fist or hold your weapon, depending on which buttons your fingers rest on. They're Kickin It Studios' *Low Poly Hands*, which can't be included: buy the pack, then run `python tools/bake_hand.py LowPoly "Low_Poly_Hands_by_Kickin_It_Studios.fbx" "<game>/BepInEx/plugins/Hands"` (needs SteamVR installed, for where the hand sits). Without them you see your controllers.
-
-## Weapons
-The weapon in your hand is built from Daggerfall's own pixel art, as blocks of pixels, in its material's colours. Shields are built the same way and held on your off hand; put away, weapons hang at your hip or across your back. DFUVR no longer bundles the WISA 3D weapons mod; if you installed an older DFUVR, you can delete *3d weapons, shields, and items array by westingtyler* from `DaggerfallUnity_Data/StreamingAssets/Mods`.
 ## Additional Assets used
 I have used the following Unity Asset Store Standard License Assets as weapon models for this project:
 - https://assetstore.unity.com/packages/3d/props/weapons/ukit-medieval-hammer-free-97625
 - https://assetstore.unity.com/packages/3d/props/weapons/fantasy-staff-lite-54999
 - https://assetstore.unity.com/packages/3d/long-sword-with-sheath-67467
-- https://assetstore.unity.com/packages/3d/props/weapons/steel-dagger-pbr-86188 
+- https://assetstore.unity.com/packages/3d/props/weapons/steel-dagger-pbr-86188
 - https://assetstore.unity.com/packages/3d/props/weapons/low-poly-weapons-71680
-
