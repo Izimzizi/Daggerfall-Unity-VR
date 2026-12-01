@@ -49,9 +49,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Menus show only what they draw**: small windows like the pause menu or spellbook are cropped to their own size, so you grab them by their visible edges. The game's HUD no longer shows underneath menus.
 - **Your Daggerfall Unity key bindings are no longer overwritten.** There's no need to back up `KeyBinds.txt` any more.
 - Toggle run is on by default.
+- **Physical climbing**: grip a wall, ledge or other surface with an empty hand and pull yourself up or along it, hand over hand. The hand that grabbed last leads; let go with both hands and you fall. On the ground a grip only starts a climb once you pull yourself up, so gripping to open a door or to point doesn't. Pull yourself up until the hand on a ledge is at chest height and you climb over it. Daggerfall's rules still apply: each grab is a climbing skill check (a missed one slips off, with a buzz), climbing costs fatigue, and climbing on can make your grip slip so you slide down until you catch yourself or let go. Turning works while you hang on. Grip no longer climbs as "move forward", and the turn stick no longer moves along the wall.
 
 ### Fixed
 - Closing a window opened from the start menu (Mods' Save and Exit, for example) no longer makes the start menu vanish, so you can still press Play.
+- Holding the off-hand grip with your hands in front of you could start a climb and slowly push you forward: the wall check hit your own hands and weapons.
 - Flying arrows (yours and enemies') are drawn on their real path; the model showed well to the side of where they flew and hit.
 - Arrows now hit with the bow's damage (the bow that shot them wasn't recorded), and shooting with no arrows left no longer throws an error.
 - The drawn weapon now shows when it is in your left-hand slot, for example a bow with Daggerfall Unity's "bow in left hand" option.

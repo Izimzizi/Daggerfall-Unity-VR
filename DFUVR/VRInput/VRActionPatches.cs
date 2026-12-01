@@ -58,23 +58,12 @@ namespace DFUVR
             if (VRControls.Down(VRAction.CycleInteractionMode) && GameManager.Instance.PlayerActivate != null)
                 GameManager.Instance.PlayerActivate.NextInteractionMode();
 
-            bool climbing = Var.climbingMotor.IsClimbing;
+            // Main-hand grip activates, except while that hand holds the wall when climbing (PhysicalClimbing)
             // Adjusting the weapon fit and the VR settings window use grip
             bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting && !VRSettingsWindow.Blocking;
-            if (climbing)
-            {
-                // While climbing, the turn stick moves along the wall and grip jumps off
-                UnityEngine.Vector2 stick = VRControls.Turn;
-                if (stick.y >= 0.5f) currentActions.Add(Actions.MoveForwards);
-                else if (stick.y <= -0.5f) currentActions.Add(Actions.MoveBackwards);
-                if (stick.x >= 0.5f) currentActions.Add(Actions.MoveRight);
-                else if (stick.x <= -0.5f) currentActions.Add(Actions.MoveLeft);
-                if (grip) currentActions.Add(Actions.Jump);
-            }
-            else if (grip)
-            {
+            bool climbingHold = PhysicalClimbing.Engaged && PhysicalClimbing.Holding(VRControls.Dominant);
+            if (grip && !climbingHold)
                 currentActions.Add(Actions.ActivateCenterObject);
-            }
 
             // Body slots queue actions when grabbed (Slots.cs)
             if (Var.actionList.Count > 0)
