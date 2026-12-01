@@ -4,6 +4,7 @@ using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
+using HarmonyLib;
 using UnityEngine;
 
 namespace DFUVR
@@ -12,7 +13,9 @@ namespace DFUVR
     // (straight away when DFU's startup window is turned off) and loading a save or starting a new game.
     // It is built at runtime from the player's own Daggerfall textures through DFU's MaterialReader
     // (TEXTURE.019, "Crypt A"), so none of that art is in the mod. It removes itself when a save has loaded
-    // (SaveLoadManager.OnLoad) or a new character has started (StartGameBehaviour.OnNewGame, which the title menu raises too).
+    // (SaveLoadManager.OnLoad) or a new character has started (StartGameBehaviour.NewCharacterCleanup), and comes back
+    // when dying sends DFU to the title menu (StartGameBehaviour.StartTitleMenuFromDeath). Not OnNewGame: the title menu
+    // raises it too, and LastStartMethod doesn't tell them apart.
     public class LoadingRoom : MonoBehaviour
     {
         const string Name = "DFUVR LoadingRoom";
@@ -63,7 +66,6 @@ namespace DFUVR
         {
             if (trackingSpace == null)
                 return;
-            WatchForDeath();
             LoadingRoom room = Build();
             if (room == null)
                 return;
@@ -71,26 +73,6 @@ namespace DFUVR
             room.tracking = trackingSpace;
             room.placeUntil = Time.realtimeSinceStartup + 3f;
             room.PlaceAroundHead();
-        }
-
-        // Dying sends DFU back to the title menu in the same scene (StartTitleMenuFromDeath raises OnNewGame),
-        // with the world gone again, so the room comes back for it
-        static bool watchingForDeath;
-
-        static void WatchForDeath()
-        {
-            if (watchingForDeath)
-                return;
-            watchingForDeath = true;
-            StartGameBehaviour.OnNewGame += () =>
-            {
-                StartGameBehaviour start = GameManager.HasInstance ? GameManager.Instance.StartGameBehaviour : null;
-                if (current != null || start == null || start.LastStartMethod != StartGameBehaviour.StartMethods.TitleMenuFromDeath)
-                    return;
-                Transform tracking = Var.VRCamera != null ? Var.VRCamera.transform.parent : null;
-                Plugin.LoggerInstance.LogInfo("Loading room: back to the title menu after death");
-                Create(tracking);
-            };
         }
 
         static LoadingRoom Build()
@@ -121,25 +103,27 @@ namespace DFUVR
         void OnEnable()
         {
             SaveLoadManager.OnLoad += OnLoad;
-            StartGameBehaviour.OnNewGame += OnNewGame;
         }
 
         void OnDisable()
         {
             SaveLoadManager.OnLoad -= OnLoad;
-            StartGameBehaviour.OnNewGame -= OnNewGame;
         }
 
         void OnLoad(SaveData_v1 saveData) { remove = true; }
-        // DFU raises OnNewGame when the title menu opens too (StartTitleMenu), so only a new character counts
-        void OnNewGame()
+        // A new character's game is in place (Harmony postfix below)
+        public static void NewCharacterStarted()
         {
-            StartGameBehaviour start = GameManager.HasInstance ? GameManager.Instance.StartGameBehaviour : null;
-            StartGameBehaviour.StartMethods method = start != null ? start.LastStartMethod : StartGameBehaviour.StartMethods.NewCharacter;
-            Plugin.LoggerInstance.LogInfo("Loading room: OnNewGame (" + method + ")");
-            if (method != StartGameBehaviour.StartMethods.TitleMenu && method != StartGameBehaviour.StartMethods.TitleMenuFromDeath
-                && method != StartGameBehaviour.StartMethods.Void && method != StartGameBehaviour.StartMethods.DoNothing)
-                remove = true;
+            if (current != null)
+                current.remove = true;
+        }
+
+        // Dying sends DFU back to the title menu in the same scene, with no world again
+        public static void BackToTitleFromDeath()
+        {
+            Transform tracking = Var.VRCamera != null ? Var.VRCamera.transform.parent : null;
+            Plugin.LoggerInstance.LogInfo("Loading room: back to the title menu after death");
+            Create(tracking);
         }
 
         void LateUpdate()
@@ -388,5 +372,17 @@ namespace DFUVR
             mesh.RecalculateBounds();
             return mesh;
         }
+    }
+
+    [HarmonyPatch(typeof(StartGameBehaviour), "NewCharacterCleanup")]
+    class LoadingRoomNewCharacterPatch
+    {
+        static void Postfix() { LoadingRoom.NewCharacterStarted(); }
+    }
+
+    [HarmonyPatch(typeof(StartGameBehaviour), "StartTitleMenuFromDeath")]
+    class LoadingRoomDeathPatch
+    {
+        static void Postfix() { LoadingRoom.BackToTitleFromDeath(); }
     }
 }
