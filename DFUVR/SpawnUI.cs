@@ -34,6 +34,14 @@ namespace DFUVR
             // that window off in DFU's own settings, and then the game scene is the first scene this runs in, so
             // the scene is told apart by the player's SmoothFollower, not by being first.
             bool startupScene = GameObject.Find("SmoothFollower") == null;
+            // The first-start setup menu needs the startup scene's rig and world. With DFU's startup window turned
+            // off the game scene is all there is, so skip the menu for this session (Settings.txt keeps asking for
+            // it, so it shows the next time the startup window is on) and build the normal rig.
+            if (Var.fStartMenu && !startupScene)
+            {
+                Plugin.LoggerInstance.LogInfo("First-start setup skipped: DFU's startup window is off");
+                Var.fStartMenu = false;
+            }
             bool startupScreen = !Var.fStartMenu && startupScene;
             
             string assetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles", "assetbundle0");
@@ -134,6 +142,9 @@ namespace DFUVR
                     vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
 
                     Hands.Spawn();
+
+                    // No world is loaded until a game starts, so stand in a small room meanwhile
+                    LoadingRoom.Create(vrparent.transform);
 
 
 

@@ -37,6 +37,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - laser tilt on its own stick axis, so it no longer changes height too
   - a button to reset the laser tilt
 
+- **A room to wait in**: on the title menu and while a game loads there's no world yet, so instead of an empty blue space you now stand in a small, dark crypt cellar lit by a flickering wall torch, with a doorway behind you into a long passage that fades into darkness. Its floor is at your character's feet. It is built from your own Daggerfall files' dungeon textures and disappears once your game has loaded. It comes back when dying takes you to the title menu.
+- **Skip videos with the trigger**: the intro, new-game and death videos now end when you pull either trigger or press the panel with a fingertip, not only with Back (B).
+- **Daggerfall Unity's startup window can be turned back on**: Daggerfall Unity's launcher window (Play, Mods, Options...) can switch itself off, and in VR there was no way to get it back. The VR settings window's **Display** section has a **Startup Window** switch, saved in Daggerfall Unity's own settings; it takes effect the next time you start the game.
+
 ### Upgrading
 - If you picked your own controller bindings in SteamVR, switch back to **DFUVR default** (or bind the new *Index Finger on Trigger* and *Thumb Resting* actions) so the hands can point and give a thumbs-up, and bind *VR Settings* on both hands to open the VR settings window.
 
@@ -55,7 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Physical climbing**: grip a wall, ledge or other surface with an empty hand and pull yourself up or along it, hand over hand. The hand that grabbed last leads; let go with both hands and you fall. On the ground a grip only starts a climb once you pull yourself up, so gripping to open a door or to point doesn't. Pull yourself up until the hand on a ledge is at chest height and you climb over it. Daggerfall's rules still apply: each grab is a climbing skill check (a missed one slips off, with a buzz), climbing costs fatigue, and climbing on can make your grip slip so you slide down until you catch yourself or let go. Turning works while you hang on. Grip no longer climbs as "move forward", and the turn stick no longer moves along the wall.
 
 ### Fixed
-- **Skipping Daggerfall Unity's startup window works**: with the options window before the title menu turned off, the title menu showed a frozen black background and a smeared panel, and loading a save put you underground.
+- **Skipping Daggerfall Unity's startup window works**: with the options window before the title menu turned off, the title menu showed a frozen black background and a smeared panel, and loading a save put you underground. The mod's first-time setup, which needs that window, now waits until the window is on again instead of leaving you in a black void.
 - Closing a window opened from the start menu (Mods' Save and Exit, for example) no longer makes the start menu vanish, so you can still press Play.
 - Holding the off-hand grip with your hands in front of you could start a climb and slowly push you forward: the wall check hit your own hands and weapons.
 - Flying arrows (yours and enemies') are drawn on their real path; the model showed well to the side of where they flew and hit.

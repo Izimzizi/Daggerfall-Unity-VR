@@ -167,6 +167,8 @@ namespace DFUVR
             Toggle(display, "Drop Shadow", () => ItemVoxels.Shadow, on => ItemVoxels.Shadow = on);
             Toggle(display, "Shaded Sides", () => ItemVoxels.Shading, on => ItemVoxels.Shading = on);
             Toggle(display, "Sway When Pointed At", () => ItemVoxels.Sway, on => ItemVoxels.Sway = on);
+            Group(display, "Daggerfall Unity");
+            Toggle(display, "Startup Window", () => DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart, SetStartupWindow);
 
             // TEMPORARY: live sizes of the window's 3D surface, for testing (not saved)
             Section surface = AddSection("Surface");
@@ -448,6 +450,15 @@ namespace DFUVR
             Var.smoothTurn = next == 1;
             Var.noTurn = next == 2;
             Var.SaveOptions();
+        }
+
+        // DFU's own startup window (the launcher with Mods and Options before the title menu) can be turned off
+        // from inside it, which a VR player can't undo there. DFU saves it in its settings.ini, read on the next launch.
+        static void SetStartupWindow(bool on)
+        {
+            DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart = on;
+            DaggerfallWorkshop.DaggerfallUnity.Settings.SaveSettings();
+            Plugin.LoggerInstance.LogInfo("DFU startup window " + (on ? "on" : "off") + " (from the next launch)");
         }
 
         static void ToggleRun()
