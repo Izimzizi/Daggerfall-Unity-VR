@@ -119,6 +119,7 @@
     <Compile Include="HUD.cs" />
     <Compile Include="KeyboardController.cs" />
     <Compile Include="MenuTransition.cs" />
+    <Compile Include="PhysicalClimbing.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Sheath.cs" />
