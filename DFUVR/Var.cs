@@ -93,7 +93,6 @@ namespace DFUVR
         public static int connectedJoysticks;
 
 
-        public static GameObject keyboard;
         public static float scrollSpeed = 2;
 
         public static float active;
@@ -134,95 +133,8 @@ namespace DFUVR
             HandObjectLoadList.LoadAllHandObjects(handObjects, handObjectsByName);
 
             characterController = GameObject.Find("PlayerAdvanced").GetComponent<CharacterController>();
-
-            InitKeyboard();
         }
 
-        //Loads the keyboard from the AssetBundle, sets actions, creates new keys. 
-        public static void InitKeyboard()
-        {
-            string assetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles/keyboard");
-
-
-            AssetBundle assetBundle = AssetBundle.LoadFromFile(assetBundlePath);
-
-            keyboard = Instantiate(assetBundle.LoadAsset<GameObject>("kbd"));
-            GameObject backspace = keyboard.transform.GetChild(0).gameObject.transform.GetChild(0).gameObject.transform.GetChild(11).gameObject;
-            backspace.SetActive(true);
-
-            Button[]buttons=keyboard.GetComponentsInChildren<Button>();
-
-            foreach (Button button in buttons) 
-            { 
-                BoxCollider boxcollider= button.gameObject.AddComponent<BoxCollider>();
-                Vector2 buttonSize = button.gameObject.GetComponent<RectTransform>().sizeDelta;
-                boxcollider.size= new Vector3(buttonSize.x, buttonSize.y, 0.1f);
-            }
-
-            keyboard.transform.GetChild(0).gameObject.transform.rotation = Quaternion.identity;
-
-            backspace.name = "Back";
-
-            GameObject enterButton = Instantiate(backspace);
-
-            RectTransform backspaceRect = backspace.GetComponent<RectTransform>();
-            RectTransform enterRect = enterButton.GetComponent<RectTransform>();
-
-            Vector3 newPosition = backspaceRect.localPosition;
-            newPosition.y -= (backspaceRect.sizeDelta.y + 10);
-            enterRect.localPosition = newPosition;
-            enterButton.name = "Enter";
-            enterButton.GetComponentInChildren<Text>().text = ">";
-
-            enterButton.SetActive(true);
-
-            enterButton.transform.SetParent(backspace.transform.parent, false);
-
-            keyboard.AddComponent<KeyboardController>();
-
-
-            //The numbers get placed out of order on the keyboard... why?!?!
-            Transform keysParent = keyboard.transform.GetChild(0).GetChild(0);
-            int numKeys = 10;
-            for (int i = 0; i < numKeys; i++)
-            {
-                
-                Plugin.LoggerInstance.LogInfo("started Button " + i.ToString());
-                GameObject clonedKey = Instantiate(keysParent.GetChild(i).gameObject);
-                //clonedKey.transform.SetSiblingIndex(i);
-                RectTransform originalKeyRect = keysParent.GetChild(i).GetComponent<RectTransform>();
-                RectTransform clonedKeyRect = clonedKey.GetComponent<RectTransform>();
-
-                Vector3 newPositio = originalKeyRect.localPosition;
-                newPositio.y += (originalKeyRect.sizeDelta.y + 10);
-
-                clonedKeyRect.localPosition = newPositio;
-                
-                clonedKeyRect.ForceUpdateRectTransforms();
-                string number = (i + 1).ToString();
-                if (i == 9) number = "0";
-                clonedKey.name = "D" + number;
-                clonedKey.GetComponentInChildren<Text>().text = number;
-                //Plugin.LoggerInstance.LogInfo($"Before Parenting {clonedKey.name}: {clonedKeyRect.anchoredPosition}");
-                clonedKey.transform.SetParent(keysParent, false);
-                //Plugin.LoggerInstance.LogInfo($"After Parenting {clonedKey.name}: {clonedKeyRect.anchoredPosition}");
-                //clonedKey.transform.SetSiblingIndex(i);
-
-                clonedKey.SetActive(true);
-                //LayoutRebuilder.ForceRebuildLayoutImmediate(keysParent.GetComponent<RectTransform>());
-                Plugin.LoggerInstance.LogInfo("finished Button " + i.ToString());
-            }
-            //for (int i = 0; i < keysParent.childCount; i++)
-            //{
-            //    Plugin.LoggerInstance.LogInfo($"{i}: {keysParent.GetChild(i).name}");
-            //}
-
-            //GameObject vrui = GameObject.Find("VRUI");
-
-            assetBundle.Unload(false);
-            keyboard.SetActive(false);
-
-        }
         //Initializes player height, bindings, sheath position, initial spawn menu and headset refresh rate 
         public static void Initialize()
         {
@@ -368,6 +280,10 @@ namespace DFUVR
                 if (lines.Length > 10 && float.TryParse(lines[10].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsedPitch))
                     laserPitchOffset = parsedPitch;
                 Plugin.LoggerInstance.LogInfo("Laser pitch offset: " + laserPitchOffset);
+                bool parsed3D;
+                if (lines.Length > 11 && bool.TryParse(lines[11].Trim(), out parsed3D))
+                    Panel3D.On = parsed3D;
+                Plugin.LoggerInstance.LogInfo("3D menus: " + Panel3D.On);
 
 
             }
@@ -381,15 +297,16 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 11)
+            if (lines.Length < 12)
             {
-                string[] padded = new string[11];
+                string[] padded = new string[12];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
             string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
                 TurnSetting, toggleRun ? "true" : "false",
-                uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture) };
+                uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
+                Panel3D.On ? "true" : "false" };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -414,7 +331,7 @@ namespace DFUVR
             File.WriteAllLines(filePath, lines);
         }
 
-        // Saves the options the VR settings window changes: turning and toggle run (line 9 is written back as it is)
+        // Saves the options the VR settings window changes: turning, toggle run and 3D menus (line 9 is written back as it is)
         public static void SaveOptions()
         {
             try
@@ -423,6 +340,7 @@ namespace DFUVR
                 string[] lines = ReadSettingsLines(filePath);
                 lines[7] = TurnSetting;
                 lines[8] = toggleRun ? "true" : "false";
+                lines[11] = Panel3D.On ? "true" : "false";
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

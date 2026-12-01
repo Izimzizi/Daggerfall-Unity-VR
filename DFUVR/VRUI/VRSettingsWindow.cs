@@ -31,7 +31,7 @@ namespace DFUVR
         float height;
         Text title;
         RectTransform mainPage, calibrationPage, debugPage;
-        Text turnLabel, runLabel;
+        Text turnLabel, runLabel, menus3DLabel;
         Text calibrationStatus;
         Text materialLabel, handLabel, skinLabel;
 
@@ -60,6 +60,7 @@ namespace DFUVR
             AddButton(mainPage, "Calibrate Height & Laser", ControllerPatch.StartCalibration, keepOpen: true);
             turnLabel = AddButton(mainPage, "", NextTurn, keepOpen: true);
             runLabel = AddButton(mainPage, "", ToggleRun, keepOpen: true);
+            menus3DLabel = AddButton(mainPage, "", () => { Panel3D.On = !Panel3D.On; Var.SaveOptions(); }, keepOpen: true);
             AddButton(mainPage, "Adjust Weapon Fit", WeaponFit.StartAdjust);
             // Resetting undoes adjustments, so it needs a second press
             AddButton(mainPage, "Reset Weapon Fit", Confirmed("reset the held weapons' fit", WeaponFit.Reset), keepOpen: true);
@@ -211,6 +212,7 @@ namespace DFUVR
                 case Page.Main:
                     turnLabel.text = "Turning: " + (Var.noTurn ? "Off" : Var.smoothTurn ? "Smooth" : "Snap");
                     runLabel.text = "Run: " + (Var.toggleRun ? "Toggle" : "Hold");
+                    menus3DLabel.text = "3D Menus: " + (Panel3D.On ? "On" : "Off");
                     break;
                 case Page.Debug:
                     materialLabel.text = "Material: " + DebugWeapons.Material;

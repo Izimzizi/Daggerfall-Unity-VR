@@ -30,6 +30,8 @@ namespace DFUVR
         const float Scale = 0.0002f;
         // Gap between the off hand and the bottom edge of the menu, in metres
         const float AboveWrist = 0.06f;
+        // Tilted back from facing the head, top away, so the buttons' sides show
+        const float Tilt = 8f;
 
         const string MainImg = "MAIN00I0.IMG";
         const string ModesImg = "MAIN01I0.IMG";
@@ -70,6 +72,9 @@ namespace DFUVR
         RectTransform bar, strip, flyout, tooltip;
         RawImage head, health, fatigue, magicka;
         RawImage tooltipText;
+        // The bar's picture: a slab with 3D menus on
+        Block3D barPicture;
+        const float SlabDepth = 0.008f;
         Entry modeEntry;
         PlayerActivateModes shownMode = (PlayerActivateModes)(-1);
 
@@ -115,9 +120,9 @@ namespace DFUVR
         {
             bar = AddArea("Bar", 0, BarY, BarWidth, BarHeight);
             Texture2D main = DFArt.Img(MainImg);
-            RawImage picture = AddRawImage(bar, main, Color.white);
-            picture.uvRect = DFArt.UV(main, new Rect(0, 0, BarWidth, BarHeight));
-            Stretch(picture.rectTransform);
+            barPicture = AddPicture<Block3D>(bar, main, Color.white);
+            barPicture.uvRect = DFArt.UV(main, new Rect(0, 0, BarWidth, BarHeight));
+            Stretch(barPicture.rectTransform);
 
             Entry character = AddTile(bar, "Character", null, new Rect(0, 0, 1, 1), () => SendAction(Actions.CharacterSheet), "Character Sheet");
             PlaceOnBar(character.rect, HeadRect);
@@ -203,32 +208,8 @@ namespace DFUVR
                 // Bevel: dark edge around the stone, under the hover frame
                 GameObject edge = AddFrame(entry.art.rectTransform, new Color(0f, 0f, 0f, 0.55f), U);
                 edge.transform.SetAsLastSibling();
-                AddLabel(entry.art.rectTransform, labels[i], width - 4f, StripHeight);
+                AddLabel(entry.art.rectTransform, labels[i], width - 4f, StripHeight - 4f, U);
             }
-        }
-
-        // Daggerfall's yellow pixel font with a shadow, centred and shrunk to fit; Arial if the font isn't there
-        void AddLabel(RectTransform parent, string label, float maxWidth, float height)
-        {
-            Texture2D text = DFArt.Text(label);
-            if (text == null)
-            {
-                Text fallback = AddText(parent, label, 30, FontStyle.Bold);
-                fallback.color = DaggerfallYellow;
-                Stretch(fallback.rectTransform);
-                return;
-            }
-            float scale = Mathf.Min(1f, maxWidth / text.width, (height - 4f) / text.height);
-            Vector2 size = new Vector2(text.width, text.height) * scale * U;
-            RawImage shadow = AddRawImage(parent, text, new Color(0f, 0f, 0f, 0.8f));
-            RawImage face = AddRawImage(parent, text, DaggerfallYellow);
-            foreach (RawImage image in new[] { shadow, face })
-            {
-                RectTransform r = image.rectTransform;
-                r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
-                r.sizeDelta = size;
-            }
-            shadow.rectTransform.anchoredPosition = new Vector2(U * scale, -U * scale);
         }
 
         void BuildTooltip()
@@ -271,6 +252,7 @@ namespace DFUVR
             Place();
             Refresh();
             flyout.gameObject.SetActive(flyoutOpen);
+            barPicture.Depth = Panel3D.On ? SlabDepth / Scale : 0f;
             if (!UpdateButtons())
                 Close();
             UpdateTooltip();
@@ -352,7 +334,7 @@ namespace DFUVR
             Vector3 toMenu = position - headPosition;
             transform.position = position;
             // uGUI faces -Z, so the canvas looks away from the head
-            transform.rotation = Quaternion.LookRotation(toMenu.sqrMagnitude > 1e-4f ? toMenu : Vector3.forward, Vector3.up);
+            transform.rotation = Quaternion.LookRotation(toMenu.sqrMagnitude > 1e-4f ? toMenu : Vector3.forward, Vector3.up) * Quaternion.Euler(Tilt, 0f, 0f);
         }
     }
 }

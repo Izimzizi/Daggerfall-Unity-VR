@@ -73,7 +73,6 @@ Still open, carried over from the original developer's list:
 - A `setting=value` Settings.txt in place of the positional format.
 - Better death: disable weapons, maybe a red tint.
 - The loading screen is right next to your face.
-- "Fix keyboard numbers" (the original note says no more; check what's wrong with the VR keyboard's number row).
 - Faster sheath model.
 - Show what the controls do (SteamVR's binding screen now covers part of this).
 

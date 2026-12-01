@@ -17,9 +17,9 @@ namespace DFUVR
     // - Grab: grip with the hand on one of the panel's edges carries it until release; the middle is
     //   left for pointing and poking.
     //   A bar above the panel has a Recenter button.
-    // - The drawn weapon is hidden, and the VR keyboard is placed below the panel at a reachable size.
-    // When no menu is open the panel is hidden, and its original scale, mesh, material and keyboard
-    // parenting are restored.
+    // - The drawn weapon is hidden, and the stone keyboard (StoneKeyboard) goes below the panel (KeyboardPose).
+    // When no menu is open the panel is hidden, and its original scale, mesh, material are
+    // restored.
     // Lives on the VRUI object.
     public class PanelGrab : MonoBehaviour
     {
@@ -36,10 +36,13 @@ namespace DFUVR
         const float EdgeInside = 0.05f;
         const float EdgeOutside = 0.08f;
 
-        // Keyboard: width in meters, and where it sits relative to the panel's bottom edge
-        const float KeyboardWidth = 0.42f;
-        const float KeyboardBelow = 0.09f;
-        const float KeyboardToward = 0.13f;
+        // The panel of the game's UI (the game scene's VRUI); StoneKeyboard places itself by it
+        public static PanelGrab Instance { get; private set; }
+
+        // Keyboard: where its top edge sits relative to the panel's bottom edge, in metres (below the
+        // margin where the panel takes pokes, VRUIInput.PokeMargin)
+        const float KeyboardBelow = 0.05f;
+        const float KeyboardToward = 0.05f;
         const float KeyboardTilt = 40f;
 
         MeshFilter meshFilter;
@@ -71,6 +74,7 @@ namespace DFUVR
 
         void Start()
         {
+            Instance = this;
             panelCollider = GetComponent<Collider>();
             meshFilter = GetComponent<MeshFilter>();
             meshBounds = meshFilter != null && meshFilter.sharedMesh != null ? meshFilter.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
@@ -164,7 +168,6 @@ namespace DFUVR
             {
                 shown = true;
                 hiddenScale = transform.localScale;
-                DetachKeyboard();
             }
             SetPanelVisible(true);
             UseTransparentMaterial(true);
@@ -195,7 +198,6 @@ namespace DFUVR
             transform.localScale = hiddenScale;
             ApplyCrop(new Rect(0, 0, 1, 1), new Rect(0, 0, 1, 1));
             UseTransparentMaterial(false);
-            AttachKeyboard();
         }
 
         // Some windows paint the whole screen black behind a small dialog (the rest/wait window does it
@@ -378,59 +380,19 @@ namespace DFUVR
 
         #region Keyboard
 
-        Transform keyboardParent;
-        Vector3 keyboardLocalPosition, keyboardLocalScale;
-        Quaternion keyboardLocalRotation;
-        bool keyboardDetached;
-
-        void DetachKeyboard()
+        // Where the stone keyboard (StoneKeyboard) goes: its top edge below the panel's bottom edge,
+        // toward the player and tilted back like a desk keyboard. False while no menu is shown.
+        public bool KeyboardPose(out Vector3 position, out Quaternion rotation)
         {
-            GameObject keyboard = Var.keyboard;
-            if (keyboard == null || keyboard.transform.parent != transform) return;
-            Transform k = keyboard.transform;
-            keyboardParent = k.parent;
-            keyboardLocalPosition = k.localPosition;
-            keyboardLocalRotation = k.localRotation;
-            keyboardLocalScale = k.localScale;
-            k.SetParent(transform.parent, false);
-            keyboardDetached = true;
-
-            // Uniform scale for the wanted width, measured from its first RectTransform at scale 1
-            k.localScale = Vector3.one;
-            float scale = 0.001f;
-            RectTransform rect = k.childCount > 0 ? k.GetChild(0) as RectTransform : k as RectTransform;
-            if (rect != null)
-            {
-                Vector3[] corners = new Vector3[4];
-                rect.GetWorldCorners(corners);
-                float width = (corners[3] - corners[0]).magnitude;
-                if (width > 1e-5f) scale = KeyboardWidth / width;
-            }
-            k.localScale = Vector3.one * scale;
-        }
-
-        void AttachKeyboard()
-        {
-            if (!keyboardDetached) return;
-            keyboardDetached = false;
-            GameObject keyboard = Var.keyboard;
-            if (keyboard == null || keyboardParent == null) return;
-            Transform k = keyboard.transform;
-            k.SetParent(keyboardParent, false);
-            k.localPosition = keyboardLocalPosition;
-            k.localRotation = keyboardLocalRotation;
-            k.localScale = keyboardLocalScale;
-        }
-
-        void PlaceKeyboard()
-        {
-            if (!keyboardDetached || Var.keyboard == null) return;
-            Transform k = Var.keyboard.transform;
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (!shown || meshFilter == null) return false;
             Rect area = ContentLocal();
             Vector3 bottom = transform.TransformPoint(new Vector3(area.center.x, area.yMin, meshBounds.min.z));
             // Toward the viewer is the panel's -Z
-            k.position = bottom - transform.up * KeyboardBelow - transform.forward * KeyboardToward;
-            k.rotation = transform.rotation * Quaternion.Euler(KeyboardTilt, 0f, 0f);
+            position = bottom - transform.up * KeyboardBelow - transform.forward * KeyboardToward;
+            rotation = transform.rotation * Quaternion.Euler(KeyboardTilt, 0f, 0f);
+            return true;
         }
 
         #endregion
@@ -500,7 +462,6 @@ namespace DFUVR
 
         void LateUpdate()
         {
-            PlaceKeyboard();
             if (bar == null || !bar.gameObject.activeSelf) return;
             // Just above the panel's top edge, same orientation. Not a child: the panel is scaled non-uniformly.
             Rect area = ContentLocal();
@@ -571,6 +532,7 @@ namespace DFUVR
         void OnDestroy()
         {
             if (bar != null) Destroy(bar.gameObject);
+            if (Instance == this) Instance = null;
         }
     }
 }

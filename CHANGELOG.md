@@ -22,7 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **SteamVR controller models** for your actual controllers, in place of the Vive wand model.
 - **Either hand can use menus**: pull the trigger on the other hand to switch the laser to it.
 - **Hands in menus**: while a menu or the quick menu is open, SteamVR's hand pose is drawn around your controller, following your fingers on controllers that track them.
-- **Press buttons with your finger**: hold grip to point, then push your fingertip into a menu, the quick menu or the VR keyboard. An open hand touching the panel doesn't press anything.
+- **Press buttons with your finger**: hold grip to point, then push your fingertip into a menu, the quick menu or the keyboard. An open hand touching the panel doesn't press anything.
+- **3D menus** (switch in the VR settings window, remembered): the game's windows are solid blocks of plain stone behind, and their buttons stand out of them as real blocks that look the same as before. Push one with your fingertip and it moves under your finger; it clicks when it bottoms out. With the laser, holding the trigger sinks it. The wrist quick menu's buttons are blocks too, on a slab of the HUD bar, and the menu leans back a little so you can see they stand out.
+- **Stone keyboard**: the white VR keyboard is replaced by one of Daggerfall's stone, with stone keys labelled in the game's yellow font (3D keys with 3D menus on). It appears below the menu only when there is something to type into (saving, naming your character or a spell, finding a place, an amount). Type with either fingertip (hold grip to point) or the laser. **Shift** capitalises the next letter, and there are Delete and arrow keys.
+- **Every button clicks**: the game's menu buttons, the quick menu, the VR settings window and the keyboard all make the inventory's button sound when pressed.
 - **Menu buttons press in**: buttons in the game's windows (inventory, spellbook, pause menu and the rest) look pushed in while you hold the trigger or your fingertip on them, and for a moment after a click.
 - **Move the menu panel**: grip one of its edges with your controller and carry it. A **Recenter** button above the panel puts it back in front of you.
 - **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, and the compass appears at the top of your view. It turns with your head.
@@ -39,7 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The game UI works without your monitor.** Menus render straight into the VR panel at their own resolution. You no longer need 1920x1080 monitors, and the game window doesn't need focus. Laser clicks and VR keyboard typing go straight into the game, never to other apps.
 - **The title menu** is shown in VR the same way as in-game menus, not through a desktop capture.
 - **New laser**: a soft beam with a dot where it hits, shown only when there is something to point at. It hides while you press with your finger.
-- **Menus are within reach**: the menu panel opens about 60 cm in front of you, a little below eye level, and the VR keyboard sits just below it.
+- **Menus are within reach**: the menu panel opens about 60 cm in front of you, a little below eye level, and the keyboard sits just below it when you need to type.
 - **No more black borders**: menus show only the game's window area. Gaps in windows like the spellbook, and the backdrop of the rest window, are see-through.
 - Your drawn weapon is hidden while a menu is open, and gripping in a menu no longer draws or sheathes it.
 - **Wrist HUD**: health, fatigue and magicka on your left forearm are now cut straight from the game's HUD. They're shown from the start, stay visible in menus, and follow the large HUD setting. The compass moved from the right wrist to the lookout gesture.
