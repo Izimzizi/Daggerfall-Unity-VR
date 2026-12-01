@@ -1,85 +1,73 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace DFUVR
 {
-    
-
+    // Places the body (Var.body: the sheath, scabbards, belt, body slots and put-away weapons hang from it)
+    // under the head, at the hips, facing where the player faces.
+    //
+    // Its yaw is kept in VRParent's frame, so snap and smooth turning carry it round with the player. It
+    // follows the head's facing: never more than Deadzone off it (turning the head further drags the body
+    // along at once), and easing the rest of the way at FollowSpeed, so looking around briefly doesn't swing
+    // the hips but turning to face somewhere does. Looking straight up or down still gives a facing (from
+    // the top of the head).
     public class BodyRotationController : MonoBehaviour
     {
-        public Transform vrCamera; 
+        public Transform vrCamera;
         public Transform body;
-        public float rotationSpeed = 2.5f; 
 
-        private float lastRotationY = 0f; 
-        private float bodyTargetRotationY = 0f;
-        private Quaternion targetRotation;
+        // Degrees: how far the head may turn before the body comes with it, and how fast it catches up
+        const float Deadzone = 25f;
+        const float FollowSpeed = 90f;
+        // Metres (the player's own, scaled with the rig): the body's origin is this far straight below the eyes
+        // (the body slots, back grips and the saved sheath position are all measured from it)
+        const float HipsBelowEyes = 0.6f;
+
+        float yaw;
 
         void Start()
         {
-            vrCamera=Var.VRCamera.transform;
-            body=GameObject.Find("Body").transform;
+            vrCamera = Var.VRCamera.transform;
+            body = GameObject.Find("Body").transform;
             body.transform.parent = GameObject.Find("VRParent").transform;
-            //body.transform.localPosition=new Vector3(body.transform.localPosition.x,GameObject.Find(),0);
-            lastRotationY = vrCamera.eulerAngles.y;
+            yaw = HeadYaw();
+        }
+
+        // The head's facing, in degrees about VRParent's up
+        float HeadYaw()
+        {
+            Transform parent = body.parent;
+            Vector3 forward = parent != null ? parent.InverseTransformDirection(vrCamera.forward) : vrCamera.forward;
+            Vector3 up = parent != null ? parent.InverseTransformDirection(vrCamera.up) : vrCamera.up;
+            // Looking down, the top of the head points forward; looking up, the back of it does
+            Vector3 flat = forward - up * forward.y;
+            flat.y = 0f;
+            if (flat.sqrMagnitude < 1e-6f) return yaw;
+            return Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
         }
 
         void Update()
         {
-            body.transform.position = new Vector3(vrCamera.transform.position.x, vrCamera.transform.position.y - 0.6f, vrCamera.transform.position.z);
-            //Plugin.LoggerInstance.LogInfo("UwU");
-            //thx chatgpt
-            // Calculate the current rotation difference
-            float currentRotationY = vrCamera.eulerAngles.y;
-            float rotationDifference = Mathf.DeltaAngle(lastRotationY, currentRotationY);
+            if (vrCamera == null || body == null) return;
+            float head = HeadYaw();
+            float difference = Mathf.DeltaAngle(yaw, head);
+            if (Mathf.Abs(difference) > Deadzone)
+                yaw += difference - Mathf.Sign(difference) * Deadzone;
+            yaw = Mathf.MoveTowardsAngle(yaw, head, FollowSpeed * Time.deltaTime);
+            body.localRotation = Quaternion.Euler(0f, yaw, 0f);
 
-            // Check if the rotation difference has surpassed 45 degrees
-            if (Mathf.Abs(rotationDifference) >= 90f)
-            {
-                //// Update the target rotation for the body
-                //bodyTargetRotationY += Mathf.Sign(rotationDifference) * 90f;
-                //lastRotationY = currentRotationY; // Update the last rotation reference
-
-                Vector3 forwardDirection = vrCamera.forward;
-                forwardDirection.y = 0;  // Ignore vertical component (Y-axis)
-
-                targetRotation = Quaternion.LookRotation(forwardDirection);  // Set the new target rotation
-
-                // Update the last rotation Y reference to the current camera rotation
-                lastRotationY = currentRotationY;
-            }
-
-            // Smoothly rotate the body towards the target rotation
-            //body.rotation = Quaternion.Lerp(
-            //    body.rotation,
-            //    Quaternion.Euler(0, bodyTargetRotationY, 0),
-            //    Time.deltaTime * rotationSpeed
-            //);
-            body.rotation = Quaternion.Lerp(
-                body.rotation,
-                targetRotation,
-                Time.deltaTime * rotationSpeed
-            );
+            Vector3 eyes = vrCamera.position;
+            body.position = new Vector3(eyes.x, eyes.y - HipsBelowEyes * Var.worldScale, eyes.z);
         }
 
+        // Faces the body where the head faces now (recentring)
         public void ResetRotation()
         {
-            Vector3 forwardDirection = vrCamera.forward;
-            forwardDirection.y = 0;  // Ignore vertical component (Y-axis)
- 
+            if (vrCamera == null || body == null) return;
+            yaw = HeadYaw();
+            body.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        }
 
-            body.rotation = Quaternion.LookRotation(forwardDirection);
-        }
-        public void ResetLastRotationY()
-        {
-            lastRotationY = Var.characterController.gameObject.transform.eulerAngles.y;
-        }
+        // Snap turning turns VRParent, which carries the body with it: nothing to do
+        public void ResetLastRotationY() { }
     }
-
-
 }

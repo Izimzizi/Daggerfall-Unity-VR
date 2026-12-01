@@ -25,10 +25,10 @@ Download the latest release and extract everything in it into your Daggerfall Un
 Start SteamVR, then Daggerfall Unity.
 
 #### Step 4:
-The first time, a setup menu appears. Set your headset's refresh rate, turning style and main hand, then restart the game. (The controller type there no longer matters: SteamVR's bindings decide the controls.)
+The first time you reach the title menu, a welcome page opens: pick your main hand, turning and run style, and set your height (**World Scale** standing, **Auto Height** seated). It all takes effect straight away; press **Done** to get to the title menu.
 
 #### Step 5:
-Start a new game or load a save, then calibrate (see [Calibration](#calibration)).
+Start a new game or load a save. To fine-tune your height, the laser and the sheath, see [Height, laser and sheath](#height-laser-and-sheath).
 
 The mod doesn't change your Daggerfall Unity key bindings, and the game window doesn't need focus or a particular monitor resolution.
 
@@ -52,6 +52,7 @@ Every VR action can be rebound in SteamVR's controller binding screen (SteamVR s
 | Use magic item | Right bumper | | | |
 | Cycle interaction mode | Left bumper | | | |
 | VR settings window (hold half a second) | Both sticks in, or View + Menu | Both sticks in | Both sticks in | Both trackpads clicked |
+| Recenter (click them together) | Both sticks in, or View + Menu | Both sticks in | Both sticks in | Both trackpads clicked |
 
 The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.
 
@@ -68,11 +69,20 @@ The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, usin
 - **Moving the panel**: grip the menu panel by one of its edges and carry it. The **Recenter** button above the panel puts it back in front of you.
 - **Keyboard**: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.
 - **Quick menu**: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.
-- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, calibration, 3D menus, weapon fit and more. Grip its edge to move it.
+- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip its edge to move it.
 - **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.
 
-## Calibration
-Open the VR settings window, go to **Body** and press **Calibrate Height & Laser**. Stand straight and press **Auto Height (stand straight)**, or move the right stick up and down to fine-tune it. Right stick left and right tilts the laser. Hold your off hand where the sheath should go. Press **Save & Exit** (or B, or Quick Menu) when you're done.
+## Height, laser and sheath
+All of it but recentring is on the VR settings window's **Player** page, and every change is saved straight away.
+
+- **Recenter**: click both sticks in together (the VR settings buttons, let go before the window opens) to put you over your character, facing its way. It also happens by itself when the game starts, when a save loads and when a new character starts, so where you stand in your room between sessions doesn't matter.
+- **Match World Scale** (standing; **World Scale** on the welcome page): stand straight and press it. You're scaled to your character, with your eyes at its eye height and your feet on the game's floor. The **World Scale** arrows fine-tune it.
+- **Auto Height** (seated or standing): your eyes at your character's eye height, at your own size (world scale back to 1).
+- **Floor**: moves the floor up or down a centimetre at a time.
+- **Laser Tilt**: tilts the laser up or down a degree at a time.
+- **Place Sheath**: the window closes. Grip the sheath (the scabbard or belt loop at your hip) with either hand and move it where you want it; it only moves while you hold it. Press Quick Menu to keep it there, or B to put it back. **Reset Sheath** puts it back at the hip.
+
+Hold an arrow to keep stepping.
 
 ## Hands
 Your hands are shown as low-poly hands that point, give a thumbs-up, make a fist or hold your weapon, depending on which buttons your fingers rest on. They're Kickin It Studios' *Low Poly Hands*, which can't be included: buy the pack, then run `python tools/bake_hand.py LowPoly "Low_Poly_Hands_by_Kickin_It_Studios.fbx" "<game>/BepInEx/plugins/Hands"` (needs SteamVR installed, for where the hand sits). Without them you see your controllers.
@@ -91,19 +101,20 @@ The weapon in your hand is built from Daggerfall's own pixel art, as blocks of p
 
 | Line | Setting |
 |---|---|
-| 1 | Height offset (set by calibration) |
-| 2 | Headset refresh rate |
+| 1 | Height offset (Floor, Auto Height, Match World Scale) |
+| 2 | Refresh rate, used only if the headset doesn't report one |
 | 3 | Controller profile (no longer used) |
-| 4 | Sheath position (set by calibration) |
+| 4 | Sheath position (Place Sheath) |
 | 5 | Connected joystick count |
-| 6 | First-start setup done |
+| 6 | First-start welcome still to show |
 | 7 | Main hand: `right` or `left` |
 | 8 | Turning: `snap`, `smooth` or `none` |
 | 9 | Toggle run |
 | 10 | Menu panel resolution (height in pixels, default 1440) |
-| 11 | Extra laser tilt in degrees (set by calibration) |
+| 11 | Extra laser tilt in degrees (Laser Tilt) |
 | 12 | 3D menus |
 | 13 | How items show in 3D menus |
+| 14 | World scale (set by Match World Scale) |
 
 # Building DFUVR from source
 You don't need to build the mod to play it. See `CONTRIBUTING.md` for how to build, test and contribute. In short:

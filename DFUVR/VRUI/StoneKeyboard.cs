@@ -151,6 +151,8 @@ namespace DFUVR
                 isActive: isShift ? () => shift : (System.Func<bool>)null, keepOpen: true);
             Layout(entry.rect, x * U, y * U, width * U, KeySize * U);
             entry.block.SolidSides = true;
+            // Back, Del and the arrows go on while held, like a real keyboard's
+            entry.repeat = key == "Back" || key == "Delete" || key == "Left" || key == "Right";
             // A dark bevel round the stone (flat; in 3D the chamfer does that), then the label
             GameObject edge = AddFrame(entry.art.rectTransform, new Color(0f, 0f, 0f, 0.55f), U);
             edge.transform.SetAsLastSibling();

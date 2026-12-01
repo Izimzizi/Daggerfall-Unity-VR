@@ -69,7 +69,12 @@ namespace DFUVR
         public static string rThumbStickHorizontal = "Axis4";
         public static string rThumbStickVertical = "Axis5";
         public static string placeholder=null;
+        // The first-start welcome is still to be shown (Settings.txt line 5; VRSettingsWindow.Welcoming)
         public static bool fStartMenu = false;
+        // The VR rig's scale (Settings.txt line 13): above 1 the player is bigger, so their eyes reach the
+        // character's while their feet stay on the floor (ControllerPatch.FitToCharacter)
+        public static float worldScale = 1f;
+        public const float MinWorldScale = 0.6f, MaxWorldScale = 1.6f;
 
         public static Camera mainCamera;
         public static Camera uiCamera;
@@ -100,16 +105,7 @@ namespace DFUVR
         public static bool started;
 
         public static int debugInt;
-        public static GameObject fSpawnMenu;
         public static int controllerAmount;
-        public static GameObject cMenu0;
-        public static GameObject mMenu;
-        public static GameObject cMenu1;
-        public static GameObject cMenu2;
-        public static GameObject cMenu3;
-        public static GameObject fSpawnDoneButton;
-        public static Text turnOptionsText;
-        public static Text handOptionsText;
         public static int calibrationInt;
         public static bool smoothTurn;
         public static bool noTurn;
@@ -213,7 +209,7 @@ namespace DFUVR
 
 
                 }
-                //set the refresh rate of the game to the refresh rate specified in settings.txt
+                // Settings.txt's refresh rate is only the fallback for when the headset reports none (HeadsetRate)
                 float targetTimeStep;
                 try 
                 {
@@ -249,8 +245,8 @@ namespace DFUVR
                     placeholder = null;
 
                 }
-                Time.fixedDeltaTime = targetTimeStep;
-                Plugin.LoggerInstance.LogInfo(Time.fixedDeltaTime);
+                HeadsetRate.Fallback = 1f / targetTimeStep;
+                HeadsetRate.Apply();
 
                 string rawLine3 = lines[3].Trim();
                 Plugin.LoggerInstance.LogInfo(rawLine3);
@@ -287,6 +283,11 @@ namespace DFUVR
                 if (lines.Length > 12 && !string.IsNullOrEmpty(lines[12].Trim()))
                     ItemVoxels.Options = lines[12];
                 Plugin.LoggerInstance.LogInfo("3D items: " + ItemVoxels.Options);
+                float parsedScale;
+                if (lines.Length > 13 && float.TryParse(lines[13].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsedScale)
+                    && parsedScale >= MinWorldScale && parsedScale <= MaxWorldScale)
+                    worldScale = parsedScale;
+                Plugin.LoggerInstance.LogInfo("World scale: " + worldScale.ToString("0.00", CultureInfo.InvariantCulture));
 
 
             }
@@ -300,16 +301,16 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 13)
+            if (lines.Length < 14)
             {
-                string[] padded = new string[13];
+                string[] padded = new string[14];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
             string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
                 TurnSetting, toggleRun ? "true" : "false",
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
-                Panel3D.On ? "true" : "false", ItemVoxels.Options };
+                Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture) };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -327,20 +328,47 @@ namespace DFUVR
             string[] lines = ReadSettingsLines(filePath);
 
             lines[0] = string.Format(CultureInfo.InvariantCulture,"{0}", Var.heightOffset);//Var.heightOffset.ToString();
-            lines[3] = string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", Var.sphereObject.transform.localPosition.x, Var.sphereObject.transform.localPosition.y, Var.sphereObject.transform.localPosition.z);//Var.sphereObject.transform.localPosition.ToString();//Var.sheathOffset.ToString();
+            if (Var.sphereObject != null)
+                lines[3] = string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", Var.sphereObject.transform.localPosition.x, Var.sphereObject.transform.localPosition.y, Var.sphereObject.transform.localPosition.z);//Var.sphereObject.transform.localPosition.ToString();//Var.sheathOffset.ToString();
             lines[4] = connectedJoysticks.ToString();
             lines[10] = laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture);
+            lines[13] = worldScale.ToString("0.###", CultureInfo.InvariantCulture);
 
             File.WriteAllLines(filePath, lines);
         }
 
-        // Saves the options the VR settings window changes: turning, toggle run, 3D menus and how items show (line 9 is written back as it is)
+        // Switches the main hand while playing: which hand is dominant (VRControls), which hand's label the
+        // sheath and body slots check, and which hand activates (PlayerActivate's camera); the laser
+        // already follows each hand. Saved straight away.
+        public static void SetMainHand(bool left)
+        {
+            leftHanded = left;
+            if (rightHand != null && leftHand != null)
+            {
+                HandLabel rightLabel = rightHand.GetComponent<HandLabel>(), leftLabel = leftHand.GetComponent<HandLabel>();
+                if (rightLabel != null) rightLabel.rightHand = !left;
+                if (leftLabel != null) leftLabel.rightHand = left;
+                GameObject main = left ? leftHand : rightHand;
+                if (handCam == null || handCam.gameObject != main)
+                {
+                    if (handCam != null) UnityEngine.Object.Destroy(handCam);
+                    handCam = main.AddComponent<Camera>();
+                    handCam.stereoTargetEye = StereoTargetEyeMask.None;
+                }
+            }
+            SaveOptions();
+            Plugin.LoggerInstance.LogInfo("Main hand: " + (left ? "left" : "right"));
+        }
+
+        // Saves the options the VR settings window changes: first-start done, main hand, turning, toggle run, 3D menus and how items show (line 9 is written back as it is)
         public static void SaveOptions()
         {
             try
             {
                 string filePath = Path.Combine(Paths.PluginPath, "Settings.txt");
                 string[] lines = ReadSettingsLines(filePath);
+                lines[5] = fStartMenu ? "true" : "false";
+                lines[6] = leftHanded ? "left" : "right";
                 lines[7] = TurnSetting;
                 lines[8] = toggleRun ? "true" : "false";
                 lines[11] = Panel3D.On ? "true" : "false";

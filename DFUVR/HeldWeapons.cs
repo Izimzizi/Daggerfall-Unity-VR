@@ -107,6 +107,10 @@ namespace DFUVR
             Var.offHandWeaponObject = null;
             Var.currentWeaponName = null;
             backGrips.Clear();
+            foreach (GameObject piece in gear)
+                if (piece != null) Object.Destroy(piece);
+            gear.Clear();
+            hipGear = 0;
             if (Hands.rHand != null) Hands.rHand.SetActive(true);
             if (Hands.lHand != null) Hands.lHand.SetActive(true);
         }
@@ -125,8 +129,6 @@ namespace DFUVR
             shownLeft = left;
             shownShield = shield;
             shownSheathed = sheathed;
-            if (Var.sheathObject != null)
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = true;
 
             // Slot to hand: right slot in the main hand, left slot in the off hand; a bow in the off hand
             VRHand main = VRControls.Dominant, off = VRControls.OffHand;
@@ -153,9 +155,11 @@ namespace DFUVR
             }
 
             Var.currentWeaponName = inMain != null ? inMain.LongName : inOff != null ? inOff.LongName : null;
-            // The 3D scabbard doesn't go with pixel weapons
-            if (Var.sheathObject != null && inMain != null && SpriteWeapon.Supports(inMain))
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = false;
+            // Scabbards and belt loops, drawn or not
+            AddGear(inMain, false);
+            AddGear(inOff, true);
+            if (Var.body == null && (inMain != null || inOff != null))
+                waitingForBody = true;
 
             if (shield != null && inOff == null)
                 Var.offHandWeaponObject = sheathed ? StowShield(shield) : HoldShield(shield, off);
@@ -266,39 +270,74 @@ namespace DFUVR
                 collider.enabled = false;
             stowed.transform.SetParent(body, false);
 
+            PlaceStowed(stowed.transform, item, stowed.GetComponent<MeshFilter>().sharedMesh, offHandSide, true);
+            return stowed;
+        }
+
+        // Hanging at the hip: hilt up at the sheath, blade down and a little back, the flat facing out
+        public static readonly Quaternion HipRotation = HipTurn();
+        static Quaternion HipTurn()
+        {
+            Vector3 tip = new Vector3(0f, -1f, -0.35f).normalized;
+            return Quaternion.LookRotation(tip, Vector3.Cross(tip, Vector3.right));
+        }
+
+        // Where a put-away weapon (or its scabbard or belt loop, in the same frame) goes on the body (its
+        // parent): bows and long weapons across the back, the rest at the sheath, following it (FollowSheath)
+        // with the off hand's on the other hip. Returns whether it's at the hip.
+        static bool PlaceStowed(Transform stowed, DaggerfallUnityItem item, Mesh mesh, bool offHandSide, bool isWeapon)
+        {
             // The main hand's side: the shoulder a weapon on the back is drawn over
             float mainSide = VRControls.Dominant == VRHand.Right ? 1f : -1f;
-            Mesh mesh = stowed.GetComponent<MeshFilter>().sharedMesh;
             bool isBow = IsBow(item);
-            float length = isBow ? mesh.bounds.size.y : mesh.bounds.max.z;   // melee: from the grip to the tip
+            float length = mesh == null ? 0f : isBow ? mesh.bounds.size.y : mesh.bounds.max.z;   // melee: from the grip to the tip
             if (isBow)
             {
                 // Across the back, upper limb over the main hand's shoulder, string against the back
                 Vector3 along = new Vector3(mainSide * 0.6f, 1f, 0f).normalized;
-                stowed.transform.localPosition = BowOnBack;
-                stowed.transform.localRotation = Quaternion.LookRotation(Vector3.back, along);
+                stowed.localPosition = BowOnBack;
+                stowed.localRotation = Quaternion.LookRotation(Vector3.back, along);
+                return false;
             }
-            else if (length >= BackCarryLength)
+            if (length >= BackCarryLength)
             {
                 // Across the back, grip over the main hand's shoulder, the flat against the back
                 Vector3 tip = new Vector3(-mainSide * 0.5f, -1f, 0f).normalized;
                 Vector3 grip = BackGrip;
                 grip.x *= mainSide;
-                stowed.transform.localPosition = grip;
-                stowed.transform.localRotation = Quaternion.LookRotation(tip, Vector3.Cross(tip, Vector3.forward));
-                backGrips.Add(stowed.transform);
+                stowed.localPosition = grip;
+                stowed.localRotation = Quaternion.LookRotation(tip, Vector3.Cross(tip, Vector3.forward));
+                if (isWeapon)
+                    backGrips.Add(stowed);
+                return false;
             }
-            else
-            {
-                // At the hip, hilt up at the sheath, blade down and a little back, the flat facing out
-                Vector3 at = Var.sphereObject != null ? body.InverseTransformPoint(Var.sphereObject.transform.position) : new Vector3(-0.15f, 0.1f, 0f);
-                if (offHandSide)
-                    at.x = -at.x;
-                Vector3 tip = new Vector3(0f, -1f, -0.35f).normalized;
-                stowed.transform.localPosition = at;
-                stowed.transform.localRotation = Quaternion.LookRotation(tip, Vector3.Cross(tip, Vector3.right));
-            }
-            return stowed;
+            FollowSheath follow = stowed.gameObject.AddComponent<FollowSheath>();
+            follow.offSide = offHandSide;
+            follow.Place();
+            stowed.localRotation = HipRotation;
+            return true;
+        }
+
+        // What stays on the body whether the weapon is drawn or not: a blade's scabbard, or a belt loop for
+        // anything else, where the weapon hangs when put away
+        static readonly System.Collections.Generic.List<GameObject> gear = new System.Collections.Generic.List<GameObject>();
+        static int hipGear;
+
+        // Something hangs at the hip (SheathPlacer shows a belt loop when nothing does)
+        public static bool HasHipGear { get { return hipGear > 0; } }
+
+        static void AddGear(DaggerfallUnityItem item, bool offHandSide)
+        {
+            Transform body = Var.body != null ? Var.body.transform : null;
+            if (item == null || body == null || !SpriteWeapon.Supports(item) || IsBow(item))
+                return;
+            GameObject piece = SpriteWeapon.IsBlade(item) ? SpriteWeapon.CreateScabbard(item) : SpriteWeapon.CreateBeltLoop();
+            if (piece == null)
+                return;
+            piece.transform.SetParent(body, false);
+            if (PlaceStowed(piece.transform, item, SpriteWeapon.WeaponMesh(item), offHandSide, false))
+                hipGear++;
+            gear.Add(piece);
         }
 
         // The plugin's own 3D models, for anything without pixel art
@@ -323,7 +362,6 @@ namespace DFUVR
                 held.transform.SetParent(Var.sheathObject.transform);
                 held.transform.localPosition = handObject.sheatedPositionOffset;
                 held.transform.localRotation = handObject.sheatedRotationOffset;
-                Var.sheathObject.GetComponent<MeshRenderer>().enabled = handObject.renderSheated;
             }
             else
             {

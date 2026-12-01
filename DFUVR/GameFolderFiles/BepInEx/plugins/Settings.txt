@@ -3,7 +3,7 @@
 Oculus/Meta
 -0.1195223,0.07885736,-0.02833132
 0
-false
+true
 right
 snap
 true
@@ -11,3 +11,4 @@ true
 0
 true
 shadow,sway,shading
+1

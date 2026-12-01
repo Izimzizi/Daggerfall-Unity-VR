@@ -41,12 +41,12 @@ namespace DFUVR
         [HarmonyPrefix]
         static void Prefix(InputManager __instance)
         {
-            if (ControllerPatch.isChanging || Var.climbingMotor == null)
+            if (Var.climbingMotor == null)
                 return;
 
             List<Actions> currentActions = currentActionsRef(__instance);
 
-            bool noInventory = WeaponFit.BlocksInventory;   // B cancels adjusting the weapon fit
+            bool noInventory = WeaponFit.BlocksInventory || SheathPlacer.BlocksInventory;   // B cancels adjusting the weapon fit
             foreach (KeyValuePair<VRAction, Actions> pair in heldActions)
                 if (VRControls.Get(pair.Key) && !(noInventory && pair.Key == VRAction.Inventory))
                     currentActions.Add(pair.Value);
@@ -78,6 +78,8 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(ref bool __result)
         {
+            // B mustn't close the title menu's window hidden under the first-start welcome
+            if (VRSettingsWindow.Welcoming) { __result = false; return; }
             __result |= VRControls.Down(VRAction.MenuBack);
         }
     }

@@ -70,7 +70,7 @@ namespace DFUVR
             }
             lastTickFrame = Time.frameCount;
 
-            bool adjusting = WeaponFit.Adjusting || VRSettingsWindow.Blocking;   // adjusting the weapon fit and the VR settings window use grip
+            bool adjusting = WeaponFit.Adjusting || VRSettingsWindow.Blocking || SheathPlacer.Active;   // adjusting the weapon fit and the VR settings window use grip
             bool canTouch = !adjusting && !VRUIInput.IsUIOpen() && !PhysicalClimbing.Engaged && !WorldMenu.AnyOpen && !NonTouchSpellReady()
                 && Var.VRCamera != null && GameManager.Instance.PlayerActivate != null;
 

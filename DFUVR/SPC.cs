@@ -178,7 +178,8 @@ namespace DFUVR
             }
 
             VRUIInput.Poll();
-            bool quickMenu = WorldMenu.AnyOpen && !VRUIInput.IsUIOpen();
+            // The first-start welcome stays over the title menu's window, which is put away meanwhile
+            bool quickMenu = WorldMenu.AnyOpen && (!VRUIInput.IsUIOpen() || VRSettingsWindow.Welcoming);
             // The keyboard under a window is a world menu too: the dominant hand points at it when the
             // active hand's laser isn't on the window
             bool keyboard = !quickMenu && WorldMenu.Hovering && !VRUIInput.Active;
@@ -195,13 +196,7 @@ namespace DFUVR
             bool poking = false;
             Vector3 hitPoint = Vector3.zero;
 
-            if (Var.fStartMenu)
-            {
-                hit = RaycastUGUI(origin, direction, out hitPoint);
-                if (clicked)
-                    ClickSetupMenu(origin, direction);
-            }
-            else if (quickMenu || keyboard)
+            if (quickMenu || keyboard)
             {
                 // The quick menu, the VR settings window and the keyboard handle their own clicks
                 if (WorldMenu.Hovering)
@@ -230,7 +225,7 @@ namespace DFUVR
                     ClickUGUIButton(origin, direction);
             }
 
-            bool visible = Var.fStartMenu || !Var.isCalibrated || VRUIInput.IsUIOpen() || quickMenu;
+            bool visible = !Var.isCalibrated || VRUIInput.IsUIOpen() || quickMenu;
             if (visible)
                 PokeUGUIButtons();
             lineRenderer.enabled = visible && !poking;
@@ -331,25 +326,6 @@ namespace DFUVR
                 {
                     button.onClick.Invoke();
                     return;
-                }
-            }
-        }
-
-        void ClickSetupMenu(Vector3 origin, Vector3 direction)
-        {
-            foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))
-            {
-                Button button = hit.collider.gameObject.GetComponent<Button>();
-                if (button != null)
-                {
-                    button.onClick.Invoke();
-                    continue;
-                }
-                Dropdown dropdown = hit.collider.gameObject.GetComponent<Dropdown>();
-                if (dropdown != null)
-                {
-                    dropdown.value = (dropdown.value + 1) % dropdown.options.Count;
-                    dropdown.RefreshShownValue();
                 }
             }
         }

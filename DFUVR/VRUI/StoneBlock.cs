@@ -39,9 +39,26 @@ namespace DFUVR
         // The stone textures: one stone pixel per Daggerfall pixel of the menus
         public const int TextureWidth = 512, TextureHeight = 256;
         public const float BackBrightness = 0.6f;
+        // Plain stone in a game window's face (StoneAreas, and Panel3D's floors under shrunk keys), as bright
+        // as the window's own stone pictures (MAIN02I0's stone is a little darker than INVE00I0's)
+        public const float FaceStoneBrightness = 1.08f;
+        static Material faceStone;
+        public static Material FaceStone
+        {
+            get
+            {
+                if (faceStone == null)
+                {
+                    Shader shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                    faceStone = new Material(shader) { name = "DFUVR Face Stone" };
+                    faceStone.mainTexture = DFArt.StoneSlab(TextureWidth, TextureHeight, FaceStoneBrightness);
+                }
+                return faceStone;
+            }
+        }
         // Faces looking up, left, right and down
         static readonly float[] SideBrightness = { 0.8f, 0.68f, 0.45f, 0.34f };
-        const int Up = 1, Left = 2, Right = 3, Down = 4, Face = 5;
+        const int Up = 1, Left = 2, Right = 3, Down = 4, Face = 5, Plain = 6;
 
         static Material[] materials;
 
@@ -52,9 +69,14 @@ namespace DFUVR
         float pixelSize, land, depth = -1f, raise = -1f, wellChamfer = -1f, edgeChamfer = -1f;
         Rect built, faceUV;
         readonly List<Rect> builtWells = new List<Rect>();
+        // Parts of the plate that are plain stone even when its face shows a material (the game's window):
+        // round shrunk keys (Panel3D), so none of their button's picture shows on the plate. Set by the owner
+        // before SetSurface; may be null.
+        public List<Rect> StoneAreas;
+        readonly List<Rect> builtStone = new List<Rect>();
         readonly List<Vector3> vertices = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
-        readonly List<int>[] triangles = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+        readonly List<int>[] triangles = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
         readonly List<float> xs = new List<float>(), ys = new List<float>();
         readonly List<Rect> openings = new List<Rect>();
         readonly List<float> wellChamfers = new List<float>();
@@ -102,9 +124,10 @@ namespace DFUVR
         void UpdateMaterials()
         {
             Material[] stone = Materials();
-            Material[] all = new Material[6];
+            Material[] all = new Material[7];
             for (int i = 0; i < 5; i++) all[i] = stone[i];
             all[Face] = faceMaterial != null ? faceMaterial : stone[0];
+            all[Plain] = FaceStone;
             meshRenderer.sharedMaterials = all;
         }
 
@@ -157,7 +180,13 @@ namespace DFUVR
                 r == built && uvRect == faceUV && wellCount == builtWells.Count;
             for (int i = 0; same && i < wellCount; i++)
                 same = wells[i] == builtWells[i];
+            int stoneCount = StoneAreas != null ? StoneAreas.Count : 0;
+            same &= stoneCount == builtStone.Count;
+            for (int i = 0; same && i < stoneCount; i++)
+                same = StoneAreas[i] == builtStone[i];
             if (same) return;
+            builtStone.Clear();
+            if (StoneAreas != null) builtStone.AddRange(StoneAreas);
             this.depth = depth;
             this.raise = raise;
             this.wellChamfer = wellChamfer;
@@ -244,6 +273,11 @@ namespace DFUVR
                 xs.Add(Mathf.Clamp(o.xMin, x0, x1)); xs.Add(Mathf.Clamp(o.xMax, x0, x1));
                 ys.Add(Mathf.Clamp(o.yMin, y0, y1)); ys.Add(Mathf.Clamp(o.yMax, y0, y1));
             }
+            foreach (Rect s in builtStone)
+            {
+                xs.Add(Mathf.Clamp(s.xMin, x0, x1)); xs.Add(Mathf.Clamp(s.xMax, x0, x1));
+                ys.Add(Mathf.Clamp(s.yMin, y0, y1)); ys.Add(Mathf.Clamp(s.yMax, y0, y1));
+            }
             xs.Sort(); ys.Sort();
             for (int i = 0; i + 1 < xs.Count; i++)
             {
@@ -258,7 +292,10 @@ namespace DFUVR
                     foreach (Rect w in openings)
                         if (w.Contains(centre)) { inWell = true; break; }
                     if (inWell) continue;
-                    PlateCell(xa, xb, ya, yb, z);
+                    bool stone = false;
+                    foreach (Rect s in builtStone)
+                        if (s.Contains(centre)) { stone = true; break; }
+                    PlateCell(xa, xb, ya, yb, z, stone);
                 }
             }
 
@@ -297,8 +334,14 @@ namespace DFUVR
         }
 
         // One cell of the plate's face: stone, or the face material at the matching place of its UV rect
-        void PlateCell(float xa, float xb, float ya, float yb, float z)
+        void PlateCell(float xa, float xb, float ya, float yb, float z, bool stone)
         {
+            if (faceMaterial != null && stone)
+            {
+                Quad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(xa, yb, z), Vector3.back,
+                    UV(xa, ya), UV(xb, ya), UV(xb, yb), UV(xa, yb), Plain);
+                return;
+            }
             if (faceMaterial == null)
             {
                 Quad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(xa, yb, z), Vector3.back,

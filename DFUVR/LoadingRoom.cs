@@ -146,11 +146,11 @@ namespace DFUVR
             if (tracking != null && placeUntil > 0f)
             {
                 PlaceAroundHead();
-                if (Time.realtimeSinceStartup >= placeUntil)
+                if (centred && Time.realtimeSinceStartup >= placeUntil)
                 {
                     placeUntil = 0f;
-                    Plugin.LoggerInstance.LogInfo("Loading room placed: floor (the character's feet) at " + transform.localPosition.y.ToString("0.00") + " m in VRParent, "
-                        + "head at " + (Var.VRCamera != null ? Var.VRCamera.transform.localPosition.y.ToString("0.00") : "?") + " m");
+                    Plugin.LoggerInstance.LogInfo("Loading room settled: floor at " + transform.position.y.ToString("0.00") + " m, "
+                        + "head at " + (Var.VRCamera != null ? Var.VRCamera.transform.position.y.ToString("0.00") : "?") + " m");
                 }
             }
         }
@@ -209,6 +209,28 @@ namespace DFUVR
         // Where the character's feet are: DFU keeps its eye camera, which the VR head is calibrated to, above
         // them, so this is the floor in game too. The tracking origin isn't always the real floor (seated or
         // standing-without-floor tracking puts it at the head).
+        // How far a standing character's eyes are above its feet: DFU's flat camera above the controller's bottom
+        static float EyeHeight()
+        {
+            const float Default = 1.6f;
+            GameManager gm = GameManager.HasInstance ? GameManager.Instance : null;
+            if (gm == null || gm.MainCamera == null || !TryGetFeet(out float feet))
+                return Default;
+            float eye = gm.MainCamera.transform.position.y - feet;
+            return eye > 1f && eye < 2.2f ? eye : Default;
+        }
+
+        // The cellar's floor (world y) and the eye height it was placed for, while it's up and placed
+        public static bool TryGetFloor(out float floor, out float eye)
+        {
+            floor = eye = 0f;
+            if (current == null || !current.centred)
+                return false;
+            floor = current.transform.position.y;
+            eye = EyeHeight();
+            return true;
+        }
+
         static bool TryGetFeet(out float y)
         {
             y = 0f;
@@ -243,21 +265,30 @@ namespace DFUVR
             // Centred on the head and turned to where it looks once, as soon as the head is tracked (an untracked
             // head sits at the origin looking ahead); after that it stays put, so turning the head looks round the
             // room. Only the floor keeps following the character's feet while the placement lasts.
+            // The floor goes a standing character's eye height below the tracked head, not at the character's
+            // feet: a seated player, or a SteamVR floor in the wrong place, would otherwise have their head below
+            // the floor. Set Height and calibration move VRParent, and the room with it, so it stays right.
             if (!centred)
             {
                 Vector3 local = head.transform.localPosition;
                 Quaternion turn = head.transform.localRotation;
-                if (local.sqrMagnitude < 1e-6f && Quaternion.Angle(turn, Quaternion.identity) < 0.01f)
+                // An untracked head sits exactly at the origin; wait for its position, and for the rig to be
+                // recentred on it (Recenter), so the room is round the player and faces the character's way
+                if (local.sqrMagnitude < 1e-6f || !Recenter.Done)
                     return;
                 Vector3 forward = turn * Vector3.forward;
                 forward.y = 0f;
-                transform.localPosition = new Vector3(local.x, transform.localPosition.y, local.z);
+                transform.localPosition = new Vector3(local.x, local.y - EyeHeight(), local.z);
                 if (forward.sqrMagnitude > 1e-4f)
                     transform.localRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
                 centred = true;
+                Plugin.LoggerInstance.LogInfo("Loading room placed round the head: head " + local.y.ToString("0.00")
+                    + " m in VRParent, floor " + EyeHeight().ToString("0.00") + " m below it");
+                // From now on it stays where it is in the world, like the game's world: changing the height
+                // (calibration, Set Height, Match Floor) moves VRParent and the player against its floor
+                if (tracking.parent != null)
+                    transform.SetParent(tracking.parent, true);
             }
-            if (TryGetFeet(out float feet))
-                transform.localPosition = new Vector3(transform.localPosition.x, feet - tracking.position.y, transform.localPosition.z);
         }
 
         static Light AddLight(Transform parent, Vector3 position, Color color, float intensity, float range)
@@ -387,7 +418,11 @@ namespace DFUVR
     [HarmonyPatch(typeof(StartGameBehaviour), "NewCharacterCleanup")]
     class LoadingRoomNewCharacterPatch
     {
-        static void Postfix() { LoadingRoom.NewCharacterStarted(); }
+        static void Postfix()
+        {
+            LoadingRoom.NewCharacterStarted();
+            Recenter.Apply("new character");
+        }
     }
 
     [HarmonyPatch(typeof(StartGameBehaviour), "StartTitleMenuFromDeath")]

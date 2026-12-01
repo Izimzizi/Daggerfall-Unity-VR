@@ -57,6 +57,10 @@ namespace DFUVR
             sheath.transform.localRotation = Quaternion.identity;
 
             sheathOB = sheath;
+            // The old 3D scabbard isn't shown: pixel weapons have their own (HeldWeapons, SpriteWeapon.CreateScabbard).
+            // It stays as the place 3D fallback weapons hang from.
+            foreach (Renderer renderer in sheath.GetComponentsInChildren<Renderer>(true))
+                renderer.enabled = false;
             //GameObject sheath = new GameObject("Sheath");
             //sheath.transform.parent = sphere.transform;
             //sheath.transform.localRotation = Quaternion.identity;
@@ -66,6 +70,8 @@ namespace DFUVR
 
             //sphere.transform.localPosition = sphere.transform.parent.InverseTransformPoint(Var.sheathOffset);
             sphere.transform.localPosition = Var.sheathOffset;
+            // A belt round the waist, at the sheath's height (Belt.cs)
+            Belt.Create(sphere.transform.parent);
 
         }
         //this will handle all interaction with the Sheath
@@ -73,7 +79,7 @@ namespace DFUVR
         void Update()
         {
             // Weapon hand grip draws or sheathes once per grab (not while a menu is open: grip moves the panel)
-            if (VRUIInput.IsUIOpen() || WeaponFit.Adjusting || VRSettingsWindow.Blocking) { alreadyGripped = true; return; }
+            if (VRUIInput.IsUIOpen() || WeaponFit.Adjusting || VRSettingsWindow.Blocking || SheathPlacer.Active) { alreadyGripped = true; return; }
             gripFlag = VRControls.Grip(VRControls.Dominant);
             if (!gripFlag) { alreadyGripped = false; }
             // At the sheath, or at the grip of a weapon on the back
