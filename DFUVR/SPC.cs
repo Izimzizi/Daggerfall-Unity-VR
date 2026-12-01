@@ -8,7 +8,7 @@ namespace DFUVR
     // (the last one whose trigger was pressed); the quick menu and VR settings window always use the dominant hand.
     // Only the active laser is drawn: a soft beam that ends at what it hits, with a dot there.
     // DFU windows get their input from VRUIInput/UIInputPatches; this class handles the uGUI
-    // objects (VR keyboard, first-start setup menu) through their colliders.
+    // objects (first-start setup menu) through their colliders.
     public class SPC : MonoBehaviour
     {
         // Pointing poses per hand: children of the tracked controllers, at SteamVR's "tip" pose
@@ -122,6 +122,8 @@ namespace DFUVR
             dotMaterial = new Material(TransparentShader());
             dotMaterial.mainTexture = MakeDotTexture(64);
             dotMaterial.color = DotColor;
+            // Over the 3D panel's raised buttons (Panel3D, queue 3001), which it sits behind
+            dotMaterial.renderQueue = 3003;
             MeshRenderer renderer = dotObject.GetComponent<MeshRenderer>();
             renderer.material = dotMaterial;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -177,10 +179,13 @@ namespace DFUVR
 
             VRUIInput.Poll();
             bool quickMenu = WorldMenu.AnyOpen && !VRUIInput.IsUIOpen();
-            VRHand hand = quickMenu ? VRControls.Dominant : VRUIInput.ActiveHand;
+            // The keyboard under a window is a world menu too: the dominant hand points at it when the
+            // active hand's laser isn't on the window
+            bool keyboard = !quickMenu && WorldMenu.Hovering && !VRUIInput.Active;
+            VRHand hand = quickMenu || keyboard ? VRControls.Dominant : VRUIInput.ActiveHand;
             Transform pointer = tips[(int)hand];
 
-            // Press edges only, so held buttons don't repeat keyboard keys every frame
+            // Press edges only, so held buttons don't repeat every frame
             bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);
             bool pressed = VRControls.TriggerHeld(hand);
 
@@ -196,9 +201,9 @@ namespace DFUVR
                 if (clicked)
                     ClickSetupMenu(origin, direction);
             }
-            else if (quickMenu)
+            else if (quickMenu || keyboard)
             {
-                // The quick menu and the VR settings window handle their own clicks
+                // The quick menu, the VR settings window and the keyboard handle their own clicks
                 if (WorldMenu.Hovering)
                 {
                     hit = true;
@@ -257,7 +262,7 @@ namespace DFUVR
             }
         }
 
-        // Fingertip press on uGUI buttons with colliders (VR keyboard, panel bar, setup menu).
+        // Fingertip press on uGUI buttons with colliders (panel bar, setup menu).
         // Clicks once when a fingertip enters a button; it has to leave before it can click again.
         readonly Collider[] pokeOverlap = new Collider[8];
         readonly Collider[] pokedButton = new Collider[2];
@@ -299,7 +304,7 @@ namespace DFUVR
             }
         }
 
-        // Nearest uGUI Button or Dropdown carrying a BoxCollider (VR keyboard, setup menu)
+        // Nearest uGUI Button or Dropdown carrying a BoxCollider (panel bar, setup menu)
         bool RaycastUGUI(Vector3 origin, Vector3 direction, out Vector3 point)
         {
             point = Vector3.zero;
@@ -316,7 +321,7 @@ namespace DFUVR
             return best < float.MaxValue;
         }
 
-        // VR keyboard keys carry BoxColliders (see Var.InitKeyboard)
+        // uGUI buttons carrying BoxColliders (panel bar)
         void ClickUGUIButton(Vector3 origin, Vector3 direction)
         {
             foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))

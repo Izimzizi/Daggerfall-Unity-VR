@@ -91,7 +91,7 @@ namespace DFUVR
 
             // A pause (game paused under a window) or an open window / weapon-fit adjusting: hang still, and
             // don't read the grip changes made meanwhile as letting go
-            bool frozen = VRUIInput.IsUIOpen() || WeaponFit.Adjusting;
+            bool frozen = VRUIInput.IsUIOpen() || WeaponFit.Adjusting || VRSettingsWindow.Blocking;
             bool resumed = lastStepTime >= 0 && Time.unscaledTime - lastStepTime > 0.25f;
             lastStepTime = Time.unscaledTime;
             if (frozen || resumed || frozenLast)

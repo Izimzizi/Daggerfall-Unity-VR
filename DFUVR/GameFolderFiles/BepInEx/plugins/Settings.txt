@@ -9,3 +9,5 @@ snap
 true
 1440
 0
+true
+shadow,sway,shading

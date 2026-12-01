@@ -24,10 +24,27 @@ namespace DFUVR
         static Button lastClicked;
         static float lastClickedAt;
 
+        // Clicked within the last moment (Panel3D sinks its key for it too)
+        internal static bool RecentlyClicked(Button button)
+        {
+            return button == lastClicked && Time.unscaledTime - lastClickedAt < AfterClickSeconds;
+        }
+
         internal static void Clicked(Button button)
         {
             lastClicked = button;
             lastClickedAt = Time.unscaledTime;
+        }
+
+        static AudioClip clickClip;
+
+        // Daggerfall's button "thonk" (the inventory's), for the world menus
+        internal static void PlayClick()
+        {
+            DaggerfallUI ui = VRUIInput.TrackedUI;
+            if (ui == null) return;
+            try { ui.PlayOneShot(DaggerfallWorkshop.SoundClips.ButtonClick); }
+            catch (System.Exception e) { Plugin.LoggerInstance.LogWarning("Click sound: " + e.Message); }
         }
 
         [HarmonyPostfix]
@@ -35,6 +52,14 @@ namespace DFUVR
         {
             if (!__instance.Enabled)
                 return;
+            // Every game button clicks like the inventory's; buttons with a sound of their own keep it
+            if (__instance.ClickSound == null)
+            {
+                if (clickClip == null && VRUIInput.TrackedUI != null)
+                    clickClip = VRUIInput.TrackedUI.GetAudioClip(DaggerfallWorkshop.SoundClips.ButtonClick);
+                if (clickClip != null)
+                    __instance.ClickSound = clickClip;
+            }
             bool pressed = (__instance.MouseOverComponent && leftHeld(__instance)) ||
                 (__instance == lastClicked && Time.unscaledTime - lastClickedAt < AfterClickSeconds);
             if (!pressed)

@@ -504,6 +504,10 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(UserInterfaceManager __instance)
         {
+            // Title menu: no VR rig, and PushPatch doesn't count its windows either. Parking the panel
+            // here would hide the startup menu when a window over it (Mods, Settings) closes.
+            if (GameObject.Find("VRParent") == null)
+                return;
             Var.activeWindowCount--;
             //Plugin.LoggerInstance.LogInfo(Var.activeWindowCount);
             if (Var.activeWindowCount < 2)

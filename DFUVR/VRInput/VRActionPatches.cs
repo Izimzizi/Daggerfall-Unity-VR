@@ -59,7 +59,8 @@ namespace DFUVR
                 GameManager.Instance.PlayerActivate.NextInteractionMode();
 
             // Main-hand grip activates, except while that hand holds the wall when climbing (PhysicalClimbing)
-            bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting;   // adjusting the weapon fit uses grip
+            // Adjusting the weapon fit and the VR settings window use grip
+            bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting && !VRSettingsWindow.Blocking;
             bool climbingHold = PhysicalClimbing.Engaged && PhysicalClimbing.Holding(VRControls.Dominant);
             if (grip && !climbingHold)
                 currentActions.Add(Actions.ActivateCenterObject);

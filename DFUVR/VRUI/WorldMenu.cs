@@ -7,8 +7,12 @@ using static DaggerfallWorkshop.Game.InputManager;
 namespace DFUVR
 {
     // A world-space uGUI panel of buttons that the dominant hand's laser points at (trigger clicks)
-    // or its fingertip pokes. Base of the wrist quick menu (QuickMenu) and the VR settings window
-    // (VRSettingsWindow).
+    // or its fingertip pokes (either fingertip on menus with BothHands). Base of the wrist quick menu
+    // (QuickMenu), the VR settings window (VRSettingsWindow) and the stone keyboard (StoneKeyboard).
+    //
+    // With 3D menus on (Panel3D.On) picture tiles are blocks (Block3D) standing out of the menu: a
+    // fingertip pushes one down under it and it clicks when it bottoms out; a click with the laser
+    // sinks it.
     //
     // Hit testing is a ray-vs-plane test against the button rects, not physics colliders,
     // so arrows, the stand-up check and the weapon never interact with it.
@@ -42,8 +46,15 @@ namespace DFUVR
             // light it up: the laser's dot, or the poke ring, shows where it points.
             public Image background;
             public RawImage art;
+            public Block3D block;
+            // Clips the flat picture while it's shifted pressed in; off for 3D blocks, whose sides lie on
+            // the clip edge and would flicker in and out
+            public RectMask2D mask;
             public GameObject frame, pressedShade;
             public float pressedUntil;
+            // 3D: how far the tile stands out (metres), and whether a fingertip is pushing it
+            public float height;
+            public bool touched;
             public string tooltip;
             public Action onClick;
             public Func<bool> isActive;
@@ -60,9 +71,21 @@ namespace DFUVR
         const float PokeRingSize = 0.012f;
         static Sprite ringSprite;
 
+        // 3D tiles, in metres (like Panel3D's keys)
+        const float TileHeight = 0.006f;
+        const float SmallTileHeight = 0.004f;
+        const float SmallTileSize = 0.015f;
+        const float TileMinHeight = 0.0012f;
+        // Seconds for a laser press or release to travel
+        const float TileSpeed = 0.05f;
+
         static readonly List<WorldMenu> all = new List<WorldMenu>();
 
         protected readonly List<Entry> entries = new List<Entry>();
+        // How far in front of the menu's plane its surface is (metres): the laser's dot sits on it
+        protected float SurfaceLift;
+        // If above zero, how far 3D tiles stand out (metres) instead of the default, e.g. above a raised plate
+        protected float MaxTileHeight;
         protected RectTransform panel;
         protected Font font;
 
@@ -73,6 +96,11 @@ namespace DFUVR
         static bool pokeClicked;
         static bool poking;
         static float lastPokeDepth = float.MaxValue;
+        // The off hand's fingertip, on menus that take both hands (BothHands)
+        static WorldMenu offMenu;
+        static Entry offEntry;
+        static bool offClicked;
+        static float lastOffDepth = float.MaxValue;
         const float PokeReach = 0.06f;
         const float PokeBehind = 0.04f;
         const float LaserRange = 3f;
@@ -167,24 +195,29 @@ namespace DFUVR
             go.transform.SetParent(parent, false);
             RectTransform rect = (RectTransform)go.transform;
             // Clips the picture while it's pressed in
-            go.AddComponent<RectMask2D>();
-            RawImage art = AddRawImage(rect, texture, Color.white);
+            RectMask2D mask = go.AddComponent<RectMask2D>();
+            Block3D art = AddPicture<Block3D>(rect, texture, Color.white);
             art.uvRect = uv;
             Stretch(art.rectTransform);
             GameObject shade = AddFill(rect, new Color(0f, 0f, 0f, 0.45f));
             GameObject frame = AddFrame(rect, DaggerfallYellow, 3f);
             shade.SetActive(false);
             frame.SetActive(false);
-            Entry entry = new Entry { rect = rect, art = art, frame = frame, pressedShade = shade, tooltip = tooltip, onClick = onClick, isActive = isActive, keepOpen = keepOpen };
+            Entry entry = new Entry { rect = rect, art = art, block = art, mask = mask, frame = frame, pressedShade = shade, tooltip = tooltip, onClick = onClick, isActive = isActive, keepOpen = keepOpen };
             entries.Add(entry);
             return entry;
         }
 
         protected static RawImage AddRawImage(RectTransform parent, Texture texture, Color color)
         {
+            return AddPicture<RawImage>(parent, texture, color);
+        }
+
+        protected static T AddPicture<T>(RectTransform parent, Texture texture, Color color) where T : RawImage
+        {
             GameObject go = new GameObject("Picture", typeof(RectTransform));
             go.transform.SetParent(parent, false);
-            RawImage image = go.AddComponent<RawImage>();
+            T image = go.AddComponent<T>();
             image.texture = texture;
             // A missing picture shows as a plain grey stone colour
             image.color = texture != null ? color : new Color(0.25f, 0.24f, 0.23f, 1f);
@@ -247,6 +280,69 @@ namespace DFUVR
             return panel.rect.Contains(local);
         }
 
+        // Both fingertips press its buttons (the keyboard); otherwise only the dominant hand's
+        protected virtual bool BothHands { get { return false; } }
+
+        // A hand near it points (and pokes) without grip being held (the keyboard)
+        protected virtual bool AutoPoint { get { return false; } }
+
+        // How near: in front of the surface, and beyond its edge
+        const float AutoPointReach = 0.1f, AutoPointMargin = 0.03f;
+
+        // The fingertip is near a shown menu with AutoPoint, over it or just past its edge: the hand
+        // points and pokes it without grip (HandSkeleton shows the pointing pose)
+        public static bool AutoPointing(VRHand hand, Vector3 tip)
+        {
+            if (hand != VRControls.Dominant && hand != VRControls.OffHand) return false;
+            foreach (WorldMenu menu in all)
+            {
+                if (menu == null || !menu.gameObject.activeSelf || !menu.AutoPoint) continue;
+                if (hand != VRControls.Dominant && !menu.BothHands) continue;
+                Vector3 front = -menu.transform.forward;
+                float depth = Vector3.Dot(tip - menu.transform.position, front);
+                if (depth > AutoPointReach || depth < -PokeBehind) continue;
+                Vector3 local = menu.panel.InverseTransformPoint(tip - front * depth);
+                float margin = AutoPointMargin / Mathf.Max(1e-6f, menu.panel.lossyScale.x);
+                Rect r = menu.panel.rect;
+                if (local.x >= r.xMin - margin && local.x <= r.xMax + margin && local.y >= r.yMin - margin && local.y <= r.yMax + margin)
+                    return true;
+            }
+            return false;
+        }
+
+        // A pointing hand: grip held, or near a menu that points on its own
+        static bool Pointing(VRHand hand, out Vector3 tip)
+        {
+            if (!HandSkeleton.TryGetFingertip(hand, out tip)) return false;
+            return VRControls.Grip(hand) || AutoPointing(hand, tip);
+        }
+
+        // Daggerfall's yellow pixel font with a shadow, centred and shrunk to fit (maxWidth and maxHeight
+        // in Daggerfall pixels, unit panel units per pixel, never larger than maxScale); Arial if the font
+        // isn't there
+        protected void AddLabel(RectTransform parent, string label, float maxWidth, float maxHeight, float unit, float maxScale = 1f)
+        {
+            Texture2D text = DFArt.Text(label);
+            if (text == null)
+            {
+                Text fallback = AddText(parent, label, Mathf.RoundToInt(maxHeight * unit * 0.6f), FontStyle.Bold);
+                fallback.color = DaggerfallYellow;
+                Stretch(fallback.rectTransform);
+                return;
+            }
+            float scale = Mathf.Min(maxScale, maxWidth / text.width, maxHeight / text.height);
+            Vector2 size = new Vector2(text.width, text.height) * scale * unit;
+            RawImage shadow = AddRawImage(parent, text, new Color(0f, 0f, 0f, 0.8f));
+            RawImage face = AddRawImage(parent, text, DaggerfallYellow);
+            foreach (RawImage image in new[] { shadow, face })
+            {
+                RectTransform r = image.rectTransform;
+                r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
+                r.sizeDelta = size;
+            }
+            shadow.rectTransform.anchoredPosition = new Vector2(unit * scale, -unit * scale);
+        }
+
         // Lays out entries[first..] in a grid below the header, top to bottom; returns the height they take
         protected float LayoutGrid(int first, int columns, float top, float width, float buttonHeight, float gap)
         {
@@ -299,6 +395,11 @@ namespace DFUVR
                 hoveredMenu = null;
                 hovered = null;
             }
+            if (!shown && offMenu == this)
+            {
+                offMenu = null;
+                offEntry = null;
+            }
         }
 
         // Colours the buttons and runs the one that was clicked. Returns false when a click on a
@@ -307,9 +408,12 @@ namespace DFUVR
         {
             Poll();
             Entry current = hoveredMenu == this ? hovered : null;
+            Entry offCurrent = offMenu == this ? offEntry : null;
             float now = Time.unscaledTime;
             // Held down on a button (trigger, or the fingertip through the surface) shows it pressed too
             bool holding = current != null && (poking ? lastPokeDepth <= 0f : VRControls.TriggerHeld(VRControls.Dominant));
+            bool solid = Panel3D.On;
+            float metresPerUnit = Mathf.Max(1e-6f, panel.lossyScale.x);
             foreach (Entry entry in entries)
             {
                 bool active = entry.isActive != null && entry.isActive();
@@ -317,16 +421,33 @@ namespace DFUVR
                     entry.background.color = entry == current ? HoverColor : active ? ActiveColor : ButtonColor;
                 if (entry.art != null)
                 {
-                    bool pressed = now < entry.pressedUntil || (holding && entry == current) || entry == pendingClick;
+                    bool pressed = now < entry.pressedUntil || (holding && entry == current) || entry == pendingClick ||
+                        (entry == offCurrent && lastOffDepth <= 0f);
                     entry.frame.SetActive(active);
-                    entry.pressedShade.SetActive(pressed);
-                    // Pressed in: the picture drops and shifts, like Daggerfall's buttons
+                    if (entry.mask != null && entry.mask.enabled == solid)
+                        entry.mask.enabled = !solid;
+                    // Flat: pressed in, the picture darkens, drops and shifts, like Daggerfall's buttons.
+                    // 3D: the block goes down.
+                    entry.pressedShade.SetActive(pressed && !solid);
                     Rect r = entry.rect.rect;
-                    entry.art.rectTransform.anchoredPosition = pressed ? new Vector2(r.width * 0.03f, -r.height * 0.1f) : Vector2.zero;
+                    entry.art.rectTransform.anchoredPosition = pressed && !solid ? new Vector2(r.width * 0.03f, -r.height * 0.1f) : Vector2.zero;
+                    if (entry.block != null)
+                        Raise(entry, solid ? TileRaise(entry, current, offCurrent, pressed, metresPerUnit, MaxTileHeight) / metresPerUnit : 0f);
                 }
             }
 
-            UpdatePokeRing(holding);
+            UpdatePokeRing(holding, current != null && current.block != null ? current.block.Depth : 0f);
+
+            // The off hand's fingertip types on its own (keyboard)
+            if (pendingClick == null && offCurrent != null && offClicked)
+            {
+                VRControls.Haptic(VRControls.OffHand, 0.04f, 0.6f);
+                offCurrent.pressedUntil = now + PressedSeconds;
+                offClicked = false;
+                offEntry = null;
+                Run(offCurrent);
+                if (!offCurrent.keepOpen) return false;
+            }
 
             // A button that closes the menu acts once its press has shown
             if (pendingClick != null && now >= pendingAt)
@@ -356,8 +477,86 @@ namespace DFUVR
             return true;
         }
 
-        // A small yellow ring where the fingertip is on this menu, smaller while pushed in
-        void UpdatePokeRing(bool pressed)
+        // How far a 3D tile stands out, in metres: a fingertip on it holds its top where the tip is
+        // (so it clicks as it bottoms out); otherwise it sinks while pressed and rises again
+        static float TileRaise(Entry entry, Entry current, Entry offCurrent, bool pressed, float metresPerUnit, float maxHeight)
+        {
+            Rect r = entry.rect.rect;
+            float full = Mathf.Min(r.width, r.height) * metresPerUnit < SmallTileSize ? SmallTileHeight : TileHeight;
+            if (maxHeight > 0f) full = maxHeight;
+            if (entry.height <= 0f) entry.height = full;
+            float tip = entry == current && poking ? lastPokeDepth : entry == offCurrent ? lastOffDepth : float.MaxValue;
+            if (tip < full)
+            {
+                if (!entry.touched)
+                {
+                    entry.touched = true;
+                    VRControls.Haptic(entry == offCurrent && entry != current ? VRControls.OffHand : VRControls.Dominant, 0.01f, 0.25f);
+                }
+                entry.height = Mathf.Clamp(tip, TileMinHeight, full);
+            }
+            else
+            {
+                entry.touched = false;
+                float target = pressed ? TileMinHeight : full;
+                entry.height = Mathf.MoveTowards(Mathf.Min(entry.height, full), target, (full - TileMinHeight) / TileSpeed * Time.unscaledDeltaTime);
+            }
+            return entry.height;
+        }
+
+        // Lifts a tile's picture (and its frame and shade) off the menu, its block's sides reaching back down
+        static void Raise(Entry entry, float units)
+        {
+            entry.block.Depth = units;
+            SetZ(entry.block.rectTransform, -units);
+            SetZ(entry.frame.transform, -units);
+            SetZ(entry.pressedShade.transform, -units);
+        }
+
+        readonly List<Rect> wells = new List<Rect>();
+        readonly Vector3[] corners = new Vector3[4];
+
+        // The 3D surface (Surface3D) on a stone block filling the panel: with 3D menus a raised plate
+        // with a well round each shown picture tile, the tiles as high as Surface3D.ButtonHeight, solid
+        // tiles' edges chamfered, and the laser's dot on the plate. Returns the plate's height in panel units.
+        protected float UpdateSurface(StoneBlock block, float slabDepth, float flatDepth)
+        {
+            bool solid = Panel3D.On;
+            float metresPerUnit = Mathf.Max(1e-6f, panel.localScale.x);
+            wells.Clear();
+            if (solid)
+            {
+                float margin = Surface3D.WellMargin / metresPerUnit;
+                foreach (Entry entry in entries)
+                {
+                    if (entry.art == null || !entry.rect.gameObject.activeInHierarchy) continue;
+                    entry.rect.GetLocalCorners(corners);
+                    Vector3 a = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[0]));
+                    Vector3 b = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[2]));
+                    wells.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x) - margin, Mathf.Min(a.y, b.y) - margin,
+                        Mathf.Max(a.x, b.x) + margin, Mathf.Max(a.y, b.y) + margin));
+                }
+            }
+            block.SetSurface(solid, slabDepth, flatDepth, metresPerUnit, wells);
+            SurfaceLift = solid ? Surface3D.PlateHeight : 0f;
+            MaxTileHeight = Surface3D.ButtonHeight;
+            foreach (Entry entry in entries)
+                if (entry.block != null && entry.block.SolidSides)
+                    entry.block.Chamfer = solid ? Surface3D.ButtonChamfer / metresPerUnit : 0f;
+            return solid ? Surface3D.PlateHeight / metresPerUnit : 0f;
+        }
+
+        protected static void SetZ(Transform t, float z)
+        {
+            Vector3 p = t.localPosition;
+            if (p.z == z) return;
+            p.z = z;
+            t.localPosition = p;
+        }
+
+        // A small yellow ring where the fingertip is on this menu, smaller while pushed in; lifted onto
+        // the top of the tile under it
+        void UpdatePokeRing(bool pressed, float lift)
         {
             bool show = hoveredMenu == this && poking;
             if (pokeRing.gameObject.activeSelf != show)
@@ -366,6 +565,7 @@ namespace DFUVR
             pokeRing.SetAsLastSibling();
             Vector3 local = panel.InverseTransformPoint(hitPoint);
             pokeRing.anchoredPosition = new Vector2(local.x, local.y) - panel.rect.center;
+            SetZ(pokeRing, -lift - 0.5f);
             float size = PokeRingSize / Mathf.Max(1e-6f, panel.lossyScale.x) * (pressed ? 0.7f : 1f);
             pokeRing.sizeDelta = new Vector2(size, size);
         }
@@ -396,6 +596,7 @@ namespace DFUVR
 
         void Run(Entry entry)
         {
+            ButtonPressEffect.PlayClick();
             try { entry.onClick(); }
             catch (Exception e) { Plugin.LoggerInstance.LogError(GetType().Name + ": " + e); }
         }
@@ -415,7 +616,7 @@ namespace DFUVR
             Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
             Vector3 tip = Vector3.zero;
             // Only a pointing hand (grip held) pokes
-            bool haveTip = VRControls.Grip(VRControls.Dominant) && HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip);
+            bool haveTip = Pointing(VRControls.Dominant, out tip);
 
             // A fingertip near a menu wins over the laser; crossing its surface from the front clicks
             poking = false;
@@ -463,6 +664,35 @@ namespace DFUVR
 
             if (hovered != null && (hovered != previous || hoveredMenu != previousMenu))
                 VRControls.Haptic(VRControls.Dominant, 0.015f, 0.25f);
+
+            PollOffHand();
+        }
+
+        // The off hand's fingertip on a menu that takes both hands; it clicks as it crosses the surface
+        static void PollOffHand()
+        {
+            offMenu = null;
+            offEntry = null;
+            offClicked = false;
+            VRHand off = VRControls.OffHand;
+            Vector3 tip;
+            if (Pointing(off, out tip))
+            {
+                foreach (WorldMenu menu in all)
+                {
+                    if (menu == null || !menu.gameObject.activeSelf || !menu.BothHands) continue;
+                    Vector3 front = -menu.transform.forward;
+                    float depth = Vector3.Dot(tip - menu.transform.position, front);
+                    Vector3 point = tip - front * depth;
+                    if (depth > PokeReach || depth < -PokeBehind || !menu.Contains(point)) continue;
+                    offClicked = lastOffDepth > 0f && depth <= 0f;
+                    lastOffDepth = depth;
+                    offMenu = menu;
+                    offEntry = menu.EntryAt(point);
+                    return;
+                }
+            }
+            lastOffDepth = float.MaxValue;
         }
 
         bool Contains(Vector3 world)
@@ -473,19 +703,20 @@ namespace DFUVR
         static void Hit(WorldMenu menu, Vector3 point)
         {
             hoveredMenu = menu;
-            hitPoint = point;
-            foreach (Entry entry in menu.entries)
-            {
+            hitPoint = point - menu.transform.forward * menu.SurfaceLift;
+            hovered = menu.EntryAt(point);
+        }
+
+        Entry EntryAt(Vector3 point)
+        {
+            foreach (Entry entry in entries)
                 if (entry.rect.gameObject.activeInHierarchy && entry.rect.rect.Contains(entry.rect.InverseTransformPoint(point)))
-                {
-                    hovered = entry;
-                    break;
-                }
-            }
+                    return entry;
+            return null;
         }
     }
 
-    // Opens and closes the quick menu and the VR settings window, and keeps ticking them while
+    // Opens and closes the quick menu and the VR settings window, shows the keyboard, and keeps ticking them while
     // their own GameObjects are inactive (closed)
     public class WorldMenuDriver : MonoBehaviour
     {
@@ -494,6 +725,7 @@ namespace DFUVR
             if (FindObjectOfType<WorldMenuDriver>() != null) return;
             QuickMenu.Create();
             VRSettingsWindow.Create();
+            StoneKeyboard.Create();
             GameObject go = new GameObject("WorldMenuDriver");
             DontDestroyOnLoad(go);
             go.AddComponent<WorldMenuDriver>();
@@ -503,7 +735,8 @@ namespace DFUVR
         {
             QuickMenu quick = QuickMenu.Instance;
             VRSettingsWindow settings = VRSettingsWindow.Instance;
-            if (quick == null || settings == null || Var.leftHand == null || Var.rightHand == null || Var.VRCamera == null)
+            StoneKeyboard keyboard = StoneKeyboard.Instance;
+            if (quick == null || settings == null || keyboard == null || Var.leftHand == null || Var.rightHand == null || Var.VRCamera == null)
                 return;
 
             bool windowOpen = VRUIInput.IsUIOpen();
@@ -548,6 +781,7 @@ namespace DFUVR
 
             quick.Tick(windowOpen);
             settings.Tick(windowOpen);
+            keyboard.Tick(windowOpen);
         }
     }
 }
