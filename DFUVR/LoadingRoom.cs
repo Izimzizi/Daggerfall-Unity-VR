@@ -93,16 +93,6 @@ namespace DFUVR
             };
         }
 
-        // Builds the room in world space around a head without a VR rig (the first-start setup menu), facing +Z
-        public static void CreateAt(Vector3 headWorld, float floorY)
-        {
-            LoadingRoom room = Build();
-            if (room == null)
-                return;
-            room.transform.position = new Vector3(headWorld.x, floorY, headWorld.z);
-            room.transform.rotation = Quaternion.identity;
-        }
-
         static LoadingRoom Build()
         {
             if (current != null)
@@ -234,7 +224,7 @@ namespace DFUVR
         // Where the character's feet are: DFU keeps its eye camera, which the VR head is calibrated to, above
         // them, so this is the floor in game too. The tracking origin isn't always the real floor (seated or
         // standing-without-floor tracking puts it at the head).
-        public static bool TryGetFeet(out float y)
+        static bool TryGetFeet(out float y)
         {
             y = 0f;
             CharacterController controller = GameManager.HasInstance ? GameManager.Instance.PlayerController : null;
