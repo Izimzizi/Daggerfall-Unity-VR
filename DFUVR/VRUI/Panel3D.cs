@@ -133,7 +133,9 @@ namespace DFUVR
             keyMaterial.mainTexture = texture;
 
             // Item slots stay flat, in wells; their items stand out as voxels instead
-            automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow;
+            // The dungeon/interior automap and the exterior one share the same art and Exit button
+            automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow ||
+                window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallExteriorAutomapWindow;
             items.Begin(window);
             found.Clear();
             wells.Clear();
@@ -196,9 +198,19 @@ namespace DFUVR
 
         bool automap;
 
+        // An item list's slot picture is cut from the inventory art (23x22 pixels, a one-pixel bevelled
+        // frame round it) and stretched over its whole button; its well stops inside that frame, so the
+        // frame stays on the plate like round the accessory slots, whose buttons sit inside their frame
+        const float FrameWidth = 1f / 23f, FrameHeight = 1f / 22f;
+
         void SlotWell(Button button)
         {
             Rect r = button.Rectangle;
+            if (items.ListButtons.Contains(button))
+            {
+                float dx = r.width * FrameWidth, dy = r.height * FrameHeight;
+                r = Rect.MinMaxRect(r.xMin + dx, r.yMin + dy, r.xMax - dx, r.yMax - dy);
+            }
             Vector3 topLeft, bottomRight;
             Vector2 uv;
             if (ToRoot(r.xMin, r.yMin, out topLeft, out uv) & ToRoot(r.xMax, r.yMax, out bottomRight, out uv))

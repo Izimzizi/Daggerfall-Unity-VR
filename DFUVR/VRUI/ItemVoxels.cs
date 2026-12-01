@@ -103,6 +103,9 @@ namespace DFUVR
         readonly List<Panel> found = new List<Panel>();
         readonly List<Panel> stale = new List<Panel>();
         public readonly HashSet<Button> FlatButtons = new HashSet<Button>();
+        // The ItemListScrollers' slots: their buttons cover their whole cell, the slot picture's bevelled
+        // frame included (the accessory slots' buttons sit inside theirs)
+        public readonly HashSet<Button> ListButtons = new HashSet<Button>();
 
         public ItemVoxels(Transform root)
         {
@@ -113,6 +116,7 @@ namespace DFUVR
         public void Begin(UserInterfaceWindow window)
         {
             FlatButtons.Clear();
+            ListButtons.Clear();
             found.Clear();
             FieldInfo[] fields;
             System.Type type = window.GetType();
@@ -143,7 +147,13 @@ namespace DFUVR
                 if (child == null || !child.Enabled) continue;
                 ItemListScroller scroller = child as ItemListScroller;
                 if (scroller != null && scrollerButtons != null && scrollerIcons != null)
-                    AddSlots(scrollerButtons.GetValue(scroller) as Button[], scrollerIcons.GetValue(scroller) as Panel[]);
+                {
+                    Button[] buttons = scrollerButtons.GetValue(scroller) as Button[];
+                    AddSlots(buttons, scrollerIcons.GetValue(scroller) as Panel[]);
+                    if (buttons != null)
+                        foreach (Button button in buttons)
+                            if (button != null) ListButtons.Add(button);
+                }
                 Panel inner = child as Panel;
                 if (inner != null && !(child is Button)) FindScrollers(inner);
             }

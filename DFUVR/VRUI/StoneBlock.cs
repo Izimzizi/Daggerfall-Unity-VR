@@ -21,7 +21,7 @@ namespace DFUVR
         public const float Land = 0.0005f;
         // Item slots' wells are this much smaller than the slot on each side, so the stone dividers
         // between neighbouring slots are thicker
-        public static float SlotInset = 0.001f;
+        public static float SlotInset = 0f;
     }
 
     // The stone block behind a panel (the game's windows, the VR settings window, the keyboard): one
