@@ -63,6 +63,7 @@ namespace DFUVR
         {
             if (trackingSpace == null)
                 return;
+            WatchForDeath();
             LoadingRoom room = Build();
             if (room == null)
                 return;
@@ -70,6 +71,26 @@ namespace DFUVR
             room.tracking = trackingSpace;
             room.placeUntil = Time.realtimeSinceStartup + 3f;
             room.PlaceAroundHead();
+        }
+
+        // Dying sends DFU back to the title menu in the same scene (StartTitleMenuFromDeath raises OnNewGame),
+        // with the world gone again, so the room comes back for it
+        static bool watchingForDeath;
+
+        static void WatchForDeath()
+        {
+            if (watchingForDeath)
+                return;
+            watchingForDeath = true;
+            StartGameBehaviour.OnNewGame += () =>
+            {
+                StartGameBehaviour start = GameManager.HasInstance ? GameManager.Instance.StartGameBehaviour : null;
+                if (current != null || start == null || start.LastStartMethod != StartGameBehaviour.StartMethods.TitleMenuFromDeath)
+                    return;
+                Transform tracking = Var.VRCamera != null ? Var.VRCamera.transform.parent : null;
+                Plugin.LoggerInstance.LogInfo("Loading room: back to the title menu after death");
+                Create(tracking);
+            };
         }
 
         // Builds the room in world space around a head without a VR rig (the first-start setup menu), facing +Z

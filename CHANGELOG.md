@@ -37,7 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - laser tilt on its own stick axis, so it no longer changes height too
   - a button to reset the laser tilt
 
-- **A room to wait in**: on the title menu and while a game loads there's no world yet, so instead of an empty blue space you now stand in a small, dark crypt cellar lit by a flickering wall torch, with a doorway behind you into a long passage that fades into darkness. Its floor is at your character's feet. It is built from your own Daggerfall files' dungeon textures and disappears once your game has loaded.
+- **A room to wait in**: on the title menu and while a game loads there's no world yet, so instead of an empty blue space you now stand in a small, dark crypt cellar lit by a flickering wall torch, with a doorway behind you into a long passage that fades into darkness. Its floor is at your character's feet. It is built from your own Daggerfall files' dungeon textures and disappears once your game has loaded. It comes back when dying takes you to the title menu.
 - **Daggerfall Unity's startup window can be turned back on**: Daggerfall Unity's launcher window (Play, Mods, Options...) can switch itself off, and in VR there was no way to get it back. The VR settings window's **Display** section has a **Startup Window** switch, saved in Daggerfall Unity's own settings; it takes effect the next time you start the game.
 
 ### Upgrading
