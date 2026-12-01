@@ -118,9 +118,13 @@ namespace DFUVR
 
             // rHand/lHand are toggled by other code to hide the controllers. They show SteamVR's model
             // of the connected controller; the bundled Vive wand is only a fallback.
-            rHand = CreateControllerModel("RightControllerModel", Var.rightHand.transform, VRHand.Right, controllerPrefab);
-            lHand = CreateControllerModel("LeftControllerModel", Var.leftHand.transform, VRHand.Left, controllerPrefab);
-            CreateHandSkeletons(Var.leftHand.transform, Var.rightHand.transform, controllerPrefab);
+            // Everything drawn on a hand hangs from its anchor, which keeps it out of walls (HandContact)
+            HandContact.Create(Var.leftHand.transform, Var.rightHand.transform);
+            Transform rightHolder = HandContact.Holder(VRHand.Right);
+            Transform leftHolder = HandContact.Holder(VRHand.Left);
+            rHand = CreateControllerModel("RightControllerModel", rightHolder, VRHand.Right, controllerPrefab);
+            lHand = CreateControllerModel("LeftControllerModel", leftHolder, VRHand.Left, controllerPrefab);
+            CreateHandSkeletons(leftHolder, rightHolder, controllerPrefab);
             WristHUD.Spawn(Var.leftHand.transform, Var.rightHand.transform, Var.VRCamera.transform);
             Var.InitModels();
 
@@ -145,7 +149,7 @@ namespace DFUVR
                 watch.AddComponent<WatchController>();
 
                 watchBundle.Unload(false);
-                watch.transform.SetParent(Var.leftHand.transform, false);
+                watch.transform.SetParent(HandContact.Holder(VRHand.Left), false);
             }
             catch (Exception ex) { Plugin.LoggerInstance.LogError(ex.ToString()); }
             //example slot

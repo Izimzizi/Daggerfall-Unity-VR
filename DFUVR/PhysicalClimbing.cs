@@ -314,7 +314,7 @@ namespace DFUVR
         }
 
         // The player's own objects: the character controller, the VR rig (hands, weapons, UI panel) and the body
-        static bool IsOwn(Transform t)
+        internal static bool IsOwn(Transform t)
         {
             if (Var.characterController != null && t.IsChildOf(Var.characterController.transform)) return true;
             if (Var.VRParent != null && t.IsChildOf(Var.VRParent.transform)) return true;
@@ -478,7 +478,7 @@ namespace DFUVR
         }
 
         // The middle of the drawn hand's grab pose, or the controller without the hand model
-        static Vector3 PalmPoint(VRHand hand)
+        internal static Vector3 PalmPoint(VRHand hand)
         {
             Transform t = HandTransform(hand);
             if (t == null) return Vector3.zero;

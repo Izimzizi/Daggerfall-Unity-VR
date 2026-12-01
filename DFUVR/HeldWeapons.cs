@@ -185,7 +185,7 @@ namespace DFUVR
                 if (held != null)
                 {
                     // Its grip in the hand, aligned to the drawn hand or the controller (WeaponFit)
-                    held.transform.SetParent(HandObject(hand).transform, false);
+                    held.transform.SetParent(HandContact.Holder(hand), false);
                     HeldFit fit = held.AddComponent<HeldFit>();
                     fit.hand = hand;
                     fit.template = item.TemplateIndex;
@@ -218,7 +218,7 @@ namespace DFUVR
             GameObject shield = SpriteWeapon.CreateShield(item);
             if (shield == null)
                 return null;
-            shield.transform.SetParent(HandObject(hand).transform, false);
+            shield.transform.SetParent(HandContact.Holder(hand), false);
             bool left = hand == VRHand.Left;
             // On a right hand the shield is mirrored (not turned), so its straps still run towards the elbow
             shield.transform.localScale = new Vector3(left ? 1f : -1f, 1f, 1f);
@@ -328,7 +328,7 @@ namespace DFUVR
             else
             {
                 if (collider != null) collider.enabled = true;
-                held.transform.SetParent(HandObject(hand).transform);
+                held.transform.SetParent(HandContact.Holder(hand));
                 held.transform.localPosition = handObject.unsheatedPositionOffset;
                 held.transform.localRotation = handObject.unsheatedRotationOffset;
             }

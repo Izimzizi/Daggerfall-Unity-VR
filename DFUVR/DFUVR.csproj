@@ -110,7 +110,9 @@
     <Compile Include="DebugSphere.cs" />
     <Compile Include="FileReader.cs" />
     <Compile Include="FlailChain.cs" />
+    <Compile Include="HandContact.cs" />
     <Compile Include="HandLabel.cs" />
+    <Compile Include="HandTouch.cs" />
     <Compile Include="HandObject.cs" />
     <Compile Include="HandObjectLoadList.cs" />
     <Compile Include="CanStandPatch.cs" />

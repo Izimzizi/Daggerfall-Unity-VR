@@ -40,6 +40,7 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
   - `Failed to run Initializer of Patcher: NullReferenceException` at startup, from a BepInEx preloader patcher (probably VRPatcher). The game still runs.
   - `Failed to load asset 'Iron Dagger' from DaggerfallResources` and the same for the other iron weapons, while loading the hand object list.
 - **Rappelling** isn't reachable with physical climbing (`PhysicalClimbing.cs`): there's no way to back off a ledge and climb down from it.
+- **Touch to activate and solid hands need a headset test** (open, `HandTouch.cs`, `HandContact.cs`): grip reach (8 cm), the push (5 cm of hand movement within 0.4 s at 0.6 m/s, relative to the body), whether static building doors are found from the hand's hit point, the hand capsule's fit to each pose, sliding along walls, pushing open doors shut, and how held weapons feel when pushed out of walls (bows aren't; the fist's sphere relies on the hand's capsule). Mod-registered custom doors and custom model activations (`PlayerActivate.RegisterCustomActivation`) aren't recognised by touch; they still work with the view-centre grip.
 - **Left-handed mode** (partly): `Var.leftHanded` (Settings line 6) is partly wired up and the README says there's no left-handed mode. Held weapons follow it (`HeldWeapons.cs`: the right-hand slot goes in the main hand, the bow in the other), but there's no setting for it in game, and the quick menu, the wrist HUD and the default bindings assume right-handed play.
 
 ## Ideas and improvements
