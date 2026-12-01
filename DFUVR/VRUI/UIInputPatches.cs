@@ -61,8 +61,18 @@ namespace DFUVR
             if (ui == null || !(ui.UserInterfaceManager.TopWindow is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallVidPlayerWindow))
                 return;
             VRUIInput.Poll();
-            __result = VRUIInput.ButtonDown || VRControls.TriggerDown(VRHand.Left) || VRControls.TriggerDown(VRHand.Right);
+            bool left = VRControls.TriggerDown(VRHand.Left), right = VRControls.TriggerDown(VRHand.Right);
+            __result = VRUIInput.ButtonDown || left || right;
+            // The same tick a press on the panel gives, once a frame (DFU may read this more than once)
+            if (__result && Time.frameCount != lastTick)
+            {
+                lastTick = Time.frameCount;
+                VRHand hand = left ? VRHand.Left : right ? VRHand.Right : VRUIInput.PokeActive ? VRUIInput.PokeHand : VRUIInput.ActiveHand;
+                VRControls.Haptic(hand, 0.02f, 0.5f);
+            }
         }
+
+        static int lastTick = -1;
     }
 
     [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetMouseButton))]
