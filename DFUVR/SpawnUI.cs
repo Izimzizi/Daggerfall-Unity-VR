@@ -30,7 +30,11 @@ namespace DFUVR
         }
         public static IEnumerator Spawn()
         {
-            bool startupScreen = !Var.fStartMenu && Var.isFirst;
+            // DFU's startup scene (the options window before the title menu) has no player rig. Players can turn
+            // that window off in DFU's own settings, and then the game scene is the first scene this runs in, so
+            // the scene is told apart by the player's SmoothFollower, not by being first.
+            bool startupScene = GameObject.Find("SmoothFollower") == null;
+            bool startupScreen = !Var.fStartMenu && startupScene;
             
             string assetBundlePath = Path.Combine(Paths.PluginPath, "AssetBundles", "assetbundle0");
 
@@ -53,7 +57,7 @@ namespace DFUVR
             vrui.AddComponent<Panel3D>();
             if (!Var.fStartMenu)
             {
-                if (Var.isFirst)
+                if (startupScene)
                 {
                     GameObject parentObject = new GameObject("CamParent");
 
