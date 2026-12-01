@@ -106,6 +106,7 @@
     <Compile Include="CollisionFixMissile.cs" />
     <Compile Include="CoroutineRunner.cs" />
     <Compile Include="CubeController.cs" />
+    <Compile Include="LoadingRoom.cs" />
     <Compile Include="DebugColliders.cs" />
     <Compile Include="DebugSphere.cs" />
     <Compile Include="FileReader.cs" />

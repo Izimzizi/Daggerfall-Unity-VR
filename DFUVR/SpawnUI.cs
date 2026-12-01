@@ -135,6 +135,9 @@ namespace DFUVR
 
                     Hands.Spawn();
 
+                    // No world is loaded until a game starts, so stand in a small room meanwhile
+                    LoadingRoom.Create(vrparent.transform);
+
 
 
 
@@ -181,6 +184,9 @@ namespace DFUVR
                     //Var.fSpawnMenu.transform.position = Var.VRCamera.transform.position;
                     //Var.VRCamera.transform.position = new Vector3(0, 0, 0);
                     Var.fSpawnMenu.transform.position = Camera.main.transform.position + new Vector3(0, 0, 2f);
+                    // In the game scene (DFU's startup window turned off) there is no background world: use the room
+                    if (!startupScene)
+                        LoadingRoom.CreateAt(Camera.main.transform.position, LoadingRoom.TryGetFeet(out float feet) ? feet : Camera.main.transform.position.y - 1.6f);
 
 
 
