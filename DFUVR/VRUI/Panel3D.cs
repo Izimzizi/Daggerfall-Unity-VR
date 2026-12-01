@@ -7,7 +7,7 @@ namespace DFUVR
 {
     // Prototype: DFU's windows as solid objects. Every button of the open window is raised off the
     // panel as a block whose top shows the button's own pixels from the UI texture (so it looks the
-    // same) and whose sides are stretched from its edge pixels and shaded as if lit from above. The
+    // same) and whose sides are solid stone, cut from the same stone as the window's block. The
     // window is a block of plain stone behind it. A fingertip physically pushes a block down: the click happens
     // when it bottoms out on the panel (VRUIInput's poke press is at the panel's face). With the laser
     // a held trigger sinks it.
@@ -34,10 +34,6 @@ namespace DFUVR
         const float MinNativePixels = 4f;
         const float NativeHeight = 200f;
 
-        static readonly Color TopSide = new Color(0.9f, 0.9f, 0.9f, 1f);
-        static readonly Color LeftSide = new Color(0.72f, 0.72f, 0.72f, 1f);
-        static readonly Color RightSide = new Color(0.5f, 0.5f, 0.5f, 1f);
-        static readonly Color BottomSide = new Color(0.38f, 0.38f, 0.38f, 1f);
         // The stone block's texture: about 2 mm per pixel, large enough for any window (80 x 51 cm)
         const int StonePixelsWide = 400, StonePixelsHigh = 256;
         const float StonePixel = 0.002f;
@@ -58,17 +54,30 @@ namespace DFUVR
         readonly Dictionary<Button, Key> keys = new Dictionary<Button, Key>();
         readonly List<Button> found = new List<Button>();
         readonly List<Button> stale = new List<Button>();
-        Mesh stoneMesh;
-        Material backMaterial, sideMaterial;
-        readonly Vector3[] stoneVertices = new Vector3[20];
-        readonly Vector2[] stoneUVs = new Vector2[20];
-        readonly int[] backTriangles = new int[6];
-        readonly int[] sideTriangles = new int[24];
+        ItemVoxels items;
+        StoneBlock block;
+        Material faceMaterial;
+        readonly List<Rect> wells = new List<Rect>();
+        // How far in front of the panel's face its surface is (metres): the laser's dot and aim use it
+        public static float SurfaceLift { get; private set; }
 
-        readonly Vector3[] keyVertices = new Vector3[20];
-        readonly Vector2[] keyUVs = new Vector2[20];
-        readonly Color[] keyColors = new Color[20];
-        static readonly int[] KeyTriangles = BuildTriangles(5);
+        // Key vertices: the four stone sides, the four chamfers, the top face
+        readonly Vector3[] keyVertices = new Vector3[36];
+        readonly Vector2[] keyUVs = new Vector2[36];
+        readonly Color[] keyColors = new Color[36];
+        // Key submeshes: lit stone sides, shaded stone sides, the chamfers and top face
+        readonly int[] keyLightTriangles = new int[12];
+        readonly int[] keyDarkTriangles = new int[12];
+        static readonly int[] KeyTopTriangles =
+        {
+            16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23, 24, 25, 26, 24, 26, 27, 28, 29, 30, 28, 30, 31, 32, 33, 34, 32, 34, 35,
+        };
+        // Chamfers face half toward the viewer: shaded between the top and the side below
+        static readonly Color TopChamfer = Color.white;
+        static readonly Color LeftChamfer = new Color(0.9f, 0.9f, 0.9f, 1f);
+        static readonly Color RightChamfer = new Color(0.68f, 0.68f, 0.68f, 1f);
+        static readonly Color BottomChamfer = new Color(0.58f, 0.58f, 0.58f, 1f);
+        Material keyLightSides, keyDarkSides;
 
         void Start()
         {
@@ -85,11 +94,12 @@ namespace DFUVR
             // The stone block behind the panel (UpdateSlab): opaque, so it's drawn before the panel
             Shader stoneShader = Shader.Find("Unlit/Texture");
             if (stoneShader == null) stoneShader = Shader.Find("Standard");
-            backMaterial = new Material(stoneShader) { name = "DFUVR Panel Back" };
-            sideMaterial = new Material(stoneShader) { name = "DFUVR Panel Sides" };
-            GameObject stone = NewMeshObject("Stone", backMaterial, out stoneMesh);
-            stone.GetComponent<MeshRenderer>().sharedMaterials = new[] { backMaterial, sideMaterial };
+            faceMaterial = new Material(stoneShader) { name = "DFUVR Panel Plate" };
+            keyLightSides = new Material(stoneShader) { name = "DFUVR Key Sides Lit" };
+            keyDarkSides = new Material(stoneShader) { name = "DFUVR Key Sides Shaded" };
+            block = StoneBlock.Create(root, StonePixel, Surface3D.Land);
             root.gameObject.SetActive(false);
+            items = new ItemVoxels(root);
         }
 
         GameObject NewMeshObject(string name, Material material, out Mesh mesh)
@@ -106,23 +116,9 @@ namespace DFUVR
             return go;
         }
 
-        // Each quad: 4 vertices, two triangles. The panel's top face is the last quad of a key, so it's
-        // drawn over the sides (the material doesn't write depth, and a box seen from the front only shows
-        // sides outside its top).
-        static int[] BuildTriangles(int quads)
-        {
-            int[] triangles = new int[quads * 6];
-            for (int q = 0; q < quads; q++)
-            {
-                int v = q * 4, t = q * 6;
-                triangles[t] = v; triangles[t + 1] = v + 1; triangles[t + 2] = v + 2;
-                triangles[t + 3] = v; triangles[t + 4] = v + 2; triangles[t + 5] = v + 3;
-            }
-            return triangles;
-        }
-
         void LateUpdate()
         {
+            ItemVoxels.Hidden.Clear();
             Texture texture = panelRenderer != null && panelRenderer.sharedMaterial != null ? panelRenderer.sharedMaterial.mainTexture : null;
             DaggerfallUI ui = VRUIInput.TrackedUI;
             UserInterfaceWindow window = ui != null && ui.UserInterfaceManager != null ? ui.UserInterfaceManager.TopWindow as UserInterfaceWindow : null;
@@ -130,18 +126,28 @@ namespace DFUVR
                 Screen.width > 0 && Screen.height > 0;
             if (root.gameObject.activeSelf != active)
                 root.gameObject.SetActive(active);
+            SurfaceLift = active ? Surface3D.PlateHeight : 0f;
             if (!active) return;
 
             root.SetPositionAndRotation(transform.position, transform.rotation);
             keyMaterial.mainTexture = texture;
 
-            UpdateSlab();
-
+            // Item slots stay flat, in wells; their items stand out as voxels instead
+            automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow;
+            items.Begin(window);
             found.Clear();
+            wells.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Button button in found)
-                UpdateKey(button, texture);
+            {
+                if (items.FlatButtons.Contains(button))
+                    SlotWell(button);
+                else
+                    UpdateKey(button, texture);
+            }
+            UpdateSlab(texture);
+            items.Update(ToRoot);
             stale.Clear();
             foreach (KeyValuePair<Button, Key> pair in keys)
             {
@@ -177,9 +183,31 @@ namespace DFUVR
             return a >= content.xMin - Slack && a <= content.xMax + Slack && b >= content.yMin - Slack && b <= content.yMax + Slack;
         }
 
-        void UpdateKey(Button button, Texture texture)
+        // A button's rect for its key (layout pixels). DFU's automap gives its Exit button a narrower rect
+        // (281,171 28x19) than its picture in AMAP00I0.IMG, which reaches the window's right edge (x 320),
+        // so its key would cut the picture off.
+        Rect KeyRect(Button button)
         {
             Rect r = button.Rectangle;
+            if (automap && button.Position == new Vector2(281f, 171f) && button.Size == new Vector2(28f, 19f))
+                r.xMax += r.width * (39f / 28f - 1f);
+            return r;
+        }
+
+        bool automap;
+
+        void SlotWell(Button button)
+        {
+            Rect r = button.Rectangle;
+            Vector3 topLeft, bottomRight;
+            Vector2 uv;
+            if (ToRoot(r.xMin, r.yMin, out topLeft, out uv) & ToRoot(r.xMax, r.yMax, out bottomRight, out uv))
+                AddWell(topLeft, bottomRight, -Surface3D.SlotInset);
+        }
+
+        void UpdateKey(Button button, Texture texture)
+        {
+            Rect r = KeyRect(button);
             Rect crop = PanelGrab.Crop;
             float nativePixel = crop.height * Screen.height / NativeHeight;
             if (nativePixel <= 0f || r.width < MinNativePixels * nativePixel || r.height < MinNativePixels * nativePixel) return;
@@ -196,12 +224,13 @@ namespace DFUVR
             {
                 key = new Key();
                 key.go = NewMeshObject("Key", keyMaterial, out key.mesh);
+                key.go.GetComponent<MeshRenderer>().sharedMaterials = new[] { keyLightSides, keyDarkSides, keyMaterial };
                 keys[button] = key;
             }
             key.used = true;
 
-            float size = Mathf.Min(Mathf.Abs(bottomRight.x - topLeft.x), Mathf.Abs(topLeft.y - bottomRight.y));
-            float full = size < SmallKeySize ? SmallKeyHeight : KeyHeight;
+            float full = Surface3D.ButtonHeight;
+            AddWell(topLeft, bottomRight);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
 
             // Pressing: a fingertip on it pushes its top down to where the tip is; a held laser trigger sinks it
@@ -228,59 +257,93 @@ namespace DFUVR
             BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
         }
 
-        // A box from the panel's face out toward the viewer (the panel's -Z); top face shows the button
+        // A box from the panel's face out toward the viewer (the panel's -Z): its top face shows the
+        // button, its sides are solid stone like the window's block (lighter on the top and left sides)
         void BuildKey(Key key, Vector3 topLeft, Vector3 bottomRight, Vector2 uvTopLeft, Vector2 uvBottomRight, Texture texture)
         {
             float x0 = topLeft.x, x1 = bottomRight.x, y0 = bottomRight.y, y1 = topLeft.y;
             float back = topLeft.z, front = back - key.height;
             float u0 = uvTopLeft.x, u1 = uvBottomRight.x, v0 = uvBottomRight.y, v1 = uvTopLeft.y;
-            // Half a texel inside the edges, so the sides take the button's own edge pixels
-            float eu = 0.5f / texture.width, ev = 0.5f / texture.height;
+            Vector3 centre = new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, back);
+            // The front edges are chamfered; the sides stop at the chamfer
+            float c = Mathf.Clamp(Surface3D.ButtonChamfer, 0f, Mathf.Min(key.height * 0.8f, Mathf.Abs(x1 - x0) / 2f, Mathf.Abs(y1 - y0) / 2f));
+            float sideFront = front + c;
 
-            int i = 0;
-            // Top side (y1), left (x0), right (x1), bottom (y0): back edge to front edge
-            Side(ref i, new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x0, y1, front),
-                new Vector2(u0, v1 - ev), new Vector2(u1, v1 - ev), TopSide, keyVertices, keyUVs, keyColors);
-            Side(ref i, new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, front), new Vector3(x0, y0, front),
-                new Vector2(u0 + eu, v0), new Vector2(u0 + eu, v1), LeftSide, keyVertices, keyUVs, keyColors);
-            Side(ref i, new Vector3(x1, y1, back), new Vector3(x1, y0, back), new Vector3(x1, y0, front), new Vector3(x1, y1, front),
-                new Vector2(u1 - eu, v1), new Vector2(u1 - eu, v0), RightSide, keyVertices, keyUVs, keyColors);
-            Side(ref i, new Vector3(x1, y0, back), new Vector3(x0, y0, back), new Vector3(x0, y0, front), new Vector3(x1, y0, front),
-                new Vector2(u1, v0 + ev), new Vector2(u0, v0 + ev), BottomSide, keyVertices, keyUVs, keyColors);
-            // Top face last
-            keyVertices[i] = new Vector3(x0, y0, front); keyUVs[i] = new Vector2(u0, v0); keyColors[i++] = Color.white;
-            keyVertices[i] = new Vector3(x0, y1, front); keyUVs[i] = new Vector2(u0, v1); keyColors[i++] = Color.white;
-            keyVertices[i] = new Vector3(x1, y1, front); keyUVs[i] = new Vector2(u1, v1); keyColors[i++] = Color.white;
-            keyVertices[i] = new Vector3(x1, y0, front); keyUVs[i] = new Vector2(u1, v0); keyColors[i++] = Color.white;
+            int light = 0, dark = 0;
+            KeySide(0, new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, sideFront), new Vector3(x0, y1, sideFront), centre, back, ref light, ref dark);
+            KeySide(1, new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, sideFront), new Vector3(x0, y0, sideFront), centre, back, ref light, ref dark);
+            KeySide(2, new Vector3(x1, y1, back), new Vector3(x1, y0, back), new Vector3(x1, y0, sideFront), new Vector3(x1, y1, sideFront), centre, back, ref light, ref dark);
+            KeySide(3, new Vector3(x1, y0, back), new Vector3(x0, y0, back), new Vector3(x0, y0, sideFront), new Vector3(x1, y0, sideFront), centre, back, ref light, ref dark);
+
+            // The chamfers show the button's own edge pixels running on over them, then the top face
+            float sx = x1 > x0 ? 1f : -1f, sy = y1 > y0 ? 1f : -1f;
+            float xi0 = x0 + c * sx, xi1 = x1 - c * sx, yi0 = y0 + c * sy, yi1 = y1 - c * sy;
+            int i = 16;
+            KeyQuad(ref i, new Vector3(x0, y1, sideFront), new Vector3(x1, y1, sideFront), new Vector3(xi1, yi1, front), new Vector3(xi0, yi1, front), TopChamfer, x0, x1, y0, y1, u0, u1, v0, v1);
+            KeyQuad(ref i, new Vector3(x0, y0, sideFront), new Vector3(x0, y1, sideFront), new Vector3(xi0, yi1, front), new Vector3(xi0, yi0, front), LeftChamfer, x0, x1, y0, y1, u0, u1, v0, v1);
+            KeyQuad(ref i, new Vector3(x1, y1, sideFront), new Vector3(x1, y0, sideFront), new Vector3(xi1, yi0, front), new Vector3(xi1, yi1, front), RightChamfer, x0, x1, y0, y1, u0, u1, v0, v1);
+            KeyQuad(ref i, new Vector3(x1, y0, sideFront), new Vector3(x0, y0, sideFront), new Vector3(xi0, yi0, front), new Vector3(xi1, yi0, front), BottomChamfer, x0, x1, y0, y1, u0, u1, v0, v1);
+            KeyQuad(ref i, new Vector3(xi0, yi0, front), new Vector3(xi0, yi1, front), new Vector3(xi1, yi1, front), new Vector3(xi1, yi0, front), Color.white, x0, x1, y0, y1, u0, u1, v0, v1);
 
             Mesh mesh = key.mesh;
             mesh.vertices = keyVertices;
             mesh.uv = keyUVs;
             mesh.colors = keyColors;
-            if (mesh.triangles.Length != KeyTriangles.Length) mesh.triangles = KeyTriangles;
+            mesh.subMeshCount = 3;
+            mesh.SetTriangles(keyLightTriangles, 0, false);
+            mesh.SetTriangles(keyDarkTriangles, 1, false);
+            mesh.SetTriangles(KeyTopTriangles, 2, false);
             mesh.RecalculateBounds();
         }
 
-        // One side quad: its back edge (a, b) on the panel and its front edge (c, d); UVs run along the edge
-        static void Side(ref int i, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvA, Vector2 uvB, Color shade,
-            Vector3[] vertices, Vector2[] uvs, Color[] colors)
+        // A quad of the key's top or chamfers, its UVs where its corners fall on the button's picture
+        void KeyQuad(ref int i, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color shade, float x0, float x1, float y0, float y1, float u0, float u1, float v0, float v1)
         {
-            vertices[i] = a; uvs[i] = uvA; colors[i++] = shade;
-            vertices[i] = b; uvs[i] = uvB; colors[i++] = shade;
-            vertices[i] = c; uvs[i] = uvB; colors[i++] = shade;
-            vertices[i] = d; uvs[i] = uvA; colors[i++] = shade;
+            foreach (Vector3 p in new[] { a, b, c, d })
+            {
+                keyVertices[i] = p;
+                keyUVs[i] = new Vector2(Mathf.LerpUnclamped(u0, u1, Mathf.InverseLerp(x0, x1, p.x)), Mathf.LerpUnclamped(v0, v1, Mathf.InverseLerp(y0, y1, p.y)));
+                keyColors[i] = shade;
+                i++;
+            }
         }
 
-        // The window as a block of plain stone behind the panel's face: one continuous slab of stone on
-        // the back (DFArt.StoneSlab, centred on the panel) and the same stone, darker, round the sides.
-        // Opaque and depth-writing, every face facing outwards only, so from behind it hides the panel
-        // and the keys (transparent, drawn after it) and from the front it's only seen round the edges.
-        void UpdateSlab()
+        // One stone side of a key, facing outward (the shader culls its back); the stone continues the
+        // window block's, as if the key were cut from it
+        void KeySide(int q, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 centre, float back, ref int light, ref int dark)
         {
-            if (backMaterial.mainTexture == null)
+            Vector3 middle = (a + b) / 2f;
+            Vector3 outward = new Vector3(middle.x - centre.x, middle.y - centre.y, 0f).normalized;
+            float slabWidth = StonePixelsWide * StonePixel, slabHeight = StonePixelsHigh * StonePixel;
+            int v = q * 4;
+            Vector3[] corners = { a, b, c, d };
+            for (int k = 0; k < 4; k++)
             {
-                backMaterial.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 1f);
-                sideMaterial.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.7f);
+                Vector3 p = corners[k];
+                float out_ = back - p.z;
+                keyVertices[v + k] = p;
+                keyUVs[v + k] = StoneUV(p.x + outward.x * out_, p.y + outward.y * out_, slabWidth, slabHeight);
+                keyColors[v + k] = Color.white;
+            }
+            bool facing = Vector3.Dot(Vector3.Cross(b - a, c - a), outward) > 0f;
+            bool lit = outward.y > 0.5f || outward.x < -0.5f;
+            int[] triangles = lit ? keyLightTriangles : keyDarkTriangles;
+            int t = (lit ? light++ : dark++) * 6;
+            if (t + 6 > triangles.Length) return;
+            triangles[t] = v; triangles[t + 1] = facing ? v + 1 : v + 2; triangles[t + 2] = facing ? v + 2 : v + 1;
+            triangles[t + 3] = v; triangles[t + 4] = facing ? v + 2 : v + 3; triangles[t + 5] = facing ? v + 3 : v + 2;
+        }
+
+        // The window as a block of plain stone behind the panel's face (StoneBlock), and with the 3D
+        // surface (Surface3D) a raised plate in front of it showing the window itself (the UI texture,
+        // opaque and depth-writing, so it hides the panel under it), with a well round each raised key
+        // and item slot. Opaque, so from behind it hides the panel and the keys.
+        void UpdateSlab(Texture texture)
+        {
+            if (keyLightSides.mainTexture == null)
+            {
+                keyLightSides.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.85f);
+                keyDarkSides.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.55f);
             }
 
             Rect crop = PanelGrab.Crop, content = PanelGrab.Content;
@@ -291,53 +354,30 @@ namespace DFUVR
             ToRoot(xMin, yMin, out topLeft, out uvTopLeft);
             ToRoot(xMax, yMax, out bottomRight, out uvBottomRight);
 
+            // The face's rect, and its UVs at the rect's corners (x0, y0) and (x1, y1)
             float x0 = Mathf.Min(topLeft.x, bottomRight.x), x1 = Mathf.Max(topLeft.x, bottomRight.x);
             float y0 = Mathf.Min(topLeft.y, bottomRight.y), y1 = Mathf.Max(topLeft.y, bottomRight.y);
-            // A hair behind the face, so the stone never covers the panel's edge pixels
-            float front = topLeft.z + 0.0005f, back = topLeft.z + SlabDepth;
-            float slabWidth = StonePixelsWide * StonePixel, slabHeight = StonePixelsHigh * StonePixel;
-            float d = (back - front);
+            float u0 = topLeft.x <= bottomRight.x ? uvTopLeft.x : uvBottomRight.x, u1 = topLeft.x <= bottomRight.x ? uvBottomRight.x : uvTopLeft.x;
+            float v0 = topLeft.y <= bottomRight.y ? uvTopLeft.y : uvBottomRight.y, v1 = topLeft.y <= bottomRight.y ? uvBottomRight.y : uvTopLeft.y;
+            faceMaterial.mainTexture = texture;
+            block.FaceMaterial = faceMaterial;
+            Vector3 position = block.transform.localPosition;
+            if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
+            block.SetSurface(new Rect(x0, y0, x1 - x0, y1 - y0), true, SlabDepth, SlabDepth, 1f, wells, new Rect(u0, v0, u1 - u0, v1 - v0));
+        }
 
-            int n = 0;
-            // The back, then top, bottom, left and right sides; each side's stone continues from the
-            // back's edge, as if cut from the same block
-            Quad(ref n, new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x0, y1, back), Vector3.forward,
-                StoneUV(x0, y0, slabWidth, slabHeight), StoneUV(x1, y0, slabWidth, slabHeight), StoneUV(x1, y1, slabWidth, slabHeight), StoneUV(x0, y1, slabWidth, slabHeight));
-            Quad(ref n, new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x0, y1, front), Vector3.up,
-                StoneUV(x0, y1, slabWidth, slabHeight), StoneUV(x1, y1, slabWidth, slabHeight), StoneUV(x1, y1 - d, slabWidth, slabHeight), StoneUV(x0, y1 - d, slabWidth, slabHeight));
-            Quad(ref n, new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y0, front), new Vector3(x0, y0, front), Vector3.down,
-                StoneUV(x0, y0, slabWidth, slabHeight), StoneUV(x1, y0, slabWidth, slabHeight), StoneUV(x1, y0 + d, slabWidth, slabHeight), StoneUV(x0, y0 + d, slabWidth, slabHeight));
-            Quad(ref n, new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, front), new Vector3(x0, y0, front), Vector3.left,
-                StoneUV(x0, y0, slabWidth, slabHeight), StoneUV(x0, y1, slabWidth, slabHeight), StoneUV(x0 + d, y1, slabWidth, slabHeight), StoneUV(x0 + d, y0, slabWidth, slabHeight));
-            Quad(ref n, new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x1, y0, front), Vector3.right,
-                StoneUV(x1, y0, slabWidth, slabHeight), StoneUV(x1, y1, slabWidth, slabHeight), StoneUV(x1 - d, y1, slabWidth, slabHeight), StoneUV(x1 - d, y0, slabWidth, slabHeight));
+        // A key's or item slot's well, a little wider than it (by margin on each side), in the root's space
+        void AddWell(Vector3 topLeft, Vector3 bottomRight) { AddWell(topLeft, bottomRight, Surface3D.WellMargin); }
 
-            stoneMesh.vertices = stoneVertices;
-            stoneMesh.uv = stoneUVs;
-            stoneMesh.subMeshCount = 2;
-            stoneMesh.SetTriangles(backTriangles, 0, false);
-            stoneMesh.SetTriangles(sideTriangles, 1, false);
-            stoneMesh.RecalculateBounds();
+        void AddWell(Vector3 topLeft, Vector3 bottomRight, float margin)
+        {
+            wells.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x) - margin, Mathf.Min(topLeft.y, bottomRight.y) - margin,
+                Mathf.Max(topLeft.x, bottomRight.x) + margin, Mathf.Max(topLeft.y, bottomRight.y) + margin));
         }
 
         static Vector2 StoneUV(float x, float y, float slabWidth, float slabHeight)
         {
             return new Vector2(0.5f + x / slabWidth, 0.5f + y / slabHeight);
-        }
-
-        // One quad facing outward (Unity's front face is the side cross(b - a, c - a) points to); the
-        // first goes to the back's triangles, the rest to the sides'
-        void Quad(ref int n, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD)
-        {
-            int v = n * 4;
-            stoneVertices[v] = a; stoneVertices[v + 1] = b; stoneVertices[v + 2] = c; stoneVertices[v + 3] = d;
-            stoneUVs[v] = uvA; stoneUVs[v + 1] = uvB; stoneUVs[v + 2] = uvC; stoneUVs[v + 3] = uvD;
-            bool facing = Vector3.Dot(Vector3.Cross(b - a, c - a), outward) > 0f;
-            int[] triangles = n == 0 ? backTriangles : sideTriangles;
-            int t = n == 0 ? 0 : (n - 1) * 6;
-            triangles[t] = v; triangles[t + 1] = facing ? v + 1 : v + 2; triangles[t + 2] = facing ? v + 2 : v + 1;
-            triangles[t + 3] = v; triangles[t + 4] = facing ? v + 2 : v + 3; triangles[t + 5] = facing ? v + 3 : v + 2;
-            n++;
         }
 
         void OnDestroy()

@@ -73,7 +73,7 @@ namespace DFUVR
         void Update()
         {
             // Weapon hand grip draws or sheathes once per grab (not while a menu is open: grip moves the panel)
-            if (VRUIInput.IsUIOpen() || WeaponFit.Adjusting) { alreadyGripped = true; return; }
+            if (VRUIInput.IsUIOpen() || WeaponFit.Adjusting || VRSettingsWindow.Blocking) { alreadyGripped = true; return; }
             gripFlag = VRControls.Grip(VRControls.Dominant);
             if (!gripFlag) { alreadyGripped = false; }
             // At the sheath, or at the grip of a weapon on the back

@@ -139,6 +139,22 @@ namespace DFUVR
             return slab;
         }
 
+        // Plain stone inside MAIN02I0.IMG's frame (it has a light border and scroll arrows on the left)
+        static readonly Rect StoneInterior = new Rect(15, 5, 170, 35);
+
+        // The UV rect of a different patch of plain stone for each index (width x height in the
+        // picture's pixels, at most the plain area), so stone buttons don't all look stamped from one
+        public static Rect StonePatch(Texture2D stone, int index, float width, float height)
+        {
+            if (stone == null) return new Rect(0, 0, 1, 1);
+            Rect area = Rect.MinMaxRect(Mathf.Min(StoneInterior.xMin, stone.width - 1), Mathf.Min(StoneInterior.yMin, stone.height - 1),
+                Mathf.Min(StoneInterior.xMax, stone.width), Mathf.Min(StoneInterior.yMax, stone.height));
+            float w = Mathf.Min(width, area.width), h = Mathf.Min(height, area.height);
+            float x = area.x + (index * 37) % Mathf.Max(1f, area.width - w);
+            float y = area.y + (index * 7) % Mathf.Max(1f, area.height - h);
+            return UV(stone, new Rect(Mathf.Floor(x), Mathf.Floor(y), Mathf.Floor(w), Mathf.Floor(h)));
+        }
+
         // The UV rect of a part of a picture given in its pixels, top-left origin (as DFU's UI code gives them)
         public static Rect UV(Texture texture, Rect rect)
         {

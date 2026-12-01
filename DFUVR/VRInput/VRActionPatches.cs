@@ -59,7 +59,8 @@ namespace DFUVR
                 GameManager.Instance.PlayerActivate.NextInteractionMode();
 
             bool climbing = Var.climbingMotor.IsClimbing;
-            bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting;   // adjusting the weapon fit uses grip
+            // Adjusting the weapon fit and the VR settings window use grip
+            bool grip = VRControls.Grip(VRControls.Dominant) && !WeaponFit.Adjusting && !VRSettingsWindow.Blocking;
             if (climbing)
             {
                 // While climbing, the turn stick moves along the wall and grip jumps off

@@ -31,10 +31,10 @@ namespace DFUVR
         // A grip only grabs the panel with the hand on it: the controller within this distance of the
         // surface. Pointing at it with the laser, or poking with a fingertip (the controller is then
         // ~10 cm back), never grabs, so grip stays free for making a pointing hand.
-        const float GrabReach = 0.08f;
+        const float GrabReach = 0.06f;
         // The edge zone: from EdgeInside within the panel's border to EdgeOutside beyond it (meters)
         const float EdgeInside = 0.05f;
-        const float EdgeOutside = 0.08f;
+        const float EdgeOutside = 0.04f;
 
         // The panel of the game's UI (the game scene's VRUI); StoneKeyboard places itself by it
         public static PanelGrab Instance { get; private set; }
@@ -123,7 +123,7 @@ namespace DFUVR
             bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null;
             if (bar != null && bar.gameObject.activeSelf != uiOpen)
                 bar.gameObject.SetActive(uiOpen);
-            HideWeaponWhile(uiOpen && Var.VRCamera != null);
+            HideWeaponWhile((uiOpen || VRSettingsWindow.Blocking) && Var.VRCamera != null);
             if (uiOpen) Show();
             else Hide();
             if (!uiOpen)
@@ -456,7 +456,20 @@ namespace DFUVR
             float y = Mathf.Abs(Vector3.Dot(offset, transform.up));
             bool withinOuter = x <= halfWidth + EdgeOutside && y <= halfHeight + EdgeOutside;
             bool inMiddle = x < halfWidth - EdgeInside && y < halfHeight - EdgeInside;
-            return withinOuter && !inMiddle;
+            return withinOuter && !inMiddle && !AimingAt(pointer, center, transform, halfWidth, halfHeight);
+        }
+
+        // The hand's laser hits the panel (centre, facing frame, half sizes in metres) further away than
+        // a hand holding its edge could: it is pointing at the panel from near its edge, not holding it
+        public static bool AimingAt(Transform pointer, Vector3 centre, Transform frame, float halfWidth, float halfHeight)
+        {
+            const float HoldingReach = 0.12f;
+            Plane plane = new Plane(frame.forward, centre);
+            Ray ray = new Ray(pointer.position, pointer.forward);
+            float distance;
+            if (!plane.Raycast(ray, out distance) || distance <= HoldingReach) return false;
+            Vector3 offset = ray.GetPoint(distance) - centre;
+            return Mathf.Abs(Vector3.Dot(offset, frame.right)) <= halfWidth && Mathf.Abs(Vector3.Dot(offset, frame.up)) <= halfHeight;
         }
 
 

@@ -121,11 +121,26 @@ namespace DFUVR
             if (!PokeActive && panelUsable && Pointer != null)
             {
                 RaycastHit hit;
-                if (col.Raycast(new Ray(Pointer.position, Pointer.forward), out hit, RaycastDistance) && InContent(HitToUV(hit.point), 0f))
+                Ray ray = new Ray(Pointer.position, Pointer.forward);
+                if (col.Raycast(ray, out hit, RaycastDistance))
                 {
-                    Cursor = ToCursor(HitToUV(hit.point));
-                    HitPoint = hit.point;
-                    Active = true;
+                    // With 3D menus the window's surface stands in front of the panel: aim at it there,
+                    // so the dot and the click are where the surface is seen
+                    Vector3 point = hit.point;
+                    float lift = Panel3D.SurfaceLift;
+                    if (lift > 0f)
+                    {
+                        Vector3 normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
+                        float distance;
+                        if (new Plane(normal, hit.point + normal * lift).Raycast(ray, out distance))
+                            point = ray.GetPoint(distance);
+                    }
+                    if (InContent(HitToUV(point), 0f))
+                    {
+                        Cursor = ToCursor(HitToUV(point));
+                        HitPoint = point;
+                        Active = true;
+                    }
                 }
             }
 

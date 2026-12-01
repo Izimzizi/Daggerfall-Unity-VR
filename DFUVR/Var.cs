@@ -284,6 +284,9 @@ namespace DFUVR
                 if (lines.Length > 11 && bool.TryParse(lines[11].Trim(), out parsed3D))
                     Panel3D.On = parsed3D;
                 Plugin.LoggerInstance.LogInfo("3D menus: " + Panel3D.On);
+                if (lines.Length > 12 && !string.IsNullOrEmpty(lines[12].Trim()))
+                    ItemVoxels.Options = lines[12];
+                Plugin.LoggerInstance.LogInfo("3D items: " + ItemVoxels.Options);
 
 
             }
@@ -297,16 +300,16 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 12)
+            if (lines.Length < 13)
             {
-                string[] padded = new string[12];
+                string[] padded = new string[13];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
             string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
                 TurnSetting, toggleRun ? "true" : "false",
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
-                Panel3D.On ? "true" : "false" };
+                Panel3D.On ? "true" : "false", ItemVoxels.Options };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -331,7 +334,7 @@ namespace DFUVR
             File.WriteAllLines(filePath, lines);
         }
 
-        // Saves the options the VR settings window changes: turning, toggle run and 3D menus (line 9 is written back as it is)
+        // Saves the options the VR settings window changes: turning, toggle run, 3D menus and how items show (line 9 is written back as it is)
         public static void SaveOptions()
         {
             try
@@ -341,6 +344,7 @@ namespace DFUVR
                 lines[7] = TurnSetting;
                 lines[8] = toggleRun ? "true" : "false";
                 lines[11] = Panel3D.On ? "true" : "false";
+                lines[12] = ItemVoxels.Options;
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

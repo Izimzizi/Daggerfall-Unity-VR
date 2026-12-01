@@ -205,6 +205,7 @@ namespace DFUVR
                 Texture2D stone = DFArt.Img(StoneImg);
                 Entry entry = AddTile(strip, labels[i], stone, DFArt.UV(stone, new Rect(20 + i * 28, 15, Mathf.Floor(width), StripHeight)), actions[i]);
                 Layout(entry.rect, i * (width + Gap) * U, 0, width * U, StripHeight * U);
+                entry.block.SolidSides = true;
                 // Bevel: dark edge around the stone, under the hover frame
                 GameObject edge = AddFrame(entry.art.rectTransform, new Color(0f, 0f, 0f, 0.55f), U);
                 edge.transform.SetAsLastSibling();

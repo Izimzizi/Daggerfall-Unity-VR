@@ -82,6 +82,10 @@ namespace DFUVR
         static readonly List<WorldMenu> all = new List<WorldMenu>();
 
         protected readonly List<Entry> entries = new List<Entry>();
+        // How far in front of the menu's plane its surface is (metres): the laser's dot sits on it
+        protected float SurfaceLift;
+        // If above zero, how far 3D tiles stand out (metres) instead of the default, e.g. above a raised plate
+        protected float MaxTileHeight;
         protected RectTransform panel;
         protected Font font;
 
@@ -279,6 +283,40 @@ namespace DFUVR
         // Both fingertips press its buttons (the keyboard); otherwise only the dominant hand's
         protected virtual bool BothHands { get { return false; } }
 
+        // A hand near it points (and pokes) without grip being held (the keyboard)
+        protected virtual bool AutoPoint { get { return false; } }
+
+        // How near: in front of the surface, and beyond its edge
+        const float AutoPointReach = 0.1f, AutoPointMargin = 0.03f;
+
+        // The fingertip is near a shown menu with AutoPoint, over it or just past its edge: the hand
+        // points and pokes it without grip (HandSkeleton shows the pointing pose)
+        public static bool AutoPointing(VRHand hand, Vector3 tip)
+        {
+            if (hand != VRControls.Dominant && hand != VRControls.OffHand) return false;
+            foreach (WorldMenu menu in all)
+            {
+                if (menu == null || !menu.gameObject.activeSelf || !menu.AutoPoint) continue;
+                if (hand != VRControls.Dominant && !menu.BothHands) continue;
+                Vector3 front = -menu.transform.forward;
+                float depth = Vector3.Dot(tip - menu.transform.position, front);
+                if (depth > AutoPointReach || depth < -PokeBehind) continue;
+                Vector3 local = menu.panel.InverseTransformPoint(tip - front * depth);
+                float margin = AutoPointMargin / Mathf.Max(1e-6f, menu.panel.lossyScale.x);
+                Rect r = menu.panel.rect;
+                if (local.x >= r.xMin - margin && local.x <= r.xMax + margin && local.y >= r.yMin - margin && local.y <= r.yMax + margin)
+                    return true;
+            }
+            return false;
+        }
+
+        // A pointing hand: grip held, or near a menu that points on its own
+        static bool Pointing(VRHand hand, out Vector3 tip)
+        {
+            if (!HandSkeleton.TryGetFingertip(hand, out tip)) return false;
+            return VRControls.Grip(hand) || AutoPointing(hand, tip);
+        }
+
         // Daggerfall's yellow pixel font with a shadow, centred and shrunk to fit (maxWidth and maxHeight
         // in Daggerfall pixels, unit panel units per pixel, never larger than maxScale); Arial if the font
         // isn't there
@@ -394,7 +432,7 @@ namespace DFUVR
                     Rect r = entry.rect.rect;
                     entry.art.rectTransform.anchoredPosition = pressed && !solid ? new Vector2(r.width * 0.03f, -r.height * 0.1f) : Vector2.zero;
                     if (entry.block != null)
-                        Raise(entry, solid ? TileRaise(entry, current, offCurrent, pressed, metresPerUnit) / metresPerUnit : 0f);
+                        Raise(entry, solid ? TileRaise(entry, current, offCurrent, pressed, metresPerUnit, MaxTileHeight) / metresPerUnit : 0f);
                 }
             }
 
@@ -441,10 +479,11 @@ namespace DFUVR
 
         // How far a 3D tile stands out, in metres: a fingertip on it holds its top where the tip is
         // (so it clicks as it bottoms out); otherwise it sinks while pressed and rises again
-        static float TileRaise(Entry entry, Entry current, Entry offCurrent, bool pressed, float metresPerUnit)
+        static float TileRaise(Entry entry, Entry current, Entry offCurrent, bool pressed, float metresPerUnit, float maxHeight)
         {
             Rect r = entry.rect.rect;
             float full = Mathf.Min(r.width, r.height) * metresPerUnit < SmallTileSize ? SmallTileHeight : TileHeight;
+            if (maxHeight > 0f) full = maxHeight;
             if (entry.height <= 0f) entry.height = full;
             float tip = entry == current && poking ? lastPokeDepth : entry == offCurrent ? lastOffDepth : float.MaxValue;
             if (tip < full)
@@ -472,6 +511,39 @@ namespace DFUVR
             SetZ(entry.block.rectTransform, -units);
             SetZ(entry.frame.transform, -units);
             SetZ(entry.pressedShade.transform, -units);
+        }
+
+        readonly List<Rect> wells = new List<Rect>();
+        readonly Vector3[] corners = new Vector3[4];
+
+        // The 3D surface (Surface3D) on a stone block filling the panel: with 3D menus a raised plate
+        // with a well round each shown picture tile, the tiles as high as Surface3D.ButtonHeight, solid
+        // tiles' edges chamfered, and the laser's dot on the plate. Returns the plate's height in panel units.
+        protected float UpdateSurface(StoneBlock block, float slabDepth, float flatDepth)
+        {
+            bool solid = Panel3D.On;
+            float metresPerUnit = Mathf.Max(1e-6f, panel.localScale.x);
+            wells.Clear();
+            if (solid)
+            {
+                float margin = Surface3D.WellMargin / metresPerUnit;
+                foreach (Entry entry in entries)
+                {
+                    if (entry.art == null || !entry.rect.gameObject.activeInHierarchy) continue;
+                    entry.rect.GetLocalCorners(corners);
+                    Vector3 a = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[0]));
+                    Vector3 b = panel.InverseTransformPoint(entry.rect.TransformPoint(corners[2]));
+                    wells.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x) - margin, Mathf.Min(a.y, b.y) - margin,
+                        Mathf.Max(a.x, b.x) + margin, Mathf.Max(a.y, b.y) + margin));
+                }
+            }
+            block.SetSurface(solid, slabDepth, flatDepth, metresPerUnit, wells);
+            SurfaceLift = solid ? Surface3D.PlateHeight : 0f;
+            MaxTileHeight = Surface3D.ButtonHeight;
+            foreach (Entry entry in entries)
+                if (entry.block != null && entry.block.SolidSides)
+                    entry.block.Chamfer = solid ? Surface3D.ButtonChamfer / metresPerUnit : 0f;
+            return solid ? Surface3D.PlateHeight / metresPerUnit : 0f;
         }
 
         protected static void SetZ(Transform t, float z)
@@ -544,7 +616,7 @@ namespace DFUVR
             Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
             Vector3 tip = Vector3.zero;
             // Only a pointing hand (grip held) pokes
-            bool haveTip = VRControls.Grip(VRControls.Dominant) && HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip);
+            bool haveTip = Pointing(VRControls.Dominant, out tip);
 
             // A fingertip near a menu wins over the laser; crossing its surface from the front clicks
             poking = false;
@@ -604,7 +676,7 @@ namespace DFUVR
             offClicked = false;
             VRHand off = VRControls.OffHand;
             Vector3 tip;
-            if (VRControls.Grip(off) && HandSkeleton.TryGetFingertip(off, out tip))
+            if (Pointing(off, out tip))
             {
                 foreach (WorldMenu menu in all)
                 {
@@ -631,7 +703,7 @@ namespace DFUVR
         static void Hit(WorldMenu menu, Vector3 point)
         {
             hoveredMenu = menu;
-            hitPoint = point;
+            hitPoint = point - menu.transform.forward * menu.SurfaceLift;
             hovered = menu.EntryAt(point);
         }
 

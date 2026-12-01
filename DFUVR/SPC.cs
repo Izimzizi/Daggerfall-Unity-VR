@@ -123,7 +123,7 @@ namespace DFUVR
             dotMaterial.mainTexture = MakeDotTexture(64);
             dotMaterial.color = DotColor;
             // Over the 3D panel's raised buttons (Panel3D, queue 3001), which it sits behind
-            dotMaterial.renderQueue = 3002;
+            dotMaterial.renderQueue = 3003;
             MeshRenderer renderer = dotObject.GetComponent<MeshRenderer>();
             renderer.material = dotMaterial;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
