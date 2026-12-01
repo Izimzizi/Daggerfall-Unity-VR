@@ -16,7 +16,8 @@ namespace DFUVR
     // tone, or the gauntlets' leather, chain or metal when they're worn. The pointing pose's index fingertip is the poke point for the UI panel, the quick menu
     // and the VR keyboard.
     //
-    // Lives on a child of a tracked controller (raw pose space) at identity. Without SteamVR's wrist (Unity XR
+    // Lives on a child of a tracked controller (raw pose space) at identity: the hand's anchor (HandContact), which
+    // is only moved off identity to keep the drawn hand out of walls. Without SteamVR's wrist (Unity XR
     // fallback) or without the hand model, the controller model stays and the fingertip falls back to the
     // laser origin.
     public class HandSkeleton : MonoBehaviour

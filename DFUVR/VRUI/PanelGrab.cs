@@ -473,7 +473,7 @@ namespace DFUVR
 
         static bool IsHand(Transform t, GameObject hand)
         {
-            return hand != null && t == hand.transform;
+            return hand != null && t.IsChildOf(hand.transform);   // under the hand's anchor (HandContact)
         }
 
         // True when the tracked controller (the pointer's parent, not the fingertip or the laser) is
