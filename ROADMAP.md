@@ -39,7 +39,7 @@ After the cleanup: release `v1.0.0` (or whatever number you prefer) with the ste
 - **Log errors to look into** (open):
   - `Failed to run Initializer of Patcher: NullReferenceException` at startup, from a BepInEx preloader patcher (probably VRPatcher). The game still runs.
   - `Failed to load asset 'Iron Dagger' from DaggerfallResources` and the same for the other iron weapons, while loading the hand object list.
-- **Physical climbing needs a headset test** (open, `PhysicalClimbing.cs`): grab reach (10 cm), the 3 cm lift before a climb starts from the ground, the mantle over ledges, and how often a grip slips at low skill (DFU's continue check every ~0.8 s while moving). Holds only start on a grip press, and a hand holding a weapon or shield can't climb. Rappelling (backing off a ledge) isn't reachable in VR.
+- **Rappelling** isn't reachable with physical climbing (`PhysicalClimbing.cs`): there's no way to back off a ledge and climb down from it.
 - **Touch to activate and solid hands need a headset test** (open, `HandTouch.cs`, `HandContact.cs`): grip reach (8 cm), the push (4 cm within 0.4 s; does walking up to a door with a hand forward open it, and is that wanted?), whether static building doors are found from the hand's hit point, the hand sphere's size (4 cm round the grab pose's centre, so fingertips can still dip into walls), sliding along walls, and how held weapons feel when pushed out of walls (bows aren't, and a blade swung fast through a thin wall isn't caught). Mod-registered custom doors and custom model activations (`PlayerActivate.RegisterCustomActivation`) aren't recognised by touch; they still work with the view-centre grip.
 - **Left-handed mode** (partly): `Var.leftHanded` (Settings line 6) is partly wired up and the README says there's no left-handed mode. Held weapons follow it (`HeldWeapons.cs`: the right-hand slot goes in the main hand, the bow in the other), but there's no setting for it in game, and the quick menu, the wrist HUD and the default bindings assume right-handed play.
 
@@ -75,7 +75,6 @@ Still open, carried over from the original developer's list:
 - A `setting=value` Settings.txt in place of the positional format.
 - Better death: disable weapons, maybe a red tint.
 - The loading screen is right next to your face.
-- "Fix keyboard numbers" (the original note says no more; check what's wrong with the VR keyboard's number row).
 - Faster sheath model.
 - Show what the controls do (SteamVR's binding screen now covers part of this).
 

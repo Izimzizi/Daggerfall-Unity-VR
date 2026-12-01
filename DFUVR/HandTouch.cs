@@ -25,8 +25,8 @@ namespace DFUVR
     //     to come back out before it pushes again.
     //   - a main-hand grip that touched nothing (no activatable thing, no climbing hold, no body slot, sheath
     //     or weapon on the back) still activates what the view centre points at, on release, as before.
-    // Not with a weapon or shield shown in that hand, while climbing, while a world menu is open, or while a
-    // non-touch spell is ready (activating would cast it).
+    // Not with a weapon or shield shown in that hand, while climbing, while a menu, world menu or the VR settings
+    // window is open, or while a non-touch spell is ready (activating would cast it).
     public static class HandTouch
     {
         const float GripReach = 0.08f;     // palm to an activatable thing for grip
@@ -63,8 +63,8 @@ namespace DFUVR
             }
             lastTickFrame = Time.frameCount;
 
-            bool adjusting = WeaponFit.Adjusting;   // adjusting the weapon fit uses grip
-            bool canTouch = !adjusting && !PhysicalClimbing.Engaged && !WorldMenu.AnyOpen && !NonTouchSpellReady()
+            bool adjusting = WeaponFit.Adjusting || VRSettingsWindow.Blocking;   // adjusting the weapon fit and the VR settings window use grip
+            bool canTouch = !adjusting && !VRUIInput.IsUIOpen() && !PhysicalClimbing.Engaged && !WorldMenu.AnyOpen && !NonTouchSpellReady()
                 && Var.VRCamera != null && GameManager.Instance.PlayerActivate != null;
 
             for (int h = 0; h < 2; h++)

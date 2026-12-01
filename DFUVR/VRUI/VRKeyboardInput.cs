@@ -28,12 +28,14 @@ namespace DFUVR
         static int currentKeyFrame = -1;
 
         // Maps a VR keyboard button name (System.Windows.Forms.Keys naming, e.g. "A", "D1", "Back") to a key.
-        // Returns false for names it doesn't know.
-        public static bool Enqueue(string keyName)
+        // Returns false for names it doesn't know. With shift a letter is typed in capitals.
+        public static bool Enqueue(string keyName, bool shift = false)
         {
             VRKey key;
             if (!TryMapKey(keyName, out key))
                 return false;
+            if (shift && char.IsLetter(key.character))
+                key.character = char.ToUpperInvariant(key.character);
             pending.Enqueue(key);
             return true;
         }

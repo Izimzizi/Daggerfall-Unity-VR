@@ -178,8 +178,9 @@ namespace DFUVR
                 return "fist";
             if (HeldWeapons.HoldingShown(hand))
                 return "grab";
+            // Near the keyboard the hand points on its own (WorldMenu.AutoPoint); last frame's fingertip
             if (!VRControls.Grip(hand))
-                return "open";
+                return valid && WorldMenu.AutoPointing(hand, indexTipWorld) ? "point" : "open";
             if (!VRControls.IndexOnTrigger(hand))
                 return "point";
             if (!VRControls.ThumbResting(hand))

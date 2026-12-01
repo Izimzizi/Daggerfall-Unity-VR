@@ -50,6 +50,7 @@ namespace DFUVR
             MeshCollider collider = vrui.AddComponent<MeshCollider>();
             collider.convex = true;
             vrui.AddComponent<PanelGrab>();
+            vrui.AddComponent<Panel3D>();
             if (!Var.fStartMenu)
             {
                 if (Var.isFirst)
@@ -128,14 +129,7 @@ namespace DFUVR
                     float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
                     vrui.transform.localScale = new Vector3(UIPanelHeight * aspect, UIPanelHeight, 1);
 
-                    //Var.keyboard.
                     Hands.Spawn();
-
-                    Var.keyboard.transform.SetParent(vrui.transform);
-                    Var.keyboard.transform.localPosition = new Vector3(0, -0.7f, 0);
-                    Var.keyboard.transform.localRotation = Quaternion.Euler(45, 0, 0);
-
-                    Var.keyboard.SetActive(true);
 
 
 

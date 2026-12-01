@@ -1,0 +1,346 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DFUVR
+{
+    // The 3D surface shared by every panel with 3D menus on (the game's windows, the VR settings window,
+    // the keyboard): a plate this high in front of the panel's face, a well cut through it round each
+    // button, the buttons standing ButtonHeight out of the face, and chamfers on the wells', buttons' and
+    // panel's edges. All in metres.
+    // TEMPORARY: static fields so the settings window's Surface section can change them live for testing.
+    public static class Surface3D
+    {
+        public static float PlateHeight = 0.012f;
+        public static float ButtonHeight = 0.012f;
+        public static float WellChamfer = 0.0015f;
+        public static float ButtonChamfer = 0.0015f;
+        public static float EdgeChamfer = 0.0015f;
+        // How much wider than its button a well is on each side, and the least flat stone left between
+        // two wells' chamfers
+        public const float WellMargin = 0.0012f;
+        public const float Land = 0.0005f;
+        // Item slots' wells are this much smaller than the slot on each side, so the stone dividers
+        // between neighbouring slots are thicker
+        public static float SlotInset = 0f;
+    }
+
+    // The stone block behind a panel (the game's windows, the VR settings window, the keyboard): one
+    // continuous slab of plain stone on the back (DFArt.StoneSlab) and the same stone round the sides,
+    // each side's stone continuing from the back's edge as if cut from the same block. It is opaque and
+    // depth-writing with every face facing outwards only, so from behind it hides the panel's buttons
+    // (transparent, drawn after it), and from the front only its sides show round the edges.
+    // It can also carry a raised plate in front of the panel's face with wells cut for the buttons, the
+    // wells' and the plate's outer edges chamfered. The plate's face is stone, or a given material (the
+    // game's UI texture) mapped by a UV rect. Unlit, so each face is shaded by which way it faces, as if
+    // lit from the top left: a stone texture per direction.
+    // Built in its parent's units, behind the face at z = 0 (+Z is away from the viewer).
+    public class StoneBlock : MonoBehaviour
+    {
+        // The stone textures: one stone pixel per Daggerfall pixel of the menus
+        public const int TextureWidth = 512, TextureHeight = 256;
+        public const float BackBrightness = 0.6f;
+        // Faces looking up, left, right and down
+        static readonly float[] SideBrightness = { 0.8f, 0.68f, 0.45f, 0.34f };
+        const int Up = 1, Left = 2, Right = 3, Down = 4, Face = 5;
+
+        static Material[] materials;
+
+        RectTransform rect;
+        Mesh mesh;
+        MeshRenderer meshRenderer;
+        Material faceMaterial;
+        float pixelSize, land, depth = -1f, raise = -1f, wellChamfer = -1f, edgeChamfer = -1f;
+        Rect built, faceUV;
+        readonly List<Rect> builtWells = new List<Rect>();
+        readonly List<Vector3> vertices = new List<Vector3>();
+        readonly List<Vector2> uvs = new List<Vector2>();
+        readonly List<int>[] triangles = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+        readonly List<float> xs = new List<float>(), ys = new List<float>();
+        readonly List<Rect> openings = new List<Rect>();
+        readonly List<float> wellChamfers = new List<float>();
+
+        // A block filling a RectTransform. pixelSize: one stone pixel in the parent's units; land: the
+        // least flat stone between wells' chamfers, in the same units
+        public static StoneBlock Create(RectTransform parent, float pixelSize, float land)
+        {
+            StoneBlock block = Create((Transform)parent, pixelSize, land);
+            block.rect = parent;
+            return block;
+        }
+
+        // A block placed by Set's rect
+        public static StoneBlock Create(Transform parent, float pixelSize, float land)
+        {
+            GameObject go = new GameObject("Stone Block");
+            go.transform.SetParent(parent, false);
+            StoneBlock block = go.AddComponent<StoneBlock>();
+            block.pixelSize = pixelSize;
+            block.land = land;
+            block.mesh = new Mesh { name = "Stone Block" };
+            block.mesh.MarkDynamic();
+            go.AddComponent<MeshFilter>().sharedMesh = block.mesh;
+            block.meshRenderer = go.AddComponent<MeshRenderer>();
+            block.meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            block.meshRenderer.receiveShadows = false;
+            block.UpdateMaterials();
+            return block;
+        }
+
+        // The plate's face shows this material instead of stone (null: stone)
+        public Material FaceMaterial
+        {
+            get { return faceMaterial; }
+            set
+            {
+                if (faceMaterial == value) return;
+                faceMaterial = value;
+                UpdateMaterials();
+                depth = -1f;
+            }
+        }
+
+        void UpdateMaterials()
+        {
+            Material[] stone = Materials();
+            Material[] all = new Material[6];
+            for (int i = 0; i < 5; i++) all[i] = stone[i];
+            all[Face] = faceMaterial != null ? faceMaterial : stone[0];
+            meshRenderer.sharedMaterials = all;
+        }
+
+        // Face and back, then sides looking up, left, right and down
+        static Material[] Materials()
+        {
+            if (materials == null || materials[0] == null)
+            {
+                Shader shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                materials = new Material[5];
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    float brightness = i == 0 ? BackBrightness : SideBrightness[i - 1];
+                    materials[i] = new Material(shader) { name = "DFUVR Stone Block " + i };
+                    materials[i].mainTexture = DFArt.StoneSlab(TextureWidth, TextureHeight, brightness);
+                }
+            }
+            return materials;
+        }
+
+        // A plain block behind the RectTransform, no plate
+        public void SetDepth(float value) { Set(rect.rect, value, 0f, null, 0f, 0f, default(Rect)); }
+
+        // With 3D menus: the plate and wells, sized by Surface3D (metresPerUnit converts to the parent's
+        // units); without: a plain block of flatDepth
+        public void SetSurface(Rect r, bool solid, float slabDepth, float flatDepth, float metresPerUnit, List<Rect> wells, Rect uvRect = default(Rect))
+        {
+            if (solid)
+                Set(r, slabDepth / metresPerUnit, Surface3D.PlateHeight / metresPerUnit, wells,
+                    Surface3D.WellChamfer / metresPerUnit, Surface3D.EdgeChamfer / metresPerUnit, uvRect);
+            else
+                Set(r, flatDepth / metresPerUnit, 0f, null, 0f, 0f, uvRect);
+        }
+
+        public void SetSurface(bool solid, float slabDepth, float flatDepth, float metresPerUnit, List<Rect> wells)
+        {
+            SetSurface(rect.rect, solid, slabDepth, flatDepth, metresPerUnit, wells);
+        }
+
+        // r: the panel's face; depth: how far back the block reaches; raise: how far a plate of stone
+        // stands in front of the face, with a well cut through it at each of wells, so whatever is in a
+        // well sits sunk into the stone; the wells' and the plate's outer edges chamfered; uvRect: where
+        // the face material's UVs are at r's corners. In the parent's units. Rebuilt only when something
+        // changed.
+        public void Set(Rect r, float depth, float raise, List<Rect> wells, float wellChamfer, float edgeChamfer, Rect uvRect)
+        {
+            int wellCount = wells != null ? wells.Count : 0;
+            bool same = Mathf.Approximately(depth, this.depth) && Mathf.Approximately(raise, this.raise) &&
+                Mathf.Approximately(wellChamfer, this.wellChamfer) && Mathf.Approximately(edgeChamfer, this.edgeChamfer) &&
+                r == built && uvRect == faceUV && wellCount == builtWells.Count;
+            for (int i = 0; same && i < wellCount; i++)
+                same = wells[i] == builtWells[i];
+            if (same) return;
+            this.depth = depth;
+            this.raise = raise;
+            this.wellChamfer = wellChamfer;
+            this.edgeChamfer = edgeChamfer;
+            built = r;
+            faceUV = uvRect;
+            builtWells.Clear();
+            if (wells != null) builtWells.AddRange(wells);
+
+            vertices.Clear(); uvs.Clear();
+            foreach (List<int> list in triangles) list.Clear();
+            float x0 = r.xMin, x1 = r.xMax, y0 = r.yMin, y1 = r.yMax;
+            // With a plate its outer edge is chamfered, and the sides start below the chamfer; without
+            // one they start a hair behind the face, so the stone never covers it
+            float rim = raise > 0f ? Mathf.Max(0f, Mathf.Min(edgeChamfer, raise * 0.8f, r.width / 4f, r.height / 4f)) : 0f;
+            float front = raise > 0f ? -raise + rim : depth * 0.05f, back = depth;
+            float d = back - front;
+
+            // The back, then the four outer sides; each side's stone continues from the back's edge
+            Quad(new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x0, y1, back), Vector3.forward,
+                UV(x0, y0), UV(x1, y0), UV(x1, y1), UV(x0, y1));
+            Quad(new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x0, y1, front), Vector3.up,
+                UV(x0, y1), UV(x1, y1), UV(x1, y1 - d), UV(x0, y1 - d));
+            Quad(new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y0, front), new Vector3(x0, y0, front), Vector3.down,
+                UV(x0, y0), UV(x1, y0), UV(x1, y0 + d), UV(x0, y0 + d));
+            Quad(new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, front), new Vector3(x0, y0, front), Vector3.left,
+                UV(x0, y0), UV(x0, y1), UV(x0 + d, y1), UV(x0 + d, y0));
+            Quad(new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x1, y0, front), Vector3.right,
+                UV(x1, y0), UV(x1, y1), UV(x1 - d, y1), UV(x1 - d, y0));
+
+            if (raise > 0f)
+            {
+                float z = -raise;
+                if (rim > 0f)
+                {
+                    Quad(new Vector3(x0, y1, front), new Vector3(x1, y1, front), new Vector3(x1 - rim, y1 - rim, z), new Vector3(x0 + rim, y1 - rim, z), new Vector3(0f, 1f, -1f),
+                        UV(x0, y1), UV(x1, y1), UV(x1 - rim, y1 - rim), UV(x0 + rim, y1 - rim));
+                    Quad(new Vector3(x0, y0, front), new Vector3(x1, y0, front), new Vector3(x1 - rim, y0 + rim, z), new Vector3(x0 + rim, y0 + rim, z), new Vector3(0f, -1f, -1f),
+                        UV(x0, y0), UV(x1, y0), UV(x1 - rim, y0 + rim), UV(x0 + rim, y0 + rim));
+                    Quad(new Vector3(x0, y0, front), new Vector3(x0, y1, front), new Vector3(x0 + rim, y1 - rim, z), new Vector3(x0 + rim, y0 + rim, z), new Vector3(-1f, 0f, -1f),
+                        UV(x0, y0), UV(x0, y1), UV(x0 + rim, y1 - rim), UV(x0 + rim, y0 + rim));
+                    Quad(new Vector3(x1, y0, front), new Vector3(x1, y1, front), new Vector3(x1 - rim, y1 - rim, z), new Vector3(x1 - rim, y0 + rim, z), new Vector3(1f, 0f, -1f),
+                        UV(x1, y0), UV(x1, y1), UV(x1 - rim, y1 - rim), UV(x1 - rim, y0 + rim));
+                }
+                BuildPlate(x0 + rim, x1 - rim, y0 + rim, y1 - rim, z);
+            }
+
+            mesh.Clear();
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.subMeshCount = triangles.Length;
+            for (int i = 0; i < triangles.Length; i++)
+                mesh.SetTriangles(triangles[i], i, false);
+            mesh.RecalculateBounds();
+        }
+
+        // The plate's face, cut on a grid through every well's edges (a cell is plate unless it's inside
+        // a well), and each well's chamfer and walls down to the panel's face, facing into the well
+        void BuildPlate(float x0, float x1, float y0, float y1, float z)
+        {
+            xs.Clear(); ys.Clear();
+            xs.Add(x0); xs.Add(x1); ys.Add(y0); ys.Add(y1);
+            // Each well's opening at the plate's face, widened by its chamfer. A chamfer is narrowed where
+            // it would meet a neighbour's or the plate's edge, leaving a strip of flat stone between them.
+            openings.Clear();
+            wellChamfers.Clear();
+            for (int i = 0; i < builtWells.Count; i++)
+            {
+                Rect w = builtWells[i];
+                float open = Mathf.Min(wellChamfer, -z * 0.8f);
+                open = Mathf.Min(open, w.xMin - x0 - land, x1 - w.xMax - land, w.yMin - y0 - land, y1 - w.yMax - land);
+                for (int j = 0; j < builtWells.Count; j++)
+                {
+                    if (j == i) continue;
+                    Rect other = builtWells[j];
+                    float dx = Mathf.Max(other.xMin - w.xMax, w.xMin - other.xMax);
+                    float dy = Mathf.Max(other.yMin - w.yMax, w.yMin - other.yMax);
+                    open = Mathf.Min(open, (Mathf.Max(dx, dy) - land) / 2f);
+                }
+                open = Mathf.Max(0f, open);
+                wellChamfers.Add(open);
+                Rect o = Rect.MinMaxRect(w.xMin - open, w.yMin - open, w.xMax + open, w.yMax + open);
+                openings.Add(o);
+                xs.Add(Mathf.Clamp(o.xMin, x0, x1)); xs.Add(Mathf.Clamp(o.xMax, x0, x1));
+                ys.Add(Mathf.Clamp(o.yMin, y0, y1)); ys.Add(Mathf.Clamp(o.yMax, y0, y1));
+            }
+            xs.Sort(); ys.Sort();
+            for (int i = 0; i + 1 < xs.Count; i++)
+            {
+                float xa = xs[i], xb = xs[i + 1];
+                if (xb - xa <= 1e-5f) continue;
+                for (int j = 0; j + 1 < ys.Count; j++)
+                {
+                    float ya = ys[j], yb = ys[j + 1];
+                    if (yb - ya <= 1e-5f) continue;
+                    Vector2 centre = new Vector2((xa + xb) / 2f, (ya + yb) / 2f);
+                    bool inWell = false;
+                    foreach (Rect w in openings)
+                        if (w.Contains(centre)) { inWell = true; break; }
+                    if (inWell) continue;
+                    PlateCell(xa, xb, ya, yb, z);
+                }
+            }
+
+            for (int i = 0; i < builtWells.Count; i++)
+            {
+                Rect w = builtWells[i];
+                float open = wellChamfers[i];
+                float xa = Mathf.Max(w.xMin, x0), xb = Mathf.Min(w.xMax, x1), ya = Mathf.Max(w.yMin, y0), yb = Mathf.Min(w.yMax, y1);
+                if (xb <= xa || yb <= ya) continue;
+                // The chamfer: from the plate's face round the well (c wider) down and in to the well's
+                // edge, c below the face; then the walls straight down to the panel's face
+                float zc = z + open;
+                if (open > 0f)
+                {
+                    float c = open;
+                    Quad(new Vector3(xa - c, ya - c, z), new Vector3(xb + c, ya - c, z), new Vector3(xb, ya, zc), new Vector3(xa, ya, zc), new Vector3(0f, 1f, -1f),
+                        UV(xa - c, ya - c), UV(xb + c, ya - c), UV(xb, ya), UV(xa, ya));
+                    Quad(new Vector3(xa - c, yb + c, z), new Vector3(xb + c, yb + c, z), new Vector3(xb, yb, zc), new Vector3(xa, yb, zc), new Vector3(0f, -1f, -1f),
+                        UV(xa - c, yb + c), UV(xb + c, yb + c), UV(xb, yb), UV(xa, yb));
+                    Quad(new Vector3(xa - c, ya - c, z), new Vector3(xa - c, yb + c, z), new Vector3(xa, yb, zc), new Vector3(xa, ya, zc), new Vector3(1f, 0f, -1f),
+                        UV(xa - c, ya - c), UV(xa - c, yb + c), UV(xa, yb), UV(xa, ya));
+                    Quad(new Vector3(xb + c, ya - c, z), new Vector3(xb + c, yb + c, z), new Vector3(xb, yb, zc), new Vector3(xb, ya, zc), new Vector3(-1f, 0f, -1f),
+                        UV(xb + c, ya - c), UV(xb + c, yb + c), UV(xb, yb), UV(xb, ya));
+                }
+                float d = -zc;
+                // Left wall faces right, right wall left, bottom wall up, top wall down
+                Quad(new Vector3(xa, ya, zc), new Vector3(xa, yb, zc), new Vector3(xa, yb, 0f), new Vector3(xa, ya, 0f), Vector3.right,
+                    UV(xa, ya), UV(xa, yb), UV(xa - d, yb), UV(xa - d, ya));
+                Quad(new Vector3(xb, ya, zc), new Vector3(xb, yb, zc), new Vector3(xb, yb, 0f), new Vector3(xb, ya, 0f), Vector3.left,
+                    UV(xb, ya), UV(xb, yb), UV(xb + d, yb), UV(xb + d, ya));
+                Quad(new Vector3(xa, ya, zc), new Vector3(xb, ya, zc), new Vector3(xb, ya, 0f), new Vector3(xa, ya, 0f), Vector3.up,
+                    UV(xa, ya), UV(xb, ya), UV(xb, ya - d), UV(xa, ya - d));
+                Quad(new Vector3(xa, yb, zc), new Vector3(xb, yb, zc), new Vector3(xb, yb, 0f), new Vector3(xa, yb, 0f), Vector3.down,
+                    UV(xa, yb), UV(xb, yb), UV(xb, yb + d), UV(xa, yb + d));
+            }
+        }
+
+        // One cell of the plate's face: stone, or the face material at the matching place of its UV rect
+        void PlateCell(float xa, float xb, float ya, float yb, float z)
+        {
+            if (faceMaterial == null)
+            {
+                Quad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(xa, yb, z), Vector3.back,
+                    UV(xa, ya), UV(xb, ya), UV(xb, yb), UV(xa, yb));
+                return;
+            }
+            Quad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(xa, yb, z), Vector3.back,
+                FaceUV(xa, ya), FaceUV(xb, ya), FaceUV(xb, yb), FaceUV(xa, yb), Face);
+        }
+
+        Vector2 FaceUV(float x, float y)
+        {
+            float a = built.width != 0f ? (x - built.xMin) / built.width : 0f;
+            float b = built.height != 0f ? (y - built.yMin) / built.height : 0f;
+            return new Vector2(faceUV.x + a * faceUV.width, faceUV.y + b * faceUV.height);
+        }
+
+        Vector2 UV(float x, float y)
+        {
+            return new Vector2(0.5f + x / (pixelSize * TextureWidth), 0.5f + y / (pixelSize * TextureHeight));
+        }
+
+        // One quad facing outward (Unity's front face is the side cross(b - a, c - a) points to), in the
+        // given submesh, or else the one for the way it faces: front or back, else its sideways direction
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, int submesh = -1)
+        {
+            int v = vertices.Count;
+            vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
+            uvs.Add(uvA); uvs.Add(uvB); uvs.Add(uvC); uvs.Add(uvD);
+            bool facing = Vector3.Dot(Vector3.Cross(b - a, c - a), outward) > 0f;
+            if (submesh < 0)
+                submesh = outward.x == 0f && outward.y == 0f ? 0
+                    : Mathf.Abs(outward.y) >= Mathf.Abs(outward.x) ? (outward.y > 0f ? Up : Down)
+                    : (outward.x < 0f ? Left : Right);
+            List<int> list = triangles[submesh];
+            list.Add(v); list.Add(facing ? v + 1 : v + 2); list.Add(facing ? v + 2 : v + 1);
+            list.Add(v); list.Add(facing ? v + 2 : v + 3); list.Add(facing ? v + 3 : v + 2);
+        }
+
+        void OnDestroy()
+        {
+            if (mesh != null) Destroy(mesh);
+        }
+    }
+}

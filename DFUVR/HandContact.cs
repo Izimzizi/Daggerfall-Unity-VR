@@ -82,7 +82,7 @@ namespace DFUVR
         void LateUpdate()
         {
             bool off = Var.VRCamera == null || Var.VRParent == null || WeaponFit.Adjusting || ControllerPatch.isChanging
-                || VRUIInput.IsUIOpen() || WorldMenu.AnyOpen;
+                || VRUIInput.IsUIOpen() || WorldMenu.AnyOpen || VRSettingsWindow.Blocking;
             for (int h = 0; h < 2; h++)
             {
                 try { Solve((VRHand)h, off); }
