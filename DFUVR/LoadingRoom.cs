@@ -49,6 +49,7 @@ namespace DFUVR
         Transform tracking;
         float placeUntil;
         bool remove;
+        bool centred;
         Light torch;
 
         // While the room is up, the game scene's own lights (the sun) are off and its ambient and fog are
@@ -141,7 +142,7 @@ namespace DFUVR
                 Destroy(gameObject);
                 return;
             }
-            // Tracking may only start a moment after the rig is built, so keep centring on the head briefly
+            // Tracking may only start a moment after the rig is built, so wait for it; the floor settles meanwhile
             if (tracking != null && placeUntil > 0f)
             {
                 PlaceAroundHead();
@@ -239,15 +240,24 @@ namespace DFUVR
             Camera head = Var.VRCamera;
             if (head == null || head.transform.parent != tracking)
                 return;
-            Vector3 local = head.transform.localPosition;
-            Vector3 forward = head.transform.localRotation * Vector3.forward;
-            forward.y = 0f;
-            float floor = 0f;
+            // Centred on the head and turned to where it looks once, as soon as the head is tracked (an untracked
+            // head sits at the origin looking ahead); after that it stays put, so turning the head looks round the
+            // room. Only the floor keeps following the character's feet while the placement lasts.
+            if (!centred)
+            {
+                Vector3 local = head.transform.localPosition;
+                Quaternion turn = head.transform.localRotation;
+                if (local.sqrMagnitude < 1e-6f && Quaternion.Angle(turn, Quaternion.identity) < 0.01f)
+                    return;
+                Vector3 forward = turn * Vector3.forward;
+                forward.y = 0f;
+                transform.localPosition = new Vector3(local.x, transform.localPosition.y, local.z);
+                if (forward.sqrMagnitude > 1e-4f)
+                    transform.localRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+                centred = true;
+            }
             if (TryGetFeet(out float feet))
-                floor = feet - tracking.position.y;
-            transform.localPosition = new Vector3(local.x, floor, local.z);
-            if (forward.sqrMagnitude > 1e-4f)
-                transform.localRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+                transform.localPosition = new Vector3(transform.localPosition.x, feet - tracking.position.y, transform.localPosition.z);
         }
 
         static Light AddLight(Transform parent, Vector3 position, Color color, float intensity, float range)
