@@ -18,7 +18,7 @@ msbuild DFUVR.sln /m /p:Configuration=Release   # or Debug → DFUVR/bin/Debug/D
 ```
 
 - The game assemblies it compiles against (`Assembly-CSharp.dll`, the UnityEngine modules, BepInEx/0Harmony) are checked in under `dependencies/Windows/x64/` and referenced by relative `HintPath` in `DFUVR/DFUVR.csproj`. When you need a Daggerfall Unity API, look it up in those assemblies or in the upstream DFU source. It is not in this repo.
-- There are no tests and no linter. CI (`.github/workflows/windows64.yml`) only builds Release and packages a release: it copies `DFUVR/GameFolderFiles/*`, puts `DFUVR.dll` into `BepInEx/plugins`, and adds `docs/README.html`.
+- There are no tests and no linter. CI (`.github/workflows/windows64.yml`) only builds Release and packages a release: it copies `DFUVR/GameFolderFiles/*`, puts `DFUVR.dll` into `BepInEx/plugins`, and adds `docs/README.html`, which is generated from `README.md` by `tools/readme_html.py` (rerun it from the repo root after editing the README).
 - To test, copy the built DLL to `<game>/BepInEx/plugins/` and the contents of `DFUVR/GameFolderFiles/` to the game root, then run the game with SteamVR and a headset. The game cannot be run headless.
 
 ## Architecture

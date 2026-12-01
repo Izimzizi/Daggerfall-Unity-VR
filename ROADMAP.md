@@ -6,26 +6,8 @@ Status: **open**, **partly** (some of it is done; the note says what's missing),
 
 ## Next up
 
-### Wrist HUD and lookout compass: in PR #4
-Merge, then remove this entry.
-
-### README and package cleanup: open
-The README still describes the old desktop-mouse approach. It would ship wrong instructions in the first release.
-- Remove "set all monitors to 1920x1080", "keep the game window focused", "back up `KeyBinds.txt`" and both known issues. None of them apply any more.
-- Update the Settings.txt description. Line 2 (controller profile) no longer affects controls; lines 9 and 10 are new.
-- Document the controls:
-  - the quick menu (tap or hold Pause)
-  - the VR settings window (hold both thumbsticks in, or View + Menu)
-  - finger poke (grip to point)
-  - grabbing the panel by its edges, and Recenter
-  - the lookout compass
-  - calibration
-  - rebinding in SteamVR's binding screen
-- Remove the unused uWindowCapture files from `GameFolderFiles`: `DaggerfallUnity_Data/Managed/uWindowCapture.Runtime.dll` and `DaggerfallUnity_Data/Plugins/x86_64/uWindowCapture.dll`.
-- Check `docs/README.html` (it ships in the package) against `README.md`.
-
 ### First release: open
-After the cleanup: release `v1.0.0` (or whatever number you prefer) with the steps in `CONTRIBUTING.md`, using the `[Unreleased]` changelog section as the notes.
+Release `v1.0.0` (or whatever number you prefer) with the steps in `CONTRIBUTING.md`, using the `[Unreleased]` changelog section as the notes.
 
 ## Known issues
 
