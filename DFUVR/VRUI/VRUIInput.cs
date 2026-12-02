@@ -176,27 +176,12 @@ namespace DFUVR
 
             if (!PokeActive && panelUsable && Pointer != null)
             {
-                RaycastHit hit;
-                Ray ray = new Ray(Pointer.position, Pointer.forward);
-                if (col.Raycast(ray, out hit, RaycastDistance))
+                Vector3 point;
+                if (LaserHit(col, Pointer, out point))
                 {
-                    // With 3D menus the window's surface stands in front of the panel: aim at it there,
-                    // so the dot and the click are where the surface is seen
-                    Vector3 point = hit.point;
-                    float lift = Panel3D.SurfaceLift;
-                    if (lift > 0f)
-                    {
-                        Vector3 normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
-                        float distance;
-                        if (new Plane(normal, hit.point + normal * lift * Var.worldScale).Raycast(ray, out distance))
-                            point = ray.GetPoint(distance);
-                    }
-                    if (InContent(HitToUV(point), 0f))
-                    {
-                        Cursor = ToCursor(HitToUV(point));
-                        HitPoint = point;
-                        Active = true;
-                    }
+                    Cursor = ToCursor(HitToUV(point));
+                    HitPoint = point;
+                    Active = true;
                 }
             }
 
@@ -296,6 +281,96 @@ namespace DFUVR
                     parameters[i].ParameterType.IsValueType ? System.Activator.CreateInstance(parameters[i].ParameterType) : null;
             try { triggerMouseClick.Invoke(arrow, args); return true; }
             catch (System.Exception e) { Debug.LogWarning("VRUIInput: held scroll arrow click failed: " + e.Message); triggerMouseClick = null; return false; }
+        }
+
+        // Where a laser meets the shown part of the panel. With 3D menus the window's surface stands in front of
+        // the panel: aim at it there, so the dot and the click are where the surface is seen
+        static bool LaserHit(Collider col, Transform pointer, out Vector3 point)
+        {
+            point = Vector3.zero;
+            RaycastHit hit;
+            Ray ray = new Ray(pointer.position, pointer.forward);
+            if (!col.Raycast(ray, out hit, RaycastDistance))
+                return false;
+            point = hit.point;
+            float lift = Panel3D.SurfaceLift;
+            if (lift > 0f)
+            {
+                Vector3 normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
+                float distance;
+                if (new Plane(normal, hit.point + normal * lift * Var.worldScale).Raycast(ray, out distance))
+                    point = ray.GetPoint(distance);
+            }
+            return InContent(HitToUV(point), 0f);
+        }
+
+        // Where this hand's laser points on the panel, as a layout position (for gestures that use both hands)
+        internal static bool TryLaser(VRHand hand, out Vector2 cursor)
+        {
+            cursor = Vector2.zero;
+            Collider col = PanelIfUsable();
+            Transform pointer = Pointers[(int)hand];
+            Vector3 point;
+            if (col == null || pointer == null || !LaserHit(col, pointer, out point))
+                return false;
+            cursor = ToCursor(HitToUV(point));
+            return true;
+        }
+
+        // This hand's pointing fingertip within poke reach in front of the panel (grip held), as a layout position,
+        // and its depth in front of the panel's face in the player's metres (negative = pushed in)
+        internal static bool TryFingertip(VRHand hand, out Vector2 cursor, out float depth)
+        {
+            cursor = Vector2.zero;
+            depth = 0f;
+            Collider col = PanelIfUsable();
+            Vector3 tip;
+            if (col == null || !VRControls.Grip(hand) || !HandSkeleton.TryGetFingertip(hand, out tip))
+                return false;
+            Transform panel = col.transform;
+            Vector3 normal = -panel.forward;
+            Vector3 origin = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
+            float worldDepth = Vector3.Dot(tip - origin, normal);
+            depth = worldDepth / Var.worldScale;
+            if (depth > PokeEnter || depth < -PokeBehind)
+                return false;
+            Vector2 uv = HitToUV(tip - normal * worldDepth);
+            if (!InContent(uv, PokeMargin))
+                return false;
+            cursor = ToCursor(uv);
+            return true;
+        }
+
+        static Collider PanelIfUsable()
+        {
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
+            return col != null && col.enabled && col.gameObject.activeInHierarchy ? col : null;
+        }
+
+        // The player's metres per DFU layout pixel on the panel (0 before the panel exists)
+        internal static float MetresPerLayoutPixel
+        {
+            get
+            {
+                Collider col = GetPanelCollider();
+                if (col == null || Screen.width <= 0) return 0f;
+                float boardWidth = panelBounds.size.x * Mathf.Abs(col.transform.lossyScale.x) / Var.worldScale;
+                float layoutWidth = PanelGrab.Crop.width * Screen.width;
+                return layoutWidth > 0f ? boardWidth / layoutWidth : 0f;
+            }
+        }
+
+        // A held-back fingertip press (TouchScroll) that has turned into a drag
+        internal static bool PokeDragging { get { return PokeActive && pokePressed && pokeHeldBack && pokeDragging; } }
+
+        // The held-back fingertip press won't click when it lifts (a two-finger pinch took it over)
+        internal static void CancelPokeTap()
+        {
+            if (pokePressed && pokeHeldBack && !pokeDragging)
+            {
+                pokeDragging = true;
+                dragLastY = Cursor.y;
+            }
         }
 
         // Turns drag travel (and the coast after a flick) into wheel ticks at the press position
@@ -483,7 +558,9 @@ namespace DFUVR
                 EndHeldBack(true);
                 pokePressed = false;
             }
-            if (pokePressed && pokeHeldBack && !pokeDragging && Time.unscaledTime - pressTime > HoldToPress &&
+            // Not a press whose drag pans (the travel map's endless step): a second finger may still come to pinch,
+            // and its first finger mustn't click when it lifts
+            if (pokePressed && pokeHeldBack && !pokeDragging && !float.IsInfinity(scrollStep) && Time.unscaledTime - pressTime > HoldToPress &&
                 (bestPoint - pressPoint).magnitude <= DragSlop)
             {
                 // Held still: a long press, DFU gets it held down where it started

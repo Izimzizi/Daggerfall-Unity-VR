@@ -288,6 +288,10 @@ namespace DFUVR
                     && parsedScale >= MinWorldScale && parsedScale <= MaxWorldScale)
                     worldScale = parsedScale;
                 Plugin.LoggerInstance.LogInfo("World scale: " + worldScale.ToString("0.00", CultureInfo.InvariantCulture));
+                int parsedDots;
+                if (lines.Length > 14 && int.TryParse(lines[14].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedDots)
+                    && parsedDots >= 1 && parsedDots <= TravelMapVR.MaxDotSize)
+                    TravelMapVR.DotSize = parsedDots;
 
 
             }
@@ -301,16 +305,17 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 14)
+            if (lines.Length < 15)
             {
-                string[] padded = new string[14];
+                string[] padded = new string[15];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
             string[] current = { null, null, null, null, null, "false", Var.leftHanded ? "left" : "right",
                 TurnSetting, toggleRun ? "true" : "false",
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
-                Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture) };
+                Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture),
+                TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture) };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -360,7 +365,7 @@ namespace DFUVR
             Plugin.LoggerInstance.LogInfo("Main hand: " + (left ? "left" : "right"));
         }
 
-        // Saves the options the VR settings window changes: first-start done, main hand, turning, toggle run, 3D menus and how items show (line 9 is written back as it is)
+        // Saves the options the VR settings window changes: first-start done, main hand, turning, toggle run, 3D menus, how items show and the travel map's dots (line 9 is written back as it is)
         public static void SaveOptions()
         {
             try
@@ -373,6 +378,7 @@ namespace DFUVR
                 lines[8] = toggleRun ? "true" : "false";
                 lines[11] = Panel3D.On ? "true" : "false";
                 lines[12] = ItemVoxels.Options;
+                lines[14] = TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture);
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

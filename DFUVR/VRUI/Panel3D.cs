@@ -17,7 +17,7 @@ namespace DFUVR
     // Buttons are found by walking the top window's component tree; their Rectangle (layout pixels) is
     // mapped onto the panel through PanelGrab's crop, like VRUIInput does the other way. Very large
     // buttons (click-anywhere areas) and tiny ones are left flat. Lives on the VRUI object.
-    public class Panel3D : MonoBehaviour
+    public partial class Panel3D : MonoBehaviour
     {
         // The settings window's 3D Menus switch (Settings.txt line 11)
         public static bool On = true;
@@ -104,6 +104,8 @@ namespace DFUVR
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return 0f;
+            foreach (Rect r in p.raised)
+                if (r.Contains(at)) return (height + TravelPlatformHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
@@ -191,7 +193,11 @@ namespace DFUVR
             if (root.gameObject.activeSelf != active)
                 root.gameObject.SetActive(active);
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
-            if (!active) return;
+            if (!active)
+            {
+                UpdateTravel(null);
+                return;
+            }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
 
             root.SetPositionAndRotation(transform.position, transform.rotation);
@@ -205,6 +211,7 @@ namespace DFUVR
             biography = window is DaggerfallWorkshop.Game.UserInterfaceWindows.CreateCharBiography;
             automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow ||
                 window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallExteriorAutomapWindow;
+            travelPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp;
             items.Begin(window);
             currentWindow = window;
             found.Clear();
@@ -238,6 +245,7 @@ namespace DFUVR
                 stale.Add(pair.Key);
             }
             foreach (Button button in stale) keys.Remove(button);
+            UpdateTravel(travelPopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -303,7 +311,9 @@ namespace DFUVR
             return new Rect(left, r.yMin + top * px, width * px, height * px);
         }
 
-        bool automap, biography;
+        bool automap, biography, travelPopup;
+        // A switched-on choice's square in the fast travel window (TravelPopupPatch) rests this share of the way down
+        const float ToggleOnDepth = 0.5f;
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
         // each stands proud of them like a button
         const float BiographyRecessDepth = 0.003f;
@@ -365,7 +375,8 @@ namespace DFUVR
             bool shrunk = ScrollArrowChannel(r, nativePixel, out channel);
             if (shrunk)
                 keyRect = Rect.MinMaxRect(Mathf.Max(r.xMin, channel.xMin), r.yMin + nativePixel, Mathf.Min(r.xMax, channel.xMax), r.yMax - nativePixel);
-            else if (ExitButton(button))
+            // The fast travel window's Exit is fitted to its picture exactly (TravelPopupPatch), so it isn't shrunk
+            else if (!travelPopup && ExitButton(button))
             {
                 float inset = ExitInset * nativePixel;
                 if (r.width > 4f * inset && r.height > 4f * inset)
@@ -392,29 +403,34 @@ namespace DFUVR
             }
             key.used = true;
 
-            float full = Surface3D.ButtonHeight;
+            // The travel window's keys stand as high as its platforms (Panel3D.Travel)
+            float full = Surface3D.ButtonHeight + TravelKeyLift;
             // The biography's squares get no margin: the art's edge pixels round them are the chamfer's room
-            AddWell(topLeft, bottomRight, biography && BiographyAnswerPatch.IsAnswer(button) ? 0f : Surface3D.WellMargin);
+            // and neither do the fast travel window's choice squares (their light frame is)
+            bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
+            AddWell(topLeft, bottomRight, (biography && BiographyAnswerPatch.IsAnswer(button)) || toggle ? 0f : Surface3D.WellMargin);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
+            // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
+            float rest = toggle && TravelPopupPatch.IsOn(button) ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;
 
             // Pressing: a fingertip on it pushes its top down to where the tip is; a held laser trigger sinks it
             bool over = VRUIInput.Active && r.Contains(VRUIInput.Cursor);
             if (over && VRUIInput.PokeActive)
             {
-                float target = Mathf.Clamp(VRUIInput.PokeDepth, KeyMinHeight, full);
-                if (target < full && !key.touched)
+                float target = Mathf.Clamp(VRUIInput.PokeDepth, KeyMinHeight, rest);
+                if (target < rest && !key.touched)
                 {
                     key.touched = true;
                     VRControls.Haptic(VRUIInput.PokeHand, 0.01f, 0.25f);
                 }
-                if (target >= full) key.touched = false;
+                if (target >= rest) key.touched = false;
                 key.height = target;
             }
             else
             {
                 key.touched = false;
                 bool held = over && VRUIInput.Button;
-                float target = held || ButtonPressEffect.RecentlyClicked(button) ? KeyMinHeight : full;
+                float target = held || ButtonPressEffect.RecentlyClicked(button) ? KeyMinHeight : rest;
                 key.height = Mathf.MoveTowards(key.height, target, (full - KeyMinHeight) / KeySpeed * Time.unscaledDeltaTime);
             }
 

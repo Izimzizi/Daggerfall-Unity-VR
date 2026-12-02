@@ -153,12 +153,15 @@
     <Compile Include="VRUI\ItemVoxels.cs" />
     <Compile Include="VRUI\StoneKeyboard.cs" />
     <Compile Include="VRUI\TouchScroll.cs" />
+    <Compile Include="VRUI\TravelMapVR.cs" />
+    <Compile Include="VRUI\TravelPopupPatch.cs" />
     <Compile Include="VRUI\VRSettingsWindow.cs" />
     <Compile Include="VRUI\WorldMenu.cs" />
     <Compile Include="VRUI\HandSkeleton.cs" />
     <Compile Include="VRUI\HandModel.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />
     <Compile Include="VRUI\Panel3D.cs" />
+    <Compile Include="VRUI\Panel3D.Travel.cs" />
     <Compile Include="VRUI\StoneBlock.cs" />
     <Compile Include="VRUI\VRToast.cs" />
     <Compile Include="VRUI\UIInputPatches.cs" />

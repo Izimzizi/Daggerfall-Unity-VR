@@ -236,6 +236,8 @@ namespace DFUVR
             Toggle(display, "Drop Shadow", () => ItemVoxels.Shadow, on => ItemVoxels.Shadow = on);
             Toggle(display, "Shaded Sides", () => ItemVoxels.Shading, on => ItemVoxels.Shading = on);
             Toggle(display, "Sway When Pointed At", () => ItemVoxels.Sway, on => ItemVoxels.Sway = on);
+            Group(display, "Travel Map");
+            Choice(display, "Map Dots", () => TravelMapVR.DotSizeName, TravelMapVR.StepDotSize);
             Group(display, "Daggerfall Unity");
             Toggle(display, "Startup Window", () => DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart, SetStartupWindow);
 
