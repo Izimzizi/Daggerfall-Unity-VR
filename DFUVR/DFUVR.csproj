@@ -162,6 +162,8 @@
     <Compile Include="VRUI\StoneBlock.cs" />
     <Compile Include="VRUI\VRToast.cs" />
     <Compile Include="VRUI\UIInputPatches.cs" />
+    <Compile Include="VRUI\ListBoxSelectionPatch.cs" />
+    <Compile Include="VRUI\BiographyAnswerPatch.cs" />
     <Compile Include="VRUI\UITextureBinder.cs" />
     <Compile Include="VRUI\VRKeyboardInput.cs" />
     <Compile Include="VRUI\VRUIInput.cs" />

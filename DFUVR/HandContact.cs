@@ -87,11 +87,16 @@ namespace DFUVR
 
         void LateUpdate()
         {
-            bool off = Var.VRCamera == null || Var.VRParent == null || WeaponFit.Adjusting
-                || VRUIInput.IsUIOpen() || WorldMenu.AnyOpen || VRSettingsWindow.Blocking;
+            bool off = Var.VRCamera == null || Var.VRParent == null || WeaponFit.Adjusting;
+            // With a menu up the world isn't solid (the panel may sit inside a wall), but the menus are
+            bool menus = VRUIInput.IsUIOpen() || WorldMenu.AnyOpen || VRSettingsWindow.Blocking;
             for (int h = 0; h < 2; h++)
             {
-                try { Solve((VRHand)h, off); }
+                try
+                {
+                    if (!off && menus) SolvePanels((VRHand)h);
+                    else Solve((VRHand)h, off);
+                }
                 catch (System.Exception e)
                 {
                     Plugin.LoggerInstance.LogError("HandContact: " + e);
@@ -128,6 +133,7 @@ namespace DFUVR
             {
                 a = tracked.TransformPoint(localA);
                 b = tracked.TransformPoint(localB);
+                radius *= tracked.lossyScale.x;
             }
             else
             {
@@ -198,6 +204,123 @@ namespace DFUVR
                     nextTick[h] = Time.unscaledTime + 0.15f;
                 }
             }
+        }
+
+        // Solid menus: the drawn hand stops at the face of the game panel and of the world menus (VR settings
+        // window, quick menu, keyboard), where a poke clicks, while the tracked hand goes on (pokes read the tracked
+        // fingertip, HandSkeleton.TryGetFingertip, so they still press). A pointing hand is held by its fingertip,
+        // any other pose by its capsule. Only a hand that came in from the front over the menu is held: reaching
+        // round behind a menu, or past its edge, isn't.
+        public const float PanelMaxBehind = 0.25f;   // tracked hand this far behind a face: let go
+        const float PanelMargin = 0.02f;
+        // The surface height each point last stood on, per hand and menu, eased towards the height under it so
+        // sliding between a well and the plate rises and drops smoothly (SurfaceEase seconds)
+        static readonly System.Collections.Generic.Dictionary<Object, float[]>[] eased =
+            { new System.Collections.Generic.Dictionary<Object, float[]>(), new System.Collections.Generic.Dictionary<Object, float[]>() };
+        const float SurfaceEase = 0.06f;
+        static readonly System.Collections.Generic.Dictionary<Object, bool>[] inFront =
+            { new System.Collections.Generic.Dictionary<Object, bool>(), new System.Collections.Generic.Dictionary<Object, bool>() };
+        static readonly System.Collections.Generic.List<Vector3> points = new System.Collections.Generic.List<Vector3>();
+        static readonly System.Collections.Generic.List<float> radii = new System.Collections.Generic.List<float>();
+
+        static void SolvePanels(VRHand hand)
+        {
+            int h = (int)hand;
+            blocked[h] = false;
+            hasLast[h] = false;   // the world sweep starts afresh when the menus close
+            depth[h] = 0f;
+            Transform anchor = anchors[h];
+            GameObject handObject = hand == VRHand.Left ? Var.leftHand : Var.rightHand;
+            if (anchor == null || handObject == null)
+                return;
+            Transform tracked = handObject.transform;
+
+            points.Clear();
+            radii.Clear();
+            Vector3 tip, la, lb;
+            float r;
+            if (HandSkeleton.ShowsPointing(hand) && HandSkeleton.TryGetFingertip(hand, out tip))
+            {
+                points.Add(tip);
+                radii.Add(0f);
+            }
+            else if (HandSkeleton.TryGetPoseCapsule(hand, out la, out lb, out r))
+            {
+                r *= tracked.lossyScale.x;
+                points.Add(tracked.TransformPoint(la)); radii.Add(r);
+                points.Add(tracked.TransformPoint(lb)); radii.Add(r);
+            }
+            else
+            {
+                points.Add(PhysicalClimbing.PalmPoint(hand));
+                radii.Add(Radius * tracked.lossyScale.x);
+            }
+
+            Vector3 push = Vector3.zero;
+            Vector3 origin, normal;
+            if (VRUIInput.TryGetSolidFace(out origin, out normal))
+                push += HoldOut(h, VRUIInput.PanelCollider, origin, normal, push, p => VRUIInput.OverShownWindow(p, PanelMargin),
+                    Panel3D.SurfaceAt);
+            foreach (WorldMenu menu in WorldMenu.Shown())
+            {
+                menu.SolidFace(out origin, out normal);
+                push += HoldOut(h, menu, origin, normal, push, p => menu.Over(p, PanelMargin), menu.SurfaceAt);
+            }
+            anchor.position = tracked.position + push;
+        }
+
+        // How far to push the hand's points back out in front of one menu's surface: its face, raised by surface
+        // (world metres in front of the face at a point on it: the 3D plate, a scroll thumb's top, 0 in a well)
+        static Vector3 HoldOut(int h, Object key, Vector3 origin, Vector3 normal, Vector3 push, System.Func<Vector3, bool> over,
+            System.Func<Vector3, float> surface)
+        {
+            if (key == null) return Vector3.zero;
+            float deepest = float.MaxValue;
+            bool overAll = true;
+            float[] heights;
+            if (!eased[h].TryGetValue(key, out heights) || heights.Length < points.Count)
+            {
+                heights = new float[Mathf.Max(2, points.Count)];
+                for (int i = 0; i < heights.Length; i++) heights[i] = float.NaN;
+                eased[h][key] = heights;
+            }
+            float ease = 1f - Mathf.Exp(-Time.unscaledDeltaTime / SurfaceEase);
+            for (int i = 0; i < points.Count; i++)
+            {
+                Vector3 p = points[i] + push;
+                float above = Vector3.Dot(p - origin, normal);
+                Vector3 onFace = p - normal * above;
+                float target = surface(onFace);
+                float height = heights[i];
+                // Away from the surface (or new) it takes the height at once; touching it, it eases there
+                if (float.IsNaN(height) || above - radii[i] > Mathf.Max(height, target) + 0.02f * Var.worldScale)
+                    height = target;
+                else
+                    height += (target - height) * ease;
+                heights[i] = height;
+                float d = above - height - radii[i];
+                if (d < deepest) deepest = d;
+                if (d < 0f && !over(onFace))
+                    overAll = false;
+            }
+            bool wasFront;
+            inFront[h].TryGetValue(key, out wasFront);
+            if (deepest >= 0f)
+            {
+                inFront[h][key] = true;
+                return Vector3.zero;
+            }
+            if (!wasFront || !overAll || deepest < -PanelMaxBehind * Var.worldScale)
+            {
+                inFront[h][key] = false;
+                return Vector3.zero;
+            }
+            return normal * -deepest;
+        }
+
+        public static bool IsAnchor(Transform t)
+        {
+            return t != null && (t == anchors[0] || t == anchors[1]);
         }
 
         // Pushes the hand's held weapon or shield out of solid geometry, as an extra offset for the whole hand:
