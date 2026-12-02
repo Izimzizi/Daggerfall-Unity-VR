@@ -31,11 +31,18 @@ namespace DFUVR
         static readonly FieldInfo shipField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "shipToggleButton");
         static readonly FieldInfo innField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "innToggleButton");
         static readonly FieldInfo campField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "campOutToggleButton");
+        // The green "on" pictures DFU moves onto the chosen choice's lamp, and where it moves them
+        static readonly FieldInfo colorSizeField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "colorPanelSize");
+        static readonly string[] lampFields = { "cautiousPanelPos", "recklessPanelPos", "footPos", "shipPos", "innPanelPos", "campoutPos" };
+        static readonly FieldInfo speedPanelField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "speedToggleColorPanel");
+        static readonly FieldInfo transportPanelField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "transportToggleColorPanel");
+        static readonly FieldInfo sleepPanelField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "sleepToggleColorPanel");
 
         // Art rects (x, y, width, height in TRAV0I04.IMG's pixels)
         static readonly Rect BeginArt = new Rect(171, 66, 52, 14);
         static readonly Rect ExitArt = new Rect(171, 81, 52, 14);
         const float SquareSize = 6f;
+        const float LampOverlap = 0.25f;
         const float LeftSquare = 2f, RightSquare = 115f;
         const float FirstRow = 24f, SecondRow = 34f, NightRow = 56f;
 
@@ -63,6 +70,43 @@ namespace DFUVR
             Place(ship, Square(RightSquare, SecondRow));
             Place(inn, Square(LeftSquare, NightRow));
             Place(camp, Square(RightSquare, NightRow));
+            FitLamps();
+        }
+
+        // DFU's green "on" pictures are 4.75 pixels square a quarter pixel right of the red lamps (4x4, a pixel
+        // inside each square), so the red showed down one edge; they're fitted to the lamps exactly
+        static void FitLamps()
+        {
+            Vector2[] lamps =
+            {
+                Lamp(LeftSquare, FirstRow), Lamp(LeftSquare, SecondRow), Lamp(RightSquare, FirstRow),
+                Lamp(RightSquare, SecondRow), Lamp(LeftSquare, NightRow), Lamp(RightSquare, NightRow),
+            };
+            // A quarter pixel more to the right and below: DFU rounds rects to the UI texture's pixels, which left
+            // a line of red there on some lamps
+            Vector2 size = new Vector2(SquareSize - 2f + LampOverlap, (SquareSize - 2f) * RowScale + LampOverlap);
+            for (int i = 0; i < lampFields.Length; i++)
+            {
+                FieldInfo field = AccessTools.Field(typeof(DaggerfallTravelPopUp), lampFields[i]);
+                if (field != null) field.SetValue(popup, lamps[i]);
+            }
+            if (colorSizeField != null) colorSizeField.SetValue(popup, size);
+            FitLamp(speedPanelField, popup.SpeedCautious ? lamps[0] : lamps[1], size);
+            FitLamp(transportPanelField, popup.TravelShip ? lamps[3] : lamps[2], size);
+            FitLamp(sleepPanelField, popup.SleepModeInn ? lamps[4] : lamps[5], size);
+        }
+
+        static Vector2 Lamp(float squareX, float squareY)
+        {
+            return new Vector2(PanelX + squareX + 1f, PanelY + (squareY + 1f) * RowScale);
+        }
+
+        static void FitLamp(FieldInfo field, Vector2 position, Vector2 size)
+        {
+            Panel panel = field != null ? field.GetValue(popup) as Panel : null;
+            if (panel == null) return;
+            panel.Position = position;
+            panel.Size = size;
         }
 
         static Button Get(FieldInfo field)

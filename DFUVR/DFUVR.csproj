@@ -161,6 +161,7 @@
     <Compile Include="VRUI\HandModel.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />
     <Compile Include="VRUI\Panel3D.cs" />
+    <Compile Include="VRUI\Panel3D.Travel.cs" />
     <Compile Include="VRUI\StoneBlock.cs" />
     <Compile Include="VRUI\VRToast.cs" />
     <Compile Include="VRUI\UIInputPatches.cs" />

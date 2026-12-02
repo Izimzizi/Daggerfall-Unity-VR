@@ -17,7 +17,7 @@ namespace DFUVR
     // Buttons are found by walking the top window's component tree; their Rectangle (layout pixels) is
     // mapped onto the panel through PanelGrab's crop, like VRUIInput does the other way. Very large
     // buttons (click-anywhere areas) and tiny ones are left flat. Lives on the VRUI object.
-    public class Panel3D : MonoBehaviour
+    public partial class Panel3D : MonoBehaviour
     {
         // The settings window's 3D Menus switch (Settings.txt line 11)
         public static bool On = true;
@@ -104,6 +104,8 @@ namespace DFUVR
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return 0f;
+            foreach (Rect r in p.raised)
+                if (r.Contains(at)) return (height + TravelPlatformHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
@@ -191,7 +193,11 @@ namespace DFUVR
             if (root.gameObject.activeSelf != active)
                 root.gameObject.SetActive(active);
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
-            if (!active) return;
+            if (!active)
+            {
+                UpdateTravel(null);
+                return;
+            }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
 
             root.SetPositionAndRotation(transform.position, transform.rotation);
@@ -239,6 +245,7 @@ namespace DFUVR
                 stale.Add(pair.Key);
             }
             foreach (Button button in stale) keys.Remove(button);
+            UpdateTravel(travelPopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -396,7 +403,8 @@ namespace DFUVR
             }
             key.used = true;
 
-            float full = Surface3D.ButtonHeight;
+            // The travel window's keys stand as high as its platforms (Panel3D.Travel)
+            float full = Surface3D.ButtonHeight + TravelKeyLift;
             // The biography's squares get no margin: the art's edge pixels round them are the chamfer's room
             // and neither do the fast travel window's choice squares (their light frame is)
             bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
