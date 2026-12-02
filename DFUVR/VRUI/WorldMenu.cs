@@ -320,7 +320,8 @@ namespace DFUVR
                 Vector3 front = -menu.transform.forward;
                 float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
                 float depth = worldDepth / Var.worldScale;
-                if (depth > AutoPointReach || depth < -PokeBehind) continue;
+                float held = hand == VRControls.Dominant ? lastPokeDepth : lastOffDepth;
+                if (depth > AutoPointReach || depth < -Behind(held)) continue;
                 Vector3 local = menu.panel.InverseTransformPoint(tip - front * worldDepth);
                 float margin = AutoPointMargin / Mathf.Max(1e-6f, menu.unitScale);
                 Rect r = menu.panel.rect;
@@ -328,6 +329,41 @@ namespace DFUVR
                     return true;
             }
             return false;
+        }
+
+        // Shown menus as solid surfaces for the drawn hand (HandContact): the menu's plane (where a poke clicks),
+        // its outward normal, and whether a point on it lies over the menu (margin in metres)
+        public static IEnumerable<WorldMenu> Shown()
+        {
+            foreach (WorldMenu menu in all)
+                if (menu != null && menu.gameObject.activeSelf)
+                    yield return menu;
+        }
+
+        public void SolidFace(out Vector3 origin, out Vector3 normal)
+        {
+            origin = transform.position;
+            normal = -transform.forward;
+        }
+
+        // How far in front of the menu's plane the surface a fingertip meets is at a point (world metres): the
+        // plate, or the plane inside a button's well (the button sinks to it). 0 without the 3D plate.
+        public virtual float SurfaceAt(Vector3 worldPoint)
+        {
+            if (SurfaceLift <= 0f) return 0f;
+            Vector3 local = panel.InverseTransformPoint(worldPoint);
+            Vector2 at = new Vector2(local.x, local.y);
+            foreach (Rect r in wells)
+                if (r.Contains(at)) return 0f;
+            return SurfaceLift * Var.worldScale;
+        }
+
+        public bool Over(Vector3 worldPoint, float margin)
+        {
+            Vector3 local = panel.InverseTransformPoint(worldPoint);
+            float m = margin / Mathf.Max(1e-6f, unitScale);
+            Rect r = panel.rect;
+            return local.x >= r.xMin - m && local.x <= r.xMax + m && local.y >= r.yMin - m && local.y <= r.yMax + m;
         }
 
         // A pointing hand: grip held, or near a menu that points on its own
@@ -693,8 +729,8 @@ namespace DFUVR
                     float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
                     Vector3 point = tip - front * worldDepth;
                     float depth = worldDepth / Var.worldScale;
-                    if (depth > PokeReach || depth < -PokeBehind || !menu.Contains(point)) continue;
-                    pokeClicked = lastPokeDepth > 0f && depth <= 0f;
+                    if (depth > PokeReach || depth < -Behind(lastPokeDepth) || !menu.Contains(point)) continue;
+                    pokeClicked = slide.Step(lastPokeDepth > 0f && depth <= 0f, depth, menu, point);
                     lastPokeDepth = depth;
                     poking = true;
                     Hit(menu, point);
@@ -703,6 +739,7 @@ namespace DFUVR
             }
             if (!poking)
             {
+                slide.Reset();
                 lastPokeDepth = float.MaxValue;
                 if (pointer != null)
                 {
@@ -750,16 +787,71 @@ namespace DFUVR
                     float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
                     Vector3 point = tip - front * worldDepth;
                     float depth = worldDepth / Var.worldScale;
-                    if (depth > PokeReach || depth < -PokeBehind || !menu.Contains(point)) continue;
-                    offClicked = lastOffDepth > 0f && depth <= 0f;
+                    if (depth > PokeReach || depth < -Behind(lastOffDepth) || !menu.Contains(point)) continue;
+                    offClicked = offSlide.Step(lastOffDepth > 0f && depth <= 0f, depth, menu, point);
                     lastOffDepth = depth;
                     offMenu = menu;
                     offEntry = menu.EntryAt(point);
                     return;
                 }
             }
+            offSlide.Reset();
             lastOffDepth = float.MaxValue;
         }
+
+        // A fingertip pressed in and slid sideways rises over the plate (the drawn finger stops on it,
+        // HandContact) and drops into the next button's well: that's a press of that button too, wherever
+        // the press started (not while the menu drags something with it, SlideBlocked)
+        class PokeSlide
+        {
+            bool lifted;
+            Entry pressed;
+            WorldMenu pressedMenu;
+            // A slide goes on while the finger stays this near the surface (a key's top and a little more)
+            const float SlideMargin = 0.008f;
+
+            public bool Step(bool crossed, float depth, WorldMenu menu, Vector3 point)
+            {
+                Entry entry = menu.EntryAt(point);
+                if (depth > Surface3D.ButtonHeight + SlideMargin) { Reset(); return false; }
+                if (crossed)
+                {
+                    pressed = entry;
+                    pressedMenu = menu;
+                    lifted = false;
+                    return true;
+                }
+                if (pressedMenu == null) pressedMenu = menu;
+                // A press that opened or switched menus doesn't press what's under it there
+                if (menu != pressedMenu || !pressedMenu.gameObject.activeSelf) return false;
+                // ... or that rebuilt its page (a settings tab, the keyboard's numpad)
+                if (pressed != null && !menu.entries.Contains(pressed)) return false;
+                // Whatever the finger pushes all the way down is pressed, wherever it came from
+                bool raisedHere = menu.SurfaceAt(point) > 0f;
+                if (raisedHere || entry != pressed) lifted = true;
+                if (!lifted || entry == null || raisedHere || depth > 0f) return false;
+                // A drag that reaches a button ends there
+                if (menu.SlideBlocked) menu.EndSlide();
+                lifted = false;
+                pressed = entry;
+                return true;
+            }
+
+            public void Reset() { pressed = null; pressedMenu = null; lifted = false; }
+        }
+        static readonly PokeSlide slide = new PokeSlide(), offSlide = new PokeSlide();
+
+        // How far behind a menu a fingertip still pokes it: a held press (last depth through the surface) lasts
+        // as long as the drawn finger is held at the menu (HandContact), however far the real finger goes
+        static float Behind(float lastDepth)
+        {
+            return lastDepth <= 0f ? HandContact.PanelMaxBehind : PokeBehind;
+        }
+
+        // While true the menu is dragging something with the finger (the settings window's page or thumb): a
+        // finger that slides onto a button ends it (EndSlide) and presses the button
+        protected virtual bool SlideBlocked { get { return false; } }
+        protected virtual void EndSlide() { }
 
         bool Contains(Vector3 world)
         {

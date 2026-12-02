@@ -62,7 +62,8 @@ namespace DFUVR
             return skeleton;
         }
 
-        // Fingertip used for poking. False when there's neither a hand nor a laser for that hand.
+        // Fingertip used for poking: the tracked one, even while the drawn hand is held back by a panel
+        // (HandContact). False when there's neither a hand nor a laser for that hand.
         public static bool TryGetFingertip(VRHand hand, out Vector3 position)
         {
             Refresh();
@@ -191,7 +192,24 @@ namespace DFUVR
             Vector3 offset = wristPosition + wristRotation * placedPosition - toWrist * model.anchorPosition;
             glove.transform.localPosition = offset;
             glove.transform.localRotation = toWrist;
-            indexTipWorld = transform.TransformPoint(offset + toWrist * model.tip);
+            // The tracked fingertip: in the controller's space, not the solid hand's anchor's (HandContact), so
+            // pokes follow the real finger while the drawn one rests on a panel
+            indexTipWorld = TrackedSpace().TransformPoint(offset + toWrist * model.tip);
+        }
+
+        // The tracked controller this hand is drawn for (past the solid hand's anchor)
+        Transform TrackedSpace()
+        {
+            Transform parent = transform.parent;
+            return parent != null && HandContact.IsAnchor(parent) && parent.parent != null ? parent.parent : (parent != null ? parent : transform);
+        }
+
+        // The hand shows the pointing pose (poking with its index finger)
+        public static bool ShowsPointing(VRHand hand)
+        {
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            return skeleton != null && skeleton.valid && skeleton.model != null && skeleton.shownPose == skeleton.model.Pose("point");
         }
 
         string PoseName()

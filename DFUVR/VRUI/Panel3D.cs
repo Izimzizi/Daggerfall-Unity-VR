@@ -73,6 +73,54 @@ namespace DFUVR
         readonly List<Rect> wells = new List<Rect>();
         // Shrunk keys' whole button rects: plain stone on the plate round their wells
         readonly List<Rect> stoneAreas = new List<Rect>();
+        // Scroll thumbs' rects this frame, in the root's space (SurfaceAt)
+        readonly List<Rect> thumbRects = new List<Rect>();
+        // Each well's button (wells without their margin), same order as wells
+        readonly List<Rect> wellButtons = new List<Rect>();
+
+        // Whether a point on the panel is on the button of the well WellAt gave (not just in the well's margin
+        // round it, where DFU's press would land on nothing)
+        public static bool OnWellButton(Vector3 worldPoint, int well)
+        {
+            Panel3D p = instance;
+            if (p == null || p.root == null || well < 0 || well >= p.wellButtons.Count) return false;
+            Vector3 local = p.root.InverseTransformPoint(worldPoint);
+            return p.wellButtons[well].Contains(new Vector2(local.x, local.y));
+        }
+        static Panel3D instance;
+
+        // How far in front of the panel's face the surface a fingertip meets is at a point (world metres): the
+        // plate's stone, the face inside a button's or slot's well (buttons sink to it), or a scroll thumb's top.
+        // 0 with 3D menus off. The drawn hand stops there (HandContact).
+        public static float SurfaceAt(Vector3 worldPoint)
+        {
+            Panel3D p = instance;
+            if (p == null || SurfaceLift <= 0f || p.root == null || !p.root.gameObject.activeInHierarchy)
+                return 0f;
+            Vector3 local = p.root.InverseTransformPoint(worldPoint);
+            Vector2 at = new Vector2(local.x, local.y);
+            float height = Surface3D.PlateHeight;
+            foreach (Rect r in p.thumbRects)
+                if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
+            foreach (Rect r in p.wells)
+                if (r.Contains(at)) return 0f;
+            foreach (Rect r in p.recesses)
+                if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
+            return height * Var.worldScale;
+        }
+
+        // Which button's well a point on the panel is over (an index into this frame's wells), or -1
+        public static int WellAt(Vector3 worldPoint)
+        {
+            Panel3D p = instance;
+            if (p == null || SurfaceLift <= 0f || p.root == null) return -1;
+            Vector3 local = p.root.InverseTransformPoint(worldPoint);
+            Vector2 at = new Vector2(local.x, local.y);
+            for (int i = 0; i < p.wells.Count; i++)
+                if (p.wells[i].Contains(at)) return i;
+            return -1;
+        }
+
         // How far in front of the panel's face its surface is (metres): the laser's dot and aim use it
         public static float SurfaceLift { get; private set; }
 
@@ -96,6 +144,7 @@ namespace DFUVR
 
         void Start()
         {
+            instance = this;
             panelRenderer = GetComponent<MeshRenderer>();
             MeshCollider collider = GetComponent<MeshCollider>();
             board = collider != null && collider.sharedMesh != null ? collider.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
@@ -143,6 +192,7 @@ namespace DFUVR
                 root.gameObject.SetActive(active);
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
             if (!active) return;
+            fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
 
             root.SetPositionAndRotation(transform.position, transform.rotation);
             // Its metres are the player's own, scaled with the rig like the panel (PanelGrab.Show)
@@ -152,6 +202,7 @@ namespace DFUVR
 
             // Item slots stay flat, in wells; their items stand out as voxels instead
             // The dungeon/interior automap and the exterior one share the same art and Exit button
+            biography = window is DaggerfallWorkshop.Game.UserInterfaceWindows.CreateCharBiography;
             automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow ||
                 window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallExteriorAutomapWindow;
             items.Begin(window);
@@ -159,7 +210,10 @@ namespace DFUVR
             found.Clear();
             scrollBars.Clear();
             wells.Clear();
+            wellButtons.Clear();
+            thumbRects.Clear();
             stoneAreas.Clear();
+            recesses.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Key key in thumbs.Values) key.used = false;
@@ -171,6 +225,8 @@ namespace DFUVR
                     SlotWell(button);
                 else
                     UpdateKey(button, texture);
+                if (biography && BiographyAnswerPatch.IsAnswer(button))
+                    BiographyRecess(button);
             }
             UpdateSlab(texture);
             items.Update(ToRoot);
@@ -227,10 +283,50 @@ namespace DFUVR
             Rect r = button.Rectangle;
             if (automap && button.Position == new Vector2(281f, 171f) && button.Size == new Vector2(28f, 19f))
                 r.xMax += r.width * (39f / 28f - 1f);
+            // A biography answer's button is its square (BiographyAnswerPatch): the key is the square's face, its
+            // light and dark edge pixels left round it for the well's chamfer
+            if (biography && BiographyAnswerPatch.IsAnswer(button))
+            {
+                Rect square = BiographyArt(button, BiographyAnswerPatch.SquareLeft(button), 12f, 1f, 21f);
+                r = square;
+            }
             return r;
         }
 
-        bool automap;
+        // Daggerfall pixels of BIOG00I0.IMG (x across the window, y down from the button's top) to layout pixels.
+        // The window's buttons are 149 apart but its art is 150, so the art's x is taken as is, not from the button.
+        static Rect BiographyArt(Button button, float x, float width, float top, float height)
+        {
+            Rect r = button.Rectangle;
+            float px = r.height / BiographyAnswerPatch.Height;
+            float left = r.xMin + (x - button.Position.x) * px;
+            return new Rect(left, r.yMin + top * px, width * px, height * px);
+        }
+
+        bool automap, biography;
+        // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
+        // each stands proud of them like a button
+        const float BiographyRecessDepth = 0.003f;
+        readonly List<Rect> recesses = new List<Rect>();
+
+        // A biography answer's text box (BIOG00I0.IMG): from the square's light edge to the dark edge before the
+        // next square (or the window's frame), its dark top and light bottom rows included; those edge pixels are
+        // its chamfer (recessChamfer, a Daggerfall pixel), so it looks carved
+        float recessChamfer;
+
+        void BiographyRecess(Button button)
+        {
+            float squareLeft = BiographyAnswerPatch.SquareLeft(button);
+            float left = squareLeft + 13f, right = squareLeft < 100f ? 160f : 311f;
+            Rect r = BiographyArt(button, left, right - left, 0f, 23f);
+            Vector3 a, b;
+            Vector2 uv;
+            if (ToRoot(r.xMin, r.yMin, out a, out uv) & ToRoot(r.xMax, r.yMax, out b, out uv))
+            {
+                recesses.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
+                recessChamfer = Mathf.Abs(b.y - a.y) / 23f;
+            }
+        }
 
         // An item list's slot picture is cut from the inventory art (23x22 pixels, a one-pixel bevelled
         // frame round it) and stretched over its whole button; its well stops inside that frame, so the
@@ -297,7 +393,8 @@ namespace DFUVR
             key.used = true;
 
             float full = Surface3D.ButtonHeight;
-            AddWell(topLeft, bottomRight);
+            // The biography's squares get no margin: the art's edge pixels round them are the chamfer's room
+            AddWell(topLeft, bottomRight, biography && BiographyAnswerPatch.IsAnswer(button) ? 0f : Surface3D.WellMargin);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
 
             // Pressing: a fingertip on it pushes its top down to where the tip is; a held laser trigger sinks it
@@ -409,10 +506,14 @@ namespace DFUVR
         // The part of a scroll bar inside its track's drawn bevel. The inventory's lists (ItemListScroller)
         // already put their bar inside it; other windows' bars (the spellbook's, the lists') cover the bevel,
         // so theirs is a Daggerfall pixel narrower on each side.
+        // The list pickers' (class list's) bar sits inside a wider golden track, bevel and all outside it: its
+        // well is the whole bar, so DFU's thumb drawing (the bar's full width) doesn't show past it
+        static bool fullWidthBars;
+
         static Rect Channel(VerticalScrollBar bar, float pixel)
         {
             Rect r = bar.Rectangle;
-            if (!(bar.Parent is ItemListScroller) && r.width > 3f * pixel)
+            if (!(bar.Parent is ItemListScroller) && !fullWidthBars && r.width > 3f * pixel)
                 r = Rect.MinMaxRect(r.xMin + pixel, r.yMin, r.xMax - pixel, r.yMax);
             return r;
         }
@@ -430,7 +531,7 @@ namespace DFUVR
             Rect w = Channel(bar, PanelGrab.Crop.height * Screen.height / NativeHeight);
             if (!ToRoot(w.xMin, w.yMin, out topLeft, out uvTopLeft) | !ToRoot(w.xMax, w.yMax, out bottomRight, out uvBottomRight))
                 return;
-            AddWell(topLeft, bottomRight, 0f);
+            AddWell(topLeft, bottomRight, 0f, false);
             r.xMin = w.xMin;
             r.xMax = w.xMax;
 
@@ -452,6 +553,8 @@ namespace DFUVR
             }
             key.used = true;
             key.height = Surface3D.ButtonHeight;
+            thumbRects.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x), Mathf.Min(topLeft.y, bottomRight.y),
+                Mathf.Max(topLeft.x, bottomRight.x), Mathf.Max(topLeft.y, bottomRight.y)));
             BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
         }
 
@@ -561,6 +664,9 @@ namespace DFUVR
             faceMaterial.mainTexture = texture;
             block.FaceMaterial = faceMaterial;
             block.StoneAreas = stoneAreas;
+            block.Recesses = recesses;
+            block.RecessDepth = BiographyRecessDepth;
+            block.RecessChamfer = recessChamfer;
             Vector3 position = block.transform.localPosition;
             if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
             block.SetSurface(new Rect(x0, y0, x1 - x0, y1 - y0), true, SlabDepth, SlabDepth, 1f, wells, new Rect(u0, v0, u1 - u0, v1 - v0));
@@ -569,8 +675,11 @@ namespace DFUVR
         // A key's or item slot's well, a little wider than it (by margin on each side), in the root's space
         void AddWell(Vector3 topLeft, Vector3 bottomRight) { AddWell(topLeft, bottomRight, Surface3D.WellMargin); }
 
-        void AddWell(Vector3 topLeft, Vector3 bottomRight, float margin)
+        void AddWell(Vector3 topLeft, Vector3 bottomRight, float margin, bool pressable = true)
         {
+            // The button itself, inside its well's margin (none for a scroll track: sliding onto it doesn't press)
+            wellButtons.Add(pressable ? Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x), Mathf.Min(topLeft.y, bottomRight.y),
+                Mathf.Max(topLeft.x, bottomRight.x), Mathf.Max(topLeft.y, bottomRight.y)) : new Rect());
             wells.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x) - margin, Mathf.Min(topLeft.y, bottomRight.y) - margin,
                 Mathf.Max(topLeft.x, bottomRight.x) + margin, Mathf.Max(topLeft.y, bottomRight.y) + margin));
         }

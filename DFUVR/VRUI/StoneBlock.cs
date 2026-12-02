@@ -73,6 +73,14 @@ namespace DFUVR
         // round shrunk keys (Panel3D), so none of their button's picture shows on the plate. Set by the owner
         // before SetSurface; may be null.
         public List<Rect> StoneAreas;
+        // Parts of the plate sunk RecessDepth below its face (the biography's answer text boxes), the face
+        // material on their floor and straight walls round them; same units as the wells
+        public List<Rect> Recesses;
+        public float RecessDepth;
+        // A recess's edges slope down to its floor over this much (carved), showing the face material
+        public float RecessChamfer;
+        readonly List<Rect> builtRecesses = new List<Rect>();
+        float builtRecessDepth, builtRecessChamfer;
         readonly List<Rect> builtStone = new List<Rect>();
         readonly List<Vector3> vertices = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
@@ -184,7 +192,16 @@ namespace DFUVR
             same &= stoneCount == builtStone.Count;
             for (int i = 0; same && i < stoneCount; i++)
                 same = StoneAreas[i] == builtStone[i];
+            int recessCount = Recesses != null ? Recesses.Count : 0;
+            same &= recessCount == builtRecesses.Count && Mathf.Approximately(RecessDepth, builtRecessDepth) &&
+                Mathf.Approximately(RecessChamfer, builtRecessChamfer);
+            for (int i = 0; same && i < recessCount; i++)
+                same = Recesses[i] == builtRecesses[i];
             if (same) return;
+            builtRecesses.Clear();
+            if (Recesses != null) builtRecesses.AddRange(Recesses);
+            builtRecessDepth = RecessDepth;
+            builtRecessChamfer = RecessChamfer;
             builtStone.Clear();
             if (StoneAreas != null) builtStone.AddRange(StoneAreas);
             this.depth = depth;
@@ -266,6 +283,13 @@ namespace DFUVR
                     float dy = Mathf.Max(other.yMin - w.yMax, w.yMin - other.yMax);
                     open = Mathf.Min(open, (Mathf.Max(dx, dy) - land) / 2f);
                 }
+                // A recess has no chamfer: the well's may take all of the stone up to it but the land
+                foreach (Rect other in builtRecesses)
+                {
+                    float dx = Mathf.Max(other.xMin - w.xMax, w.xMin - other.xMax);
+                    float dy = Mathf.Max(other.yMin - w.yMax, w.yMin - other.yMax);
+                    open = Mathf.Min(open, Mathf.Max(dx, dy) - land);
+                }
                 open = Mathf.Max(0f, open);
                 wellChamfers.Add(open);
                 Rect o = Rect.MinMaxRect(w.xMin - open, w.yMin - open, w.xMax + open, w.yMax + open);
@@ -277,6 +301,19 @@ namespace DFUVR
             {
                 xs.Add(Mathf.Clamp(s.xMin, x0, x1)); xs.Add(Mathf.Clamp(s.xMax, x0, x1));
                 ys.Add(Mathf.Clamp(s.yMin, y0, y1)); ys.Add(Mathf.Clamp(s.yMax, y0, y1));
+            }
+            float recess = Mathf.Clamp(builtRecessDepth, 0f, -z * 0.9f);
+            // Each recess's opening at the plate's face and its floor, the opening less the chamfer
+            recessFloors.Clear();
+            foreach (Rect s in builtRecesses)
+            {
+                float c = Mathf.Clamp(builtRecessChamfer, 0f, Mathf.Min(s.width, s.height) / 4f);
+                Rect f = Rect.MinMaxRect(s.xMin + c, s.yMin + c, s.xMax - c, s.yMax - c);
+                recessFloors.Add(f);
+                xs.Add(Mathf.Clamp(s.xMin, x0, x1)); xs.Add(Mathf.Clamp(s.xMax, x0, x1));
+                ys.Add(Mathf.Clamp(s.yMin, y0, y1)); ys.Add(Mathf.Clamp(s.yMax, y0, y1));
+                xs.Add(Mathf.Clamp(f.xMin, x0, x1)); xs.Add(Mathf.Clamp(f.xMax, x0, x1));
+                ys.Add(Mathf.Clamp(f.yMin, y0, y1)); ys.Add(Mathf.Clamp(f.yMax, y0, y1));
             }
             xs.Sort(); ys.Sort();
             for (int i = 0; i + 1 < xs.Count; i++)
@@ -295,7 +332,45 @@ namespace DFUVR
                     bool stone = false;
                     foreach (Rect s in builtStone)
                         if (s.Contains(centre)) { stone = true; break; }
-                    PlateCell(xa, xb, ya, yb, z, stone);
+                    // In a recess: its floor, or nothing on its chamfer (the sloped quads cover that)
+                    bool sunk = false, slope = false;
+                    if (recess > 0f)
+                        for (int k = 0; k < builtRecesses.Count; k++)
+                        {
+                            if (!builtRecesses[k].Contains(centre)) continue;
+                            if (recessFloors[k].Contains(centre)) sunk = true; else slope = true;
+                            break;
+                        }
+                    if (slope) continue;
+                    PlateCell(xa, xb, ya, yb, sunk ? z + recess : z, stone);
+                }
+            }
+
+            // Each recess's edges slope from the plate's face down to its floor, carved: they show the face
+            // material there (a game window's bevel pixels), or stone
+            if (recess > 0f)
+            {
+                float zr = z + recess;
+                for (int k = 0; k < builtRecesses.Count; k++)
+                {
+                    Rect s = builtRecesses[k], f = recessFloors[k];
+                    float xa = s.xMin, xb = s.xMax, ya = s.yMin, yb = s.yMax;
+                    float fa = f.xMin, fb = f.xMax, ga = f.yMin, gb = f.yMax;
+                    if (xb <= xa || yb <= ya || xa < x0 || xb > x1 || ya < y0 || yb > y1) continue;
+                    if (fa >= xa + 1e-6f || ga >= ya + 1e-6f)
+                    {
+                        RecessQuad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(fb, ga, zr), new Vector3(fa, ga, zr), new Vector3(0f, 1f, -1f));
+                        RecessQuad(new Vector3(xa, yb, z), new Vector3(xb, yb, z), new Vector3(fb, gb, zr), new Vector3(fa, gb, zr), new Vector3(0f, -1f, -1f));
+                        RecessQuad(new Vector3(xa, ya, z), new Vector3(xa, yb, z), new Vector3(fa, gb, zr), new Vector3(fa, ga, zr), new Vector3(1f, 0f, -1f));
+                        RecessQuad(new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(fb, gb, zr), new Vector3(fb, ga, zr), new Vector3(-1f, 0f, -1f));
+                    }
+                    else
+                    {
+                        RecessQuad(new Vector3(xa, ya, z), new Vector3(xa, yb, z), new Vector3(xa, yb, zr), new Vector3(xa, ya, zr), Vector3.right);
+                        RecessQuad(new Vector3(xb, ya, z), new Vector3(xb, yb, z), new Vector3(xb, yb, zr), new Vector3(xb, ya, zr), Vector3.left);
+                        RecessQuad(new Vector3(xa, ya, z), new Vector3(xb, ya, z), new Vector3(xb, ya, zr), new Vector3(xa, ya, zr), Vector3.up);
+                        RecessQuad(new Vector3(xa, yb, z), new Vector3(xb, yb, z), new Vector3(xb, yb, zr), new Vector3(xa, yb, zr), Vector3.down);
+                    }
                 }
             }
 
@@ -331,6 +406,18 @@ namespace DFUVR
                 Quad(new Vector3(xa, yb, zc), new Vector3(xb, yb, zc), new Vector3(xb, yb, 0f), new Vector3(xa, yb, 0f), Vector3.down,
                     UV(xa, yb), UV(xb, yb), UV(xb, yb + d), UV(xa, yb + d));
             }
+        }
+
+        readonly List<Rect> recessFloors = new List<Rect>();
+
+        // A recess's edge: the face material where it is on the face (so its picture's bevel shows on the
+        // slope), else stone
+        void RecessQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward)
+        {
+            if (faceMaterial != null)
+                Quad(a, b, c, d, outward, FaceUV(a.x, a.y), FaceUV(b.x, b.y), FaceUV(c.x, c.y), FaceUV(d.x, d.y), Face);
+            else
+                Quad(a, b, c, d, outward, UV(a.x, a.y), UV(b.x, b.y), UV(c.x, c.y), UV(d.x, d.y));
         }
 
         // One cell of the plate's face: stone, or the face material at the matching place of its UV rect

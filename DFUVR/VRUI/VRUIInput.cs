@@ -1,5 +1,7 @@
 ﻿using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
+using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace DFUVR
@@ -88,6 +90,18 @@ namespace DFUVR
         // the press position, one per row the finger travels; otherwise the release clicks where it started.
         public static bool Scrolling { get; private set; }
         static bool pokeHeldBack;
+        // A held-back press that stays still this long (seconds) goes through to DFU as a held press, for
+        // what acts while the mouse is held (the class questions' parchment scrolls while its rolled ends are held)
+        const float HoldToPress = 0.35f;
+        static float pressTime;
+        // A press (3D menus) is let go when the finger slides from where it started (a button's well, or the
+        // raised plate) to somewhere else, and pressed again a frame later when that's a well (pokeLifted).
+        // Not for a press held back for scrolling, or one on a scroll thumb.
+        static bool pokeSlides, pokeLifted;
+        static int pokeRegion;
+        // The window a press started on: once another is on top, sliding doesn't press again (closing an item's
+        // info box with a touch mustn't press the item under it, which opens the box again)
+        static object pokeWindow;
         static bool pokeDragging;
         static bool tapNow;
         static float scrollStep;
@@ -231,6 +245,57 @@ namespace DFUVR
 
             UpdateTouchScroll(pressed);
             UpdateBarFeedback();
+            UpdateArrowRepeat();
+        }
+
+        // A scroll arrow held down (finger or laser) clicks again, like the VR menus' arrows: after
+        // ArrowRepeatDelay, then every ArrowRepeatInterval, while the press stays on it. DFU's arrows step once per click.
+        const float ArrowRepeatDelay = 0.4f, ArrowRepeatInterval = 0.08f;
+        static DaggerfallWorkshop.Game.UserInterface.Button heldArrow;
+        static VerticalScrollBar heldArrowBar;
+        static int heldArrowDirection;
+        static float arrowRepeatAt;
+        static MethodInfo triggerMouseClick;
+        static bool triggerLooked;
+
+        static void UpdateArrowRepeat()
+        {
+            if (ButtonDown)
+            {
+                heldArrow = TouchScroll.ScrollArrowAt(Cursor, out heldArrowBar, out heldArrowDirection);
+                arrowRepeatAt = Time.unscaledTime + ArrowRepeatDelay;
+            }
+            if (!Button || heldArrow == null || !heldArrow.Enabled || !heldArrow.Rectangle.Contains(Cursor))
+            {
+                heldArrow = null;
+                return;
+            }
+            if (Time.unscaledTime < arrowRepeatAt) return;
+            arrowRepeatAt = Time.unscaledTime + ArrowRepeatInterval;
+            // The arrow's own click: some step the bar, the list pickers' move the selection
+            if (ClickArrow(heldArrow))
+                VRControls.Haptic(activeHand, 0.01f, 0.25f);
+            else
+                heldArrowBar.ScrollIndex += heldArrowDirection;
+        }
+
+        // Runs the arrow's own click handlers (DFU's BaseScreenComponent.TriggerMouseClick)
+        static bool ClickArrow(DaggerfallWorkshop.Game.UserInterface.Button arrow)
+        {
+            if (!triggerLooked)
+            {
+                triggerLooked = true;
+                triggerMouseClick = AccessTools.Method(typeof(BaseScreenComponent), "TriggerMouseClick");
+                if (triggerMouseClick == null) Debug.LogWarning("VRUIInput: TriggerMouseClick not found; held scroll arrows step the bar");
+            }
+            if (triggerMouseClick == null) return false;
+            ParameterInfo[] parameters = triggerMouseClick.GetParameters();
+            object[] args = new object[parameters.Length];
+            for (int i = 0; i < parameters.Length; i++)
+                args[i] = parameters[i].HasDefaultValue ? parameters[i].DefaultValue :
+                    parameters[i].ParameterType.IsValueType ? System.Activator.CreateInstance(parameters[i].ParameterType) : null;
+            try { triggerMouseClick.Invoke(arrow, args); return true; }
+            catch (System.Exception e) { Debug.LogWarning("VRUIInput: held scroll arrow click failed: " + e.Message); triggerMouseClick = null; return false; }
         }
 
         // Turns drag travel (and the coast after a flick) into wheel ticks at the press position
@@ -264,7 +329,8 @@ namespace DFUVR
             // Finger moving down the panel pulls the list down, showing earlier rows: wheel up
             if (scrollPixels >= scrollStep) { ScrollTick = 0.1f; scrollPixels -= scrollStep; }
             else if (scrollPixels <= -scrollStep) { ScrollTick = -0.1f; scrollPixels += scrollStep; }
-            if (ScrollTick != 0f && dragging)
+            // A tick per row; fine steps (a pixel of text) would buzz all the time
+            if (ScrollTick != 0f && dragging && scrollStep >= Screen.height / 200f * 3f)
                 VRControls.Haptic(PokeHand, 0.01f, 0.15f);
             Cursor = pressCursor;
         }
@@ -274,6 +340,7 @@ namespace DFUVR
             // A drag whose finger leaves the panel coasts on; a held-back press that didn't move is dropped
             EndHeldBack(false);
             pokePressed = false;
+            pokeLifted = false;
             lastPokeDepth = float.MaxValue;
         }
 
@@ -322,7 +389,10 @@ namespace DFUVR
                 // In the player's own metres (the rig's scale divided out), like Panel3D's key heights
                 float worldDepth = Vector3.Dot(tip - origin, normal);
                 float depth = worldDepth / Var.worldScale;
-                if (depth > (continuing ? PokeExit : PokeEnter) || depth < -PokeBehind) continue;
+                // A held press lasts as long as the drawn finger is held at the panel (HandContact), however far
+                // the real finger goes through
+                float behind = continuing && (pokePressed || pokeLifted) ? HandContact.PanelMaxBehind : PokeBehind;
+                if (depth > (continuing ? PokeExit : PokeEnter) || depth < -behind) continue;
                 // A new poke has to start in front of the panel
                 if (!continuing && depth <= 0f) continue;
                 Vector3 onPanel = tip - normal * worldDepth;
@@ -347,6 +417,7 @@ namespace DFUVR
             {
                 EndHeldBack(false);
                 pokePressed = false;
+                pokeLifted = false;
                 lastPokeDepth = bestDepth;
             }
 
@@ -356,9 +427,40 @@ namespace DFUVR
             activeHandChosen = true;
 
             Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
-            float surface = pokePressed ? pokeSurface : ThumbSurface(cursor);
-            if (!pokePressed && lastPokeDepth > surface && bestDepth <= surface)
+            float thumbHere = ThumbSurface(cursor);
+            float surface = pokePressed ? pokeSurface : thumbHere;
+            bool raised = Panel3D.SurfaceAt(bestPoint) > 0f;
+            // A slide goes on while the finger stays near the surface: up to a key's top and a little more
+            if (bestDepth > Surface3D.ButtonHeight + PokeRelease)
             {
+                pokeLifted = false;
+                // Out in front: what's on top now is the window this finger works on
+                pokeWindow = TopWindow();
+            }
+            // Where the finger is: a well's index, or -2 on the raised plate (or a scroll thumb)
+            int region = raised ? -2 : Panel3D.WellAt(bestPoint);
+            bool onButton = !raised && Panel3D.OnWellButton(bestPoint, region);
+            // A thumb being dragged, or text being scrolled, goes on over stone and its track, and lets go only
+            // onto a button
+            bool leaving = region != pokeRegion && ((pokeSurface <= 0f && !pokeHeldBack) || onButton);
+            bool justLet = false;
+            if (pokePressed && pokeSlides && leaving)
+            {
+                // Let go this frame; DFU needs a frame up before the next button's press (a held-back press
+                // that slid off doesn't click where it started)
+                EndHeldBack(!pokeHeldBack);
+                pokePressed = false;
+                pokeLifted = TopWindow() == pokeWindow;
+                surface = thumbHere;
+                justLet = true;
+            }
+            // Whatever the finger pushes down is pressed, wherever it came from (in this window): a button it
+            // has pushed all the way to the face, or a scroll thumb it touches (sliding on from another press)
+            bool slidIn = !justLet && !pokePressed && TopWindow() == pokeWindow && (pokeLifted || bestDepth <= 0f) &&
+                (thumbHere > 0f ? bestDepth <= thumbHere : onButton && bestDepth <= 0f);
+            if (!pokePressed && ((!justLet && lastPokeDepth > surface && bestDepth <= surface) || slidIn))
+            {
+                pokeLifted = false;
                 pokeSurface = surface;
                 pokePressed = true;
                 pressCursor = cursor;
@@ -368,6 +470,10 @@ namespace DFUVR
                 VRControls.Haptic(best, 0.02f, 0.5f);
                 coasting = false;
                 pokeHeldBack = TouchScroll.TryFind(cursor, out scrollStep);
+                pressTime = Time.unscaledTime;
+                pokeSlides = true;
+                pokeRegion = region;
+                pokeWindow = TopWindow();
                 pokeDragging = false;
                 scrollPixels = 0f;
                 dragVelocity = 0f;
@@ -376,6 +482,13 @@ namespace DFUVR
             {
                 EndHeldBack(true);
                 pokePressed = false;
+            }
+            if (pokePressed && pokeHeldBack && !pokeDragging && Time.unscaledTime - pressTime > HoldToPress &&
+                (bestPoint - pressPoint).magnitude <= DragSlop)
+            {
+                // Held still: a long press, DFU gets it held down where it started
+                pokeHeldBack = false;
+                cursorFrozen = true;
             }
             if (pokePressed && pokeHeldBack)
             {
@@ -412,6 +525,12 @@ namespace DFUVR
             Cursor = cursor;
             HitPoint = bestPoint;
             Active = true;
+        }
+
+        static object TopWindow()
+        {
+            DaggerfallUI ui = TrackedUI;
+            return ui != null && ui.UserInterfaceManager != null ? ui.UserInterfaceManager.TopWindow : null;
         }
 
         // Where a fingertip press starts at this layout position, metres in front of the panel's face: just
@@ -471,6 +590,28 @@ namespace DFUVR
                 }
             }
             return panelCollider;
+        }
+
+        // The open game panel's front face as a solid surface for the drawn hand (HandContact): a point on it,
+        // its outward normal (towards the viewer), and whether a point lies over the shown window (with margin,
+        // in panel UV). False while no window is open on the panel.
+        public static bool TryGetSolidFace(out Vector3 origin, out Vector3 normal)
+        {
+            origin = normal = Vector3.zero;
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
+            if (col == null || !col.enabled || !col.gameObject.activeInHierarchy)
+                return false;
+            Transform panel = col.transform;
+            normal = -panel.forward;
+            origin = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
+            return true;
+        }
+
+        public static Collider PanelCollider { get { return panelCollider; } }
+
+        public static bool OverShownWindow(Vector3 worldPoint, float margin)
+        {
+            return panelCollider != null && InContent(HitToUV(worldPoint), margin);
         }
 
         // The panel mesh is a flat board in its local XY plane with UVs spanning its bounds.

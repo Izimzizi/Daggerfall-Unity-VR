@@ -488,6 +488,7 @@ namespace DFUVR
         // follows the pointer off the window until it's let go.
         enum Drag { None, Thumb, Page }
         Drag drag;
+        bool lastOnThumb;
         float dragGrab;
         int dragStartScroll;
         // A fingertip drag ends this far back out of the window (metres)
@@ -507,12 +508,18 @@ namespace DFUVR
                 if (section.maxScroll > 0 && FingerOnWindow(out tipAt, out tipDepth))
                 {
                     float surface = BarSurface(section, tipAt);
-                    onBar = surface >= 0f && lastTipDepth > surface && tipDepth <= surface;
+                    // Touching its top from the front, or sliding onto the thumb from a press or drag elsewhere
+                    bool slidOn = surface > 0f && !lastOnThumb && lastTipDepth <= Surface3D.ButtonHeight + 0.008f;
+                    onBar = surface >= 0f && (lastTipDepth > surface || slidOn) && tipDepth <= surface;
                     lastTipDepth = tipDepth;
+                    lastOnThumb = surface > 0f;
                     if (onBar) dragSurface = surface;
                 }
                 else
+                {
                     lastTipDepth = float.MaxValue;
+                    lastOnThumb = false;
+                }
                 bool laser = !onBar && Hovered && !PokingHere && VRControls.TriggerDown(VRControls.Dominant);
                 bool start = onBar || laser || PokePressStarted;
                 finger = !laser;
@@ -602,6 +609,22 @@ namespace DFUVR
         // Where a fingertip takes the scroll bar at this point (metres in front of the face): just into the
         // thumb's top (it stands Surface3D.ButtonHeight out with 3D menus), the face elsewhere on the track;
         // negative off the track
+        // A finger dragging the page or thumb doesn't press the buttons it slides over
+        protected override bool SlideBlocked { get { return drag != Drag.None; } }
+        protected override void EndSlide() { drag = Drag.None; }
+
+        // The scroll thumb stands Surface3D.ButtonHeight out of its well: the drawn hand stops on its top
+        public override float SurfaceAt(Vector3 worldPoint)
+        {
+            if (SurfaceLift > 0f && thumb != null && thumb.gameObject.activeInHierarchy)
+            {
+                Vector3 local = panel.InverseTransformPoint(worldPoint);
+                if (PanelRect(thumb, 0f).Contains(new Vector2(local.x, local.y)))
+                    return Surface3D.ButtonHeight * Var.worldScale;
+            }
+            return base.SurfaceAt(worldPoint);
+        }
+
         float BarSurface(Section section, Vector2 at)
         {
             float trackTop, track, height;
