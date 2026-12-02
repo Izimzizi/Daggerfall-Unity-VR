@@ -18,19 +18,20 @@ namespace DFUVR
     // - Hover takes the nearest shown location within a reach (millimetres on the panel, wider for a fingertip),
     //   and keeps it until another is clearly nearer. The laser dot and the hand never move; a yellow frame and
     //   a name tag show what is selected, and the controller ticks when the selection changes.
-    // - A fingertip tap with several locations in reach zooms in on that spot instead of picking one.
+    // - A fingertip tap between two locations about as near zooms in on that spot instead of guessing.
     // - Zoom: Menu Info (DFU's right click) steps through 2x, 4x and 8x at the pointer and back to the whole map;
     //   two fingertips pressed on the map (or two hands gripping while their lasers point at it) pinch to zoom.
     //   A fingertip dragged on the zoomed map pans it, and so does the thumbstick.
-    // - Optionally the dots are drawn larger, with a black outline, while the whole region shows (DotSize).
+    // - Optionally (off by default) the dots are drawn larger, with a black outline, while the whole region shows (DotSize).
     //
     // Map coordinates here are the unzoomed region map's pixels (0..320, 0..160, top-left origin), as floats;
     // view coordinates are the map area on screen in Daggerfall's native pixels (the same range, but zoomed).
     public static class TravelMapVR
     {
         // How the travel map's dots are drawn while the whole region shows: 1 = Daggerfall's single pixels,
-        // 2 or 3 = squares that many native pixels wide, outlined (Settings.txt line 14)
-        public static int DotSize = 2;
+        // 2 or 3 = squares that many native pixels wide, outlined (Settings.txt line 14). They touch where places are
+        // close together, so Daggerfall's pixels are the default
+        public static int DotSize = 1;
         public const int MaxDotSize = 3;
 
         // Zoom levels: 1 (whole region), 2, 4, 8
@@ -40,6 +41,9 @@ namespace DFUVR
         const float PokeReach = 0.010f;
         // The current selection is kept while it is no further than this share of the reach behind the nearest
         const float Stickiness = 0.35f;
+        // A fingertip tap zooms in rather than choosing only when another place is about as near as the chosen one:
+        // within this share of the reach of its distance
+        const float TieShare = 0.25f;
         // Thumbstick panning speed: view widths per second at full deflection
         const float PanSpeed = 0.75f;
         const float StickDeadzone = 0.2f;
@@ -62,6 +66,7 @@ namespace DFUVR
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, DFRegion> currentRegionRef = Ref<DFRegion>("currentDFRegion");
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Panel> mapPanelRef = Ref<Panel>("regionTextureOverlayPanel");
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Panel> dotsPanelRef = Ref<Panel>("regionLocationDotsOverlayPanel");
+        static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Panel> identifyPanelRef = Ref<Panel>("identifyOverlayPanel");
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Panel[]> outlinePanelsRef = Ref<Panel[]>("regionLocationDotsOutlinesOverlayPanel");
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Texture2D> dotsTextureRef = Ref<Texture2D>("locationDotsTexture");
         static readonly AccessTools.FieldRef<DaggerfallTravelMapWindow, Texture2D> outlineTextureRef = Ref<Texture2D>("locationDotsOutlineTexture");
@@ -106,7 +111,9 @@ namespace DFUVR
         // Hover state: the selected location (by map pixel ID) and the map pixel it was found at
         static int selectedId = -1;
         static Vector2 selectedPixel;
-        static int candidatesInReach;
+        // Another place in reach is about as near as the selected one (a fingertip tap zooms in instead)
+        static bool tied;
+        static readonly Dictionary<int, float> nearest = new Dictionary<int, float>();
         static int hoverFrame = -1;
 
         // Zoom and pan state
@@ -233,7 +240,7 @@ namespace DFUVR
 
             locationSelectedRef(w) = false;
             mouseOverRegionRef(w) = region;
-            candidatesInReach = 0;
+            tied = false;
             int previous = selectedId;
             selectedId = -1;
 
@@ -254,7 +261,7 @@ namespace DFUVR
             int bestId = -1;
             Vector2 bestPixel = Vector2.zero, previousPixel = Vector2.zero;
             ContentReader.MapSummary bestSummary = default(ContentReader.MapSummary), previousSummary = default(ContentReader.MapSummary);
-            HashSet<int> seen = new HashSet<int>();
+            nearest.Clear();
             float search = reach * (1f + Stickiness);
             int x0 = Mathf.FloorToInt(cursor.x - search), x1 = Mathf.FloorToInt(cursor.x + search);
             int y0 = Mathf.FloorToInt(cursor.y - search), y1 = Mathf.FloorToInt(cursor.y + search);
@@ -274,8 +281,9 @@ namespace DFUVR
                     if ((int)colorIndexMethod.Invoke(w, new object[] { summary.LocationType }) == -1) continue;
                     if (!(bool)discoveredMethod.Invoke(w, new object[] { summary })) continue;
 
-                    if (distance <= reach && seen.Add(summary.ID))
-                        candidatesInReach++;
+                    float known;
+                    if (distance <= reach && (!nearest.TryGetValue(summary.ID, out known) || distance < known))
+                        nearest[summary.ID] = distance;
                     if (distance <= reach && distance < bestDistance)
                     {
                         bestDistance = distance;
@@ -293,8 +301,10 @@ namespace DFUVR
             }
 
             // Keep the current selection unless another is clearly nearer
+            float chosenDistance = bestDistance;
             if (previous != -1 && previousDistance <= search && previousDistance <= bestDistance + reach * Stickiness)
             {
+                chosenDistance = previousDistance;
                 bestId = previous;
                 bestPixel = previousPixel;
                 bestSummary = previousSummary;
@@ -311,16 +321,35 @@ namespace DFUVR
                 return true;
             }
 
+            foreach (KeyValuePair<int, float> other in nearest)
+                if (other.Key != bestId && other.Value - chosenDistance < reach * TieShare)
+                    tied = true;
+
             selectedId = bestId;
             selectedPixel = bestPixel;
             locationSummaryRef(w) = bestSummary;
             locationSelectedRef(w) = true;
             if (bestId != previous)
-                VRControls.Haptic(PointingHand, 0.01f, 0.25f);
+                Tick(PickTickSeconds, PickTickStrength);
             return true;
         }
 
         static VRHand PointingHand { get { return VRUIInput.PokeActive ? VRUIInput.PokeHand : VRUIInput.ActiveHand; } }
+
+        // Haptics: a faint tick when the pick changes, a little more for a zoom step, and never closer together than
+        // TickGap, so sweeping over a crowd of dots is a light patter rather than a buzz
+        const float PickTickSeconds = 0.004f, PickTickStrength = 0.08f;
+        const float ZoomTickSeconds = 0.008f, ZoomTickStrength = 0.15f;
+        const float TickGap = 0.12f;
+        static float lastTick = -10f;
+
+        static void Tick(float seconds, float strength)
+        {
+            float now = Time.unscaledTime;
+            if (now - lastTick < TickGap) return;
+            lastTick = now;
+            VRControls.Haptic(PointingHand, seconds, strength);
+        }
         #endregion
 
         #region Zoom and pan
@@ -352,7 +381,7 @@ namespace DFUVR
             }
             zoomMethod.Invoke(w, null);
             if (before != Level(w))
-                VRControls.Haptic(PointingHand, 0.02f, 0.4f);
+                Tick(ZoomTickSeconds, ZoomTickStrength);
         }
 
         // The view's centre from DFU's crop, unless the remembered (unrounded) one still matches it
@@ -496,12 +525,13 @@ namespace DFUVR
             panning = false;
         }
 
-        // A fingertip tap with several locations in reach zooms in there instead of choosing one
+        // A fingertip tap between two places about as near zooms in there instead of guessing; a clear pick (the one
+        // framed) is taken
         internal static bool TapZoomsIn(DaggerfallTravelMapWindow w)
         {
             if (!Ready || !RegionSelected(w) || Finding(w) || !VRUIInput.PokeActive) return false;
             int level = Level(w);
-            if (candidatesInReach < 2 || level >= MaxLevel) return false;
+            if (!tied || level >= MaxLevel) return false;
             Vector2 view = mapPanelRef(w).ScaledMousePosition;
             if (!InView(view)) return false;
             SetView(w, level * 2, ViewToMap(w, view), view);
@@ -641,6 +671,44 @@ namespace DFUVR
         }
 
         // The larger dots while the whole region shows; DFU's own pixels when zoomed (they're big enough then)
+        // DFU crops the zoomed map at whole map pixels (ZoomMapTextures casts its corner to int), so panning moves
+        // in steps of `level` native pixels. After it, shift every cropped layer by the rest of the view's real
+        // (unrounded) centre, and keep zoomOffset unrounded too, so the map, dots, crosshair, hover and frame all
+        // move smoothly together.
+        internal static void SmoothCrop(DaggerfallTravelMapWindow w)
+        {
+            if (!Ready || !RegionSelected(w) || !zoomRef(w)) return;
+            int level = Level(w);
+            if (level <= 1) return;
+            Vector2 rounded = zoomOffsetRef(w);
+            Vector2 exact = new Vector2(center.x - MapWidth / 2f / level, MapHeight - center.y - MapHeight / 2f / level);
+            exact.x = Mathf.Clamp(exact.x, 0f, MapWidth - (float)MapWidth / level);
+            exact.y = Mathf.Clamp(exact.y, 0f, MapHeight - (float)MapHeight / level);
+            Vector2 shift = exact - rounded;
+            // Only when DFU's crop is this centre rounded (not after a desktop right click elsewhere)
+            if (Mathf.Abs(shift.x) >= 1.01f || Mathf.Abs(shift.y) >= 1.01f) return;
+            zoomOffsetRef(w) = exact;
+            float cropWidth = (float)(MapWidth / level);
+            Shift(mapPanelRef(w), shift, cropWidth);
+            Shift(dotsPanelRef(w), shift, cropWidth);
+            Shift(identifyPanelRef(w), shift, cropWidth);
+            Panel[] outlines = outlinePanelsRef(w);
+            if (outlines != null)
+                foreach (Panel outline in outlines)
+                    Shift(outline, shift, cropWidth);
+        }
+
+        // Moves a cropped layer by a shift in map pixels, in its own texture's pixels (the map can be a larger replacement)
+        static void Shift(Panel panel, Vector2 shift, float cropWidth)
+        {
+            if (panel == null || panel.BackgroundTextureLayout != BackgroundLayout.Cropped) return;
+            Rect r = panel.BackgroundCroppedRect;
+            float ratio = r.width / cropWidth;
+            r.x += shift.x * ratio;
+            r.y += shift.y * ratio;
+            panel.BackgroundCroppedRect = r;
+        }
+
         internal static void ShowDots(DaggerfallTravelMapWindow w)
         {
             if (!Ready) return;
@@ -721,6 +789,7 @@ namespace DFUVR
         [HarmonyPostfix]
         static void Postfix(DaggerfallTravelMapWindow __instance)
         {
+            TravelMapVR.SmoothCrop(__instance);
             TravelMapVR.ShowDots(__instance);
         }
     }
