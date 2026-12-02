@@ -39,6 +39,14 @@ namespace DFUVR
             if (window == null || window.ParentPanel == null) return false;
             // The automaps zoom with the wheel and pan with drags of their own
             if (window is DaggerfallAutomapWindow || window is DaggerfallExteriorAutomapWindow) return false;
+            // On the travel map's region map a drag pans it (TravelMapVR) and a tap still clicks; an endless
+            // step means the drag never sends wheel ticks or coasts
+            DaggerfallTravelMapWindow travelMap = window as DaggerfallTravelMapWindow;
+            if (travelMap != null && TravelMapVR.OnMap(travelMap, cursor))
+            {
+                step = float.PositiveInfinity;
+                return true;
+            }
             if (scrollUpEvent == null || scrollDownEvent == null)
             {
                 if (!warned) { warned = true; Debug.LogWarning("TouchScroll: BaseScreenComponent wheel events not found; touch scrolling off"); }

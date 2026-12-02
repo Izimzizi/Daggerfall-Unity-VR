@@ -153,6 +153,7 @@
     <Compile Include="VRUI\ItemVoxels.cs" />
     <Compile Include="VRUI\StoneKeyboard.cs" />
     <Compile Include="VRUI\TouchScroll.cs" />
+    <Compile Include="VRUI\TravelMapVR.cs" />
     <Compile Include="VRUI\VRSettingsWindow.cs" />
     <Compile Include="VRUI\WorldMenu.cs" />
     <Compile Include="VRUI\HandSkeleton.cs" />
