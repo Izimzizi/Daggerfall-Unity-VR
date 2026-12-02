@@ -29,7 +29,8 @@ namespace DFUVR
         static void Prefix(DaggerfallUI __instance)
         {
             VRUIInput.Poll();
-            __instance.CustomMousePosition = VRUIInput.Active ? VRUIInput.Cursor : (Vector2?)null;
+            // While a touch drag scrolls (or coasts), the cursor stays where it started so the wheel ticks reach that list
+            __instance.CustomMousePosition = VRUIInput.Active || VRUIInput.Scrolling ? VRUIInput.Cursor : (Vector2?)null;
         }
     }
 
@@ -110,6 +111,43 @@ namespace DFUVR
             VRUIInput.Poll();
             if (VRUIInput.Active)
                 __result = new Vector3(VRUIInput.Cursor.x, Screen.height - VRUIInput.Cursor.y, 0);
+        }
+    }
+
+    // DFU double clicks when two clicks on a component come within its private doubleClickDelay (0.3 s), checked
+    // in BaseScreenComponent.Update. A fingertip has to come back out of the panel between taps, which rarely fits,
+    // so on the frame of a poke click VRUIInput decides instead (two taps close in time and place) and the delay is
+    // swapped for that frame's updates: huge for a double tap, zero for any other poke click.
+    [HarmonyPatch(typeof(BaseScreenComponent), nameof(BaseScreenComponent.Update))]
+    public class VRUIDoubleClickPatch
+    {
+        static readonly AccessTools.FieldRef<BaseScreenComponent, float> delay = Find();
+
+        static AccessTools.FieldRef<BaseScreenComponent, float> Find()
+        {
+            if (AccessTools.Field(typeof(BaseScreenComponent), "doubleClickDelay") == null)
+            {
+                Debug.LogWarning("VRUIDoubleClickPatch: BaseScreenComponent.doubleClickDelay not found; fingertip double taps use DFU's timing");
+                return null;
+            }
+            return AccessTools.FieldRefAccess<BaseScreenComponent, float>("doubleClickDelay");
+        }
+
+        [HarmonyPrefix]
+        static void Prefix(BaseScreenComponent __instance, out float __state)
+        {
+            __state = -1f;
+            float value = VRUIInput.DoubleClickOverride;
+            if (value < 0f || delay == null) return;
+            __state = delay(__instance);
+            delay(__instance) = value;
+        }
+
+        [HarmonyPostfix]
+        static void Postfix(BaseScreenComponent __instance, float __state)
+        {
+            if (__state >= 0f)
+                delay(__instance) = __state;
         }
     }
 

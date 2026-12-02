@@ -1,4 +1,5 @@
 ﻿using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.UserInterface;
 using UnityEngine;
 
 namespace DFUVR
@@ -82,6 +83,46 @@ namespace DFUVR
         // The cursor stays where the press started until the finger has moved this far along the panel
         const float FreezeDistance = 0.01f;
 
+        // Touch scrolling: a poke that starts on something DFU scrolls with the wheel (TouchScroll) holds its click
+        // back. Moving the fingertip past DragSlop along the panel makes it a drag, sent to DFU as wheel ticks at
+        // the press position, one per row the finger travels; otherwise the release clicks where it started.
+        public static bool Scrolling { get; private set; }
+        static bool pokeHeldBack;
+        static bool pokeDragging;
+        static bool tapNow;
+        static float scrollStep;
+        static float dragLastY;
+        static float scrollPixels;
+        static float dragVelocity;
+        static bool coasting;
+        static float coastStart;
+        // Meters on the panel before a held-back press becomes a drag
+        const float DragSlop = 0.012f;
+        // A released drag coasts on, slowing with this time constant (seconds), until under CoastMinRows rows a second
+        const float CoastDecay = 0.25f;
+        const float CoastMinRows = 3f;
+        const float CoastMaxTime = 1.5f;
+        // Finger travel not yet sent is capped at this many rows, so a fast flick doesn't scroll on after the finger stops
+        const float MaxPendingRows = 3f;
+
+        // Double tap: two poke clicks this close in time and on the panel count as a double click, whatever DFU's
+        // own 0.3 s limit says (a fingertip has to come back out of the panel between taps). Other poke clicks never
+        // double click. Read by VRUIDoubleClickPatch while DFU's components update; negative = leave DFU's delay alone.
+        public static float DoubleClickOverride { get; private set; } = -1f;
+        static float lastPokeClickTime = -10f;
+        static Vector3 lastPokeClickPoint;
+        const float DoubleTapTime = 0.6f;
+        const float DoubleTapDistance = 0.025f;
+
+        // Scroll bar thumbs: with 3D menus a thumb stands Surface3D.ButtonHeight out of the panel and doesn't
+        // sink, so a fingertip takes it as it touches its top (ThumbTouchDepth into it) rather than at the face,
+        // and lets go PokeRelease back out of that. Any press on a scroll bar (finger or laser) ticks the
+        // controller each time the bar's ScrollIndex changes.
+        const float ThumbTouchDepth = 0.0015f;
+        static float pokeSurface;
+        static VerticalScrollBar pressBar;
+        static int pressBarIndex;
+
         static int lastPolledFrame = -1;
         static float scrollAccumulator;
         static Collider panelCollider;
@@ -99,6 +140,7 @@ namespace DFUVR
             bool wasButton1 = Button1;
             Active = false;
             ScrollTick = 0;
+            tapNow = false;
 
             // Pulling the other hand's trigger hands the laser over (not in the middle of a drag)
             VRHand other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
@@ -144,7 +186,8 @@ namespace DFUVR
                 }
             }
 
-            bool pressed = (PokeActive && pokePressed) || VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
+            bool pokeButton = PokeActive && ((pokePressed && !pokeHeldBack) || tapNow);
+            bool pressed = pokeButton || VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
             bool pressed1 = VRControls.Get(VRAction.MenuInfo);
 
             // A press only starts while pointing at the panel, but a held press
@@ -155,6 +198,17 @@ namespace DFUVR
             Button1 = pressed1 && (Active || wasButton1);
             Button1Down = Button1 && !wasButton1;
             Button1Up = !Button1 && wasButton1;
+
+            DoubleClickOverride = -1f;
+            if (ButtonDown && pokeButton)
+            {
+                float now = Time.unscaledTime;
+                bool twice = now - lastPokeClickTime < DoubleTapTime && (pressPoint - lastPokeClickPoint).magnitude < DoubleTapDistance;
+                DoubleClickOverride = twice ? 1e6f : 0f;
+                // A third tap starts over rather than double clicking again
+                lastPokeClickTime = twice ? -10f : now;
+                lastPokeClickPoint = pressPoint;
+            }
 
             if (Active)
             {
@@ -174,12 +228,70 @@ namespace DFUVR
             {
                 scrollAccumulator = 0;
             }
+
+            UpdateTouchScroll(pressed);
+            UpdateBarFeedback();
+        }
+
+        // Turns drag travel (and the coast after a flick) into wheel ticks at the press position
+        static void UpdateTouchScroll(bool pressed)
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (coasting)
+            {
+                // Any new press stops it, like a finger on a tablet
+                if (pressed || pokePressed || Time.unscaledTime - coastStart > CoastMaxTime)
+                    coasting = false;
+                else
+                {
+                    dragVelocity *= Mathf.Exp(-dt / CoastDecay);
+                    scrollPixels += dragVelocity * dt;
+                    if (Mathf.Abs(dragVelocity) < scrollStep * CoastMinRows)
+                        coasting = false;
+                }
+            }
+
+            bool dragging = PokeActive && pokePressed && pokeHeldBack && pokeDragging;
+            Scrolling = dragging || coasting;
+            if (!Scrolling)
+            {
+                scrollPixels = 0f;
+                return;
+            }
+
+            float max = scrollStep * MaxPendingRows;
+            scrollPixels = Mathf.Clamp(scrollPixels, -max, max);
+            // Finger moving down the panel pulls the list down, showing earlier rows: wheel up
+            if (scrollPixels >= scrollStep) { ScrollTick = 0.1f; scrollPixels -= scrollStep; }
+            else if (scrollPixels <= -scrollStep) { ScrollTick = -0.1f; scrollPixels += scrollStep; }
+            if (ScrollTick != 0f && dragging)
+                VRControls.Haptic(PokeHand, 0.01f, 0.15f);
+            Cursor = pressCursor;
         }
 
         static void ResetPoke()
         {
+            // A drag whose finger leaves the panel coasts on; a held-back press that didn't move is dropped
+            EndHeldBack(false);
             pokePressed = false;
             lastPokeDepth = float.MaxValue;
+        }
+
+        // A held-back press ends: a moving drag starts coasting; a press that didn't move clicks if it was released
+        static void EndHeldBack(bool released)
+        {
+            if (pokePressed && pokeHeldBack)
+            {
+                if (pokeDragging)
+                {
+                    coasting = Mathf.Abs(dragVelocity) > scrollStep * CoastMinRows;
+                    coastStart = Time.unscaledTime;
+                }
+                else if (released)
+                    tapNow = true;
+            }
+            pokeHeldBack = false;
+            pokeDragging = false;
         }
 
         // Picks the fingertip nearest the panel's front within reach, then runs the press state machine:
@@ -233,6 +345,7 @@ namespace DFUVR
             }
             if (!wasPoking || PokeHand != best)
             {
+                EndHeldBack(false);
                 pokePressed = false;
                 lastPokeDepth = bestDepth;
             }
@@ -243,19 +356,51 @@ namespace DFUVR
             activeHandChosen = true;
 
             Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
-            if (!pokePressed && lastPokeDepth > 0f && bestDepth <= 0f)
+            float surface = pokePressed ? pokeSurface : ThumbSurface(cursor);
+            if (!pokePressed && lastPokeDepth > surface && bestDepth <= surface)
             {
+                pokeSurface = surface;
                 pokePressed = true;
                 pressCursor = cursor;
                 pressPoint = bestPoint;
-                cursorFrozen = true;
+                // A thumb follows the finger at once; elsewhere the cursor holds still for the click
+                cursorFrozen = surface <= 0f;
                 VRControls.Haptic(best, 0.02f, 0.5f);
+                coasting = false;
+                pokeHeldBack = TouchScroll.TryFind(cursor, out scrollStep);
+                pokeDragging = false;
+                scrollPixels = 0f;
+                dragVelocity = 0f;
             }
-            else if (pokePressed && bestDepth > PokeRelease)
+            else if (pokePressed && bestDepth > pokeSurface + PokeRelease)
             {
+                EndHeldBack(true);
                 pokePressed = false;
             }
-            if (pokePressed && cursorFrozen)
+            if (pokePressed && pokeHeldBack)
+            {
+                // Pressed on a list: the click waits for the release, and moving the finger drags the list instead
+                if (!pokeDragging && (bestPoint - pressPoint).magnitude > DragSlop)
+                {
+                    pokeDragging = true;
+                    dragLastY = cursor.y;
+                }
+                if (pokeDragging)
+                {
+                    float dy = cursor.y - dragLastY;
+                    dragLastY = cursor.y;
+                    scrollPixels += dy;
+                    float dt = Time.unscaledDeltaTime;
+                    if (dt > 0f)
+                        dragVelocity = Mathf.Lerp(dragVelocity, dy / dt, 0.3f);
+                }
+                cursor = pressCursor;
+            }
+            else if (tapNow)
+            {
+                cursor = pressCursor;
+            }
+            else if (pokePressed && cursorFrozen)
             {
                 if ((bestPoint - pressPoint).magnitude > FreezeDistance) cursorFrozen = false;
                 else cursor = pressCursor;
@@ -267,6 +412,37 @@ namespace DFUVR
             Cursor = cursor;
             HitPoint = bestPoint;
             Active = true;
+        }
+
+        // Where a fingertip press starts at this layout position, metres in front of the panel's face: just
+        // into the top of a 3D scroll thumb, otherwise the face
+        static float ThumbSurface(Vector2 cursor)
+        {
+            if (Panel3D.SurfaceLift <= 0f) return 0f;
+            bool onThumb;
+            return TouchScroll.ScrollBarAt(cursor, out onThumb) != null && onThumb ? Mathf.Max(0f, Surface3D.ButtonHeight - ThumbTouchDepth) : 0f;
+        }
+
+        // A press that started on a DFU scroll bar ticks the controller as the bar moves (dragging the thumb)
+        static void UpdateBarFeedback()
+        {
+            if (ButtonDown)
+            {
+                bool onThumb;
+                pressBar = TouchScroll.ScrollBarAt(Cursor, out onThumb);
+                if (pressBar != null) pressBarIndex = pressBar.ScrollIndex;
+            }
+            if (!Button || pressBar == null)
+            {
+                pressBar = null;
+                return;
+            }
+            int index = pressBar.ScrollIndex;
+            if (index != pressBarIndex)
+            {
+                pressBarIndex = index;
+                VRControls.Haptic(PokeActive ? PokeHand : ActiveHand, 0.01f, 0.15f);
+            }
         }
 
         // Any window above the HUD (title menu, inventory, pause, dialogs...) counts as open UI
@@ -332,7 +508,7 @@ namespace DFUVR
             if (axisName == "Mouse ScrollWheel")
             {
                 Poll();
-                if (Active && ScrollTick != 0)
+                if ((Active || Scrolling) && ScrollTick != 0)
                     return ScrollTick;
             }
             return value;

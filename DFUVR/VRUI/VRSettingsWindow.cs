@@ -472,6 +472,170 @@ namespace DFUVR
             ScrollBy(y > 0f ? -1 : 1);
         }
 
+        // The thumb's track (between the arrows' wells) and its height, Daggerfall pixels
+        static void ThumbTrack(Section section, out float trackTop, out float track, out float height)
+        {
+            float trackBottom = ContentBottom + BarArrowHeight + TrackWellInset;
+            trackTop = ContentTop - BarArrowHeight - TrackWellInset;
+            track = trackTop - trackBottom;
+            int shownRows = section.rows.Count - section.maxScroll;
+            height = Mathf.Max(8f, track * shownRows / Mathf.Max(1, section.rows.Count));
+        }
+
+        // Dragging: the thumb (grabbed where it was held; a press elsewhere on the track jumps its middle
+        // there) or the page itself from a spot without a button (tablet style, the rows following the
+        // pointer), with the trigger held on the laser or the dominant fingertip pressed in. The drag
+        // follows the pointer off the window until it's let go.
+        enum Drag { None, Thumb, Page }
+        Drag drag;
+        float dragGrab;
+        int dragStartScroll;
+        // A fingertip drag ends this far back out of the window (metres)
+        const float DragRelease = 0.01f;
+
+        void UpdateDrag(Section section)
+        {
+            Vector2 at;
+            bool finger = dragFinger;
+            if (drag == Drag.None)
+            {
+                // A fingertip takes the thumb as soon as it touches its surface (TouchDepth into it), as it
+                // isn't a button that sinks; elsewhere on the track, and on the page, the press is at the face
+                bool onBar = false;
+                Vector2 tipAt;
+                float tipDepth;
+                if (section.maxScroll > 0 && FingerOnWindow(out tipAt, out tipDepth))
+                {
+                    float surface = BarSurface(section, tipAt);
+                    onBar = surface >= 0f && lastTipDepth > surface && tipDepth <= surface;
+                    lastTipDepth = tipDepth;
+                    if (onBar) dragSurface = surface;
+                }
+                else
+                    lastTipDepth = float.MaxValue;
+                bool laser = !onBar && Hovered && !PokingHere && VRControls.TriggerDown(VRControls.Dominant);
+                bool start = onBar || laser || PokePressStarted;
+                finger = !laser;
+                if (!onBar) dragSurface = 0f;
+                if (!start || section.maxScroll == 0 || (!onBar && HoveredEntry != null) || !PointerOnWindow(finger, out at)) return;
+                float trackTop, track, height;
+                ThumbTrack(section, out trackTop, out track, out height);
+                if (at.x >= BarX && at.x <= BarX + BarWidth && at.y <= trackTop && at.y >= trackTop - track)
+                {
+                    float top = trackTop - (track - height) * section.scroll / section.maxScroll;
+                    bool onThumb = at.y <= top && at.y >= top - height;
+                    drag = Drag.Thumb;
+                    dragGrab = onThumb ? top - at.y : height * 0.5f;
+                }
+                else if (at.x >= ContentX && at.x <= BarX && at.y >= ContentBottom && at.y <= ContentTop)
+                {
+                    drag = Drag.Page;
+                    dragGrab = at.y;
+                    dragStartScroll = section.scroll;
+                }
+                else return;
+                dragFinger = finger;
+                VRControls.Haptic(VRControls.Dominant, 0.02f, 0.4f);
+            }
+            else if (!(finger ? StillPressed(dragSurface) : VRControls.TriggerHeld(VRControls.Dominant)) || !PointerOnWindow(finger, out at))
+            {
+                drag = Drag.None;
+                return;
+            }
+
+            int scroll = section.scroll;
+            if (drag == Drag.Thumb)
+            {
+                float trackTop, track, height;
+                ThumbTrack(section, out trackTop, out track, out height);
+                float top = at.y + dragGrab;
+                float free = Mathf.Max(0.01f, track - height);
+                scroll = Mathf.RoundToInt((trackTop - top) / free * section.maxScroll);
+            }
+            else
+            {
+                // Moving up shows later rows: the row whose shift is nearest to how far the pointer moved
+                float want = Shift(section, dragStartScroll) + (at.y - dragGrab);
+                float best = float.MaxValue;
+                for (int k = 0; k <= section.maxScroll; k++)
+                {
+                    float d = Mathf.Abs(Shift(section, k) - want);
+                    if (d < best) { best = d; scroll = k; }
+                }
+            }
+            scroll = Mathf.Clamp(scroll, 0, section.maxScroll);
+            if (scroll != section.scroll)
+            {
+                section.scroll = scroll;
+                VRControls.Haptic(VRControls.Dominant, 0.01f, 0.2f);
+            }
+        }
+
+        bool dragFinger;
+        Section dragSection;
+        // Where a fingertip drag started, metres out from the window's face (the thumb's top, or 0), and the
+        // fingertip's depth last frame
+        float dragSurface, lastTipDepth = float.MaxValue;
+        // How far into the thumb's top a fingertip goes before it takes it (metres)
+        const float TouchDepth = 0.0015f;
+
+        // The dominant fingertip still on the window (grip held), within DragRelease of where its drag started
+        bool StillPressed(float surface)
+        {
+            Vector2 at;
+            float depth;
+            return FingerOnWindow(out at, out depth) && depth <= surface + DragRelease;
+        }
+
+        // The pointing dominant fingertip on the window's plane (Daggerfall pixels) and its depth in front
+        // of the face, in the menu's metres
+        bool FingerOnWindow(out Vector2 at, out float depth)
+        {
+            at = Vector2.zero;
+            depth = float.MaxValue;
+            Vector3 tip;
+            if (!VRControls.Grip(VRControls.Dominant) || !HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)) return false;
+            depth = Vector3.Dot(tip - transform.position, -transform.forward) / Var.worldScale;
+            return PointerOnWindow(true, out at);
+        }
+
+        // Where a fingertip takes the scroll bar at this point (metres in front of the face): just into the
+        // thumb's top (it stands Surface3D.ButtonHeight out with 3D menus), the face elsewhere on the track;
+        // negative off the track
+        float BarSurface(Section section, Vector2 at)
+        {
+            float trackTop, track, height;
+            ThumbTrack(section, out trackTop, out track, out height);
+            if (at.x < BarX || at.x > BarX + BarWidth || at.y > trackTop || at.y < trackTop - track) return -1f;
+            float top = trackTop - (track - height) * section.scroll / section.maxScroll;
+            bool onThumb = at.y <= top && at.y >= top - height;
+            return onThumb && Panel3D.On ? Mathf.Max(0f, Surface3D.ButtonHeight - TouchDepth) : 0f;
+        }
+
+        // Where the laser or the dominant fingertip is on the window's plane, in Daggerfall pixels from its
+        // bottom-left corner (also off its edges, so a drag keeps going)
+        bool PointerOnWindow(bool finger, out Vector2 at)
+        {
+            at = Vector2.zero;
+            Vector3 world;
+            if (finger)
+            {
+                if (!HandSkeleton.TryGetFingertip(VRControls.Dominant, out world)) return false;
+            }
+            else
+            {
+                Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
+                if (pointer == null) return false;
+                Ray ray = new Ray(pointer.position, pointer.forward);
+                float distance;
+                if (!new Plane(transform.forward, transform.position).Raycast(ray, out distance)) return false;
+                world = ray.GetPoint(distance);
+            }
+            Vector3 local = panel.InverseTransformPoint(world);
+            at = new Vector2((local.x - panel.rect.xMin) / U, (local.y - panel.rect.yMin) / U);
+            return true;
+        }
+
         // Moves the page's rows to its scroll position, hides those outside the content area, and shows
         // the scroll bar if it can scroll
         void ApplyScroll(Section section)
@@ -483,10 +647,8 @@ namespace DFUVR
             SetArrow(scrollDown, section.scroll < section.maxScroll);
             if (scrolls)
             {
-                float trackBottom = ContentBottom + BarArrowHeight + TrackWellInset, trackTop = ContentTop - BarArrowHeight - TrackWellInset;
-                float track = trackTop - trackBottom;
-                int shownRows = section.rows.Count - section.maxScroll;
-                float height = Mathf.Max(8f, track * shownRows / section.rows.Count);
+                float trackTop, track, height;
+                ThumbTrack(section, out trackTop, out track, out height);
                 float top = trackTop - (track - height) * section.scroll / section.maxScroll;
                 Vector3 at = thumb.anchoredPosition3D;
                 thumb.anchoredPosition3D = new Vector3((BarX + 2f) * U, (top - height) * U, at.z);
@@ -898,6 +1060,7 @@ namespace DFUVR
             SetShown(open);
             if (!open)
             {
+                drag = Drag.None;
                 Unparent();
                 return;
             }
@@ -909,6 +1072,9 @@ namespace DFUVR
             foreach (Section section in sections)
                 section.page.gameObject.SetActive(section == current);
             welcome.page.gameObject.SetActive(current == welcome);
+            if (drag != Drag.None && dragSection != current) drag = Drag.None;
+            UpdateDrag(current);
+            dragSection = current;
             ScrollWithStick(current);
             ApplyScroll(current);
             foreach (GameObject tab in tabs)
