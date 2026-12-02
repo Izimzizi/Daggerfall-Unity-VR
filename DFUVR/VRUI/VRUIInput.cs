@@ -558,7 +558,9 @@ namespace DFUVR
                 EndHeldBack(true);
                 pokePressed = false;
             }
-            if (pokePressed && pokeHeldBack && !pokeDragging && Time.unscaledTime - pressTime > HoldToPress &&
+            // Not a press whose drag pans (the travel map's endless step): a second finger may still come to pinch,
+            // and its first finger mustn't click when it lifts
+            if (pokePressed && pokeHeldBack && !pokeDragging && !float.IsInfinity(scrollStep) && Time.unscaledTime - pressTime > HoldToPress &&
                 (bestPoint - pressPoint).magnitude <= DragSlop)
             {
                 // Held still: a long press, DFU gets it held down where it started
