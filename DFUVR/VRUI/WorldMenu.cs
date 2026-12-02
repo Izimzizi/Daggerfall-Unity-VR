@@ -288,6 +288,11 @@ namespace DFUVR
             get { Poll(); return hoveredMenu == this ? hovered : null; }
         }
 
+        // The dominant fingertip is on this menu, and its press started this frame (read before UpdateButtons,
+        // which uses the press up)
+        protected bool PokingHere { get { Poll(); return hoveredMenu == this && poking; } }
+        protected bool PokePressStarted { get { Poll(); return hoveredMenu == this && poking && pokeClicked; } }
+
         // Where the laser and fingertip count as on the menu (panel-local point); the whole panel by default
         protected virtual bool HitArea(Vector2 local)
         {
