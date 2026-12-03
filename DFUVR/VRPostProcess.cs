@@ -48,6 +48,19 @@ namespace DFUVR
         static PostProcessLayer layer;
         static bool failed;
 
+        // The VR camera's anti-aliasing reuses earlier frames (TAA), which smears anything that moves with
+        // the head over the world behind it, so the menus are drawn after it (UICamera). DLSS/DLAA would
+        // count too.
+        public static bool Temporal
+        {
+            get
+            {
+                return !failed && layer != null && layer.enabled && Var.VRCamera != null &&
+                    layer.gameObject == Var.VRCamera.gameObject &&
+                    layer.antialiasingMode == PostProcessLayer.Antialiasing.TemporalAntialiasing;
+            }
+        }
+
         // The Graphics section's value
         public static string Name
         {
@@ -76,6 +89,8 @@ namespace DFUVR
             if (index < 0) index = 0;
             Index = (index + step + Tokens.Length) % Tokens.Length;
             Sync(Var.VRCamera, Camera.main != Var.VRCamera ? Camera.main : null);
+            UICamera.Sync(Var.VRCamera, Temporal);
+            VRShaders.Update(Antialiasing.ForwardWithMsaa);
             Plugin.LoggerInstance.LogInfo("VR post-processing: " + Name);
             Var.SaveOptions();
         }

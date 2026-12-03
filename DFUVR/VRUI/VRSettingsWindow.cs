@@ -279,6 +279,7 @@ namespace DFUVR
             Value(debug, () => "Material: " + DebugWeapons.Material, DebugWeapons.NextMaterial);
             Value(debug, () => DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands", DebugWeapons.ToggleHand);
             Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
+            Value(debug, () => VRShaders.SpriteMotionName, VRShaders.ToggleSpriteMotion);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
 

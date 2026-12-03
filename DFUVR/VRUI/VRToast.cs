@@ -41,6 +41,7 @@ namespace DFUVR
         static VRToast Create()
         {
             GameObject root = new GameObject("VRToast");
+            UICamera.AddUI(root);
             DontDestroyOnLoad(root);
             Canvas canvas = root.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;

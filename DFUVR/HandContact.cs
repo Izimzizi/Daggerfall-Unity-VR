@@ -75,6 +75,7 @@ namespace DFUVR
         static Transform MakeAnchor(Transform hand, VRHand which)
         {
             GameObject anchor = new GameObject(which + "HandAnchor");
+            UICamera.AddHand(anchor);
             anchor.transform.SetParent(hand, false);
             hasLast[(int)which] = false;
             return anchor.transform;

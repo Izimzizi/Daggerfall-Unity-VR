@@ -47,6 +47,7 @@ namespace DFUVR
 
             assetBundle.Unload(false);
             GameObject vrui = new GameObject("VRUI");
+            UICamera.AddUI(vrui);
             MeshFilter mFilter = vrui.AddComponent<MeshFilter>();
             mFilter.mesh = mesh;
             MeshRenderer meshRenderer = vrui.AddComponent<MeshRenderer>();

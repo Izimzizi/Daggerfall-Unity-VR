@@ -153,6 +153,7 @@ namespace DFUVR
             if (camera == null) return;
             Camera game = GameCamera;
             VRPostProcess.Sync(camera, game);
+            UICamera.Sync(camera, VRPostProcess.Temporal);
             RenderingPath path;
             if (forcedPath == 1) path = RenderingPath.Forward;
             else if (forcedPath == 2) path = RenderingPath.DeferredShading;

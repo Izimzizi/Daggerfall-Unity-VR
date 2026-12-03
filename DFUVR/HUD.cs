@@ -51,6 +51,7 @@ namespace DFUVR
                 this.box = box;
                 quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 quad.name = name;
+                UICamera.AddUI(quad);
                 Object.Destroy(quad.GetComponent<Collider>());
                 quad.transform.SetParent(hand, false);
                 quad.transform.localPosition = localPosition;

@@ -38,7 +38,9 @@ namespace DFUVR
             VRHand offHand = VRControls.OffHand;
             tips[(int)dominant] = CreateTip(tracked.transform);
 
+            UICamera.AddUI(gameObject);
             GameObject offObject = new GameObject("LaserPointerOffHand");
+            UICamera.AddUI(offObject);
             offObject.transform.SetParent(transform.parent, false);
             TrackedPoseDriver offDriver = offObject.AddComponent<TrackedPoseDriver>();
             offDriver.SetPoseSource(TrackedPoseDriver.DeviceType.GenericXRController,
@@ -91,6 +93,9 @@ namespace DFUVR
         void StyleBeam()
         {
             lineRenderer.material = new Material(TransparentShader());
+            // After the menus' buttons (canvases at 3000, Panel3D's keys at 3001, voxels at 3002), which
+            // don't write depth and would otherwise paint over the beam in front of them; with the dot
+            lineRenderer.material.renderQueue = 3003;
             lineRenderer.useWorldSpace = true;
             lineRenderer.positionCount = 2;
             lineRenderer.startWidth = 0.004f;
