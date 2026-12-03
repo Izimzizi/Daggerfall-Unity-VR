@@ -321,10 +321,25 @@ namespace DFUVR
         {
             Material material;
             if (shadowMaterials.TryGetValue(texture, out material) && material != null) return material;
-            material = new Material(UIShader()) { name = "DFUVR Item Shadow", renderQueue = 3001, mainTexture = texture };
+            material = new Material(UIShader()) { name = "DFUVR Item Shadow", renderQueue = 3001, mainTexture = Smooth(texture) };
             material.color = new Color(0f, 0f, 0f, ShadowAlpha);
             shadowMaterials[texture] = material;
             return material;
+        }
+
+        // The picture's smooth copy (DFArt.SmoothCopy), so the cut-out outline and the steps between its
+        // pixels don't crawl; the picture itself if it can't be read
+        static readonly Dictionary<Texture2D, Texture2D> smoothPictures = new Dictionary<Texture2D, Texture2D>();
+
+        static Texture2D Smooth(Texture2D texture)
+        {
+            Texture2D smooth;
+            if (smoothPictures.TryGetValue(texture, out smooth) && smooth != null) return smooth;
+            Color32[] pixels = texture.width * texture.height <= MaxPixels ? ReadPixels(texture) : null;
+            smooth = DFArt.SmoothCopy(pixels, texture.width, texture.height, texture.name, TextureWrapMode.Clamp);
+            if (smooth == null) return texture;
+            smoothPictures[texture] = smooth;
+            return smooth;
         }
 
         static Material VoxelMaterial(Texture2D texture)
@@ -332,7 +347,7 @@ namespace DFUVR
             Material material;
             if (materials.TryGetValue(texture, out material) && material != null) return material;
             // After the panel, the keys and the shadows
-            material = new Material(UIShader()) { name = "DFUVR Item Voxels", renderQueue = 3002, mainTexture = texture };
+            material = new Material(UIShader()) { name = "DFUVR Item Voxels", renderQueue = 3002, mainTexture = Smooth(texture) };
             materials[texture] = material;
             return material;
         }
@@ -355,6 +370,8 @@ namespace DFUVR
                 materials.Clear();
                 foreach (Material old in shadowMaterials.Values) if (old != null) Object.Destroy(old);
                 shadowMaterials.Clear();
+                foreach (Texture2D old in smoothPictures.Values) if (old != null) Object.Destroy(old);
+                smoothPictures.Clear();
             }
             meshes[texture] = mesh;
             return mesh;

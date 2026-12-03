@@ -857,11 +857,12 @@ namespace DFUVR
         // Unlit-looking material showing the picture's pixels flat (point filtered)
         static Material MakeMaterial(Color32[] pixels, int w, int h, string name)
         {
-            Texture2D texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            Texture2D texture = new Texture2D(w, h, TextureFormat.RGBA32, DFArt.Mipmapped);
             texture.SetPixels32(pixels);
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
-            texture.Apply(false, true);
+            texture.Apply(DFArt.Mipmapped, true);
+            DFArt.Register(texture);
 
             Shader shader = Shader.Find("Standard");
             if (shader == null && HandSkeleton.Template != null)

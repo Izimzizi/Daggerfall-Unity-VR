@@ -115,6 +115,9 @@ The weapon in your hand is built from Daggerfall's own pixel art, as blocks of p
 | 12 | 3D menus |
 | 13 | How items show in 3D menus |
 | 14 | World scale (set by Match World Scale) |
+| 15 | Travel map dots (Map Dots) |
+| 16 | MSAA: 1 (off), 2, 4 or 8 samples (default 4) |
+| 17 | The Graphics section's other anti-aliasing choices: `mipmaps`, `smooth`, `sprites`, `render=auto\|forward\|deferred`, `post=game\|none\|fxaa\|smaa\|taa\|off` |
 
 # Building DFUVR from source
 You don't need to build the mod to play it. See `CONTRIBUTING.md` for how to build, test and contribute. In short:

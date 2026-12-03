@@ -12,3 +12,6 @@ true
 true
 shadow,sway,shading
 1
+1
+4
+mipmaps,smooth,sprites,render=auto,post=game

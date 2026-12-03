@@ -29,6 +29,7 @@ namespace DFUVR
             nextCheck = Time.unscaledTime + 1f;
             EnsureRoomScale();
             Apply();
+            Antialiasing.Apply();
         }
 
         static void EnsureRoomScale()

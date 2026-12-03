@@ -277,8 +277,14 @@ namespace DFUVR
             if (wristTexture == null || wristTexture.width != main.width || wristTexture.height != main.height)
             {
                 if (wristTexture != null) wristTexture.Release();
-                wristTexture = new RenderTexture(main.width, main.height, 0, RenderTextureFormat.ARGB32) { name = "DFUVR Wrist HUD", filterMode = main.filterMode };
+                wristTexture = new RenderTexture(main.width, main.height, 0, RenderTextureFormat.ARGB32)
+                {
+                    name = "DFUVR Wrist HUD", filterMode = main.filterMode, anisoLevel = main.anisoLevel,
+                    useMipMap = true, autoGenerateMips = false,   // made below, like the main one's (UIPatch)
+                };
                 wristTexture.Create();
+                DFArt.Register(wristTexture);
+                DFArt.RegisterSmoothFilter(wristTexture);
             }
 
             RenderTexture previous = RenderTexture.active;
@@ -291,6 +297,7 @@ namespace DFUVR
                 drawingForWrist = false;
                 RenderTexture.active = previous;
             }
+            wristTexture.GenerateMips();
         }
     }
 

@@ -224,7 +224,7 @@ namespace DFUVR
 
         protected static RawImage AddRawImage(RectTransform parent, Texture texture, Color color)
         {
-            return AddPicture<RawImage>(parent, texture, color);
+            return AddPicture<PixelImage>(parent, texture, color);
         }
 
         protected static T AddPicture<T>(RectTransform parent, Texture texture, Color color) where T : RawImage

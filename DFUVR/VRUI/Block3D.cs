@@ -8,7 +8,7 @@ namespace DFUVR
     // picture's own edge pixels and shaded as if lit from above, like Panel3D's keys. Move the object
     // toward the viewer (negative local Z) to raise it off its canvas. The world menus use it for their
     // tiles and keys (WorldMenu) and for the slabs behind them.
-    public class Block3D : RawImage
+    public class Block3D : PixelImage
     {
         static readonly Color TopSide = new Color(0.9f, 0.9f, 0.9f, 1f);
         static readonly Color LeftSide = new Color(0.72f, 0.72f, 0.72f, 1f);

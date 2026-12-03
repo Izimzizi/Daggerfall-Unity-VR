@@ -660,8 +660,8 @@ namespace DFUVR
         {
             if (keyLightSides.mainTexture == null)
             {
-                keyLightSides.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.85f);
-                keyDarkSides.mainTexture = DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.55f);
+                keyLightSides.mainTexture = DFArt.Smooth(DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.85f));
+                keyDarkSides.mainTexture = DFArt.Smooth(DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.55f));
             }
 
             Rect crop = PanelGrab.Crop, content = PanelGrab.Content;

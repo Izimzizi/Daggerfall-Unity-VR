@@ -241,6 +241,15 @@ namespace DFUVR
             Group(display, "Daggerfall Unity");
             Toggle(display, "Startup Window", () => DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart, SetStartupWindow);
 
+            // Anti-aliasing (Settings.txt lines 15 and 16)
+            Section graphics = AddSection("Graphics");
+            Choice(graphics, "MSAA", () => Antialiasing.Name, Antialiasing.Step);
+            Choice(graphics, "Smooth Sprite Edges", () => VRShaders.Name, step => VRShaders.Toggle());
+            Choice(graphics, "Post-process AA", () => VRPostProcess.Name, VRPostProcess.Step);
+            Toggle(graphics, "Smooth Pixel Art", () => DFArt.SmoothOn, on => DFArt.SmoothOn = on);
+            Toggle(graphics, "Mipmaps", () => DFArt.MipsOn, on => DFArt.MipsOn = on);
+            Choice(graphics, "Render Path", () => Antialiasing.PathName, Antialiasing.StepPath);
+
             // TEMPORARY: live sizes of the window's 3D surface, for testing (not saved)
             Section surface = AddSection("Surface");
             Group(surface, "3D surface test (not saved)");
@@ -273,12 +282,14 @@ namespace DFUVR
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
 
-            // The tabs, top down
+            // The tabs, top down, as tall as RowHeight but no taller than lets them all fit beside the page's box
+            float tabGap = Gap;
+            float tabHeight = Mathf.Min(RowHeight, (BoxTop - BoxBottom - (sections.Count - 1) * tabGap) / sections.Count);
             for (int i = 0; i < sections.Count; i++)
             {
                 Section section = sections[i];
                 Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section, true);
-                Place(tab.rect, Margin, BoxTop - (i + 1) * RowHeight - i * ButtonGap, TabWidth, RowHeight);
+                Place(tab.rect, Margin, BoxTop - (i + 1) * tabHeight - i * tabGap, TabWidth, tabHeight);
                 AddCentredLabel(tab, section.name);
                 tabs.Add(tab.rect.gameObject);
             }
@@ -385,7 +396,7 @@ namespace DFUVR
         static Texture2D ThumbPicture(int height)
         {
             Color face = new Color(0.82f, 0.82f, 0.8f, 1f), light = new Color(0.97f, 0.97f, 0.95f, 1f), dark = new Color(0.52f, 0.52f, 0.5f, 1f);
-            Texture2D picture = new Texture2D(ThumbPixels, height, TextureFormat.RGBA32, false)
+            Texture2D picture = new Texture2D(ThumbPixels, height, TextureFormat.RGBA32, DFArt.Mipmapped)
             {
                 name = "Scroll Thumb", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
             };
@@ -398,7 +409,8 @@ namespace DFUVR
                     if (x == ThumbPixels - 1 || (y == 0 && x > 0)) c = dark;
                     picture.SetPixel(x, y, c);
                 }
-            picture.Apply(false, true);
+            picture.Apply(DFArt.Mipmapped, true);
+            DFArt.Register(picture);
             return picture;
         }
 
