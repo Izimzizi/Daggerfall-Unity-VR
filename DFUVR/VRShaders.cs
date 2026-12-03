@@ -18,6 +18,15 @@ namespace DFUVR
     // seen through a moving enemy's transparent corners with it, and it seemed to bend. So that shader is
     // switched while the post-process anti-aliasing is temporal too (VRPostProcess.Temporal; DLSS would need
     // the same), with _DFUVRCoverage off when alpha-to-coverage isn't wanted.
+    //
+    // The batch shaders (trees, plants, rocks: BillboardBatch, BillboardBatchNoShadows) are switched whenever any
+    // of that applies, or the trees face the player (TreesFaceYou), or the anti-aliasing is temporal: DFU's turn
+    // every sprite with the head's turning, which in VR rocks every tree with each small turn; the mod's turn
+    // them towards the head's position (_DFUVRHeadPos, set before the VR camera culls). They also have a
+    // ShadowCaster pass that turns and cuts out the sprite, which draws the camera's depth texture: DFU's
+    // no-shadows one has none (its fallback's doesn't turn the sprites), so with DFU's nature shadows off the
+    // trees were missing from the depth TAA and DLAA reproject by, and swayed toward and away with each step.
+    // That pass draws only depth, never a light's shadow map, so they still cast no shadows.
     public static class VRShaders
     {
         const string BundleName = "dfuvrshaders";
@@ -27,22 +36,69 @@ namespace DFUVR
         // The settings window's Graphics section (Settings.txt line 16, Antialiasing.Options)
         public static bool SpriteAA = true;
 
-        // Temporary, not saved (the settings window's Debug page): the sprites' motion vectors with TAA, to
-        // compare with them off
-        public static bool SpriteMotion = true;
-        public static string SpriteMotionName { get { return "Sprite Motion: " + (SpriteMotion ? "On" : "Off"); } }
+        // Sprites turn towards the head's position, not with its turning (Settings.txt line 17, the settings window's
+        // Display section, Sprites Face You): the batched ones (trees, plants, rocks) in the mod's shaders, the single
+        // ones (flats, enemies, townspeople) in SpritesFaceYou's postfixes
+        public static bool TreesFaceYou = true;
 
-        public static void ToggleSpriteMotion()
+        public static void SetTreesFaceYou(bool on)
         {
-            SpriteMotion = !SpriteMotion;
+            TreesFaceYou = on;
             nextScan = 0f;
             Update(Antialiasing.ForwardWithMsaa);
+        }
+
+        static readonly int HeadPosId = Shader.PropertyToID("_DFUVRHeadPos");
+        static readonly int FrameId = Shader.PropertyToID("_DFUVRFrame");
+        static bool hooked;
+
+        // The head's position for the batch shaders, set as the VR camera culls (the centre between the eyes, so
+        // both eyes and its shadows share it; other cameras don't touch it, since multi-pass may draw the right
+        // eye after them)
+        static void OnPreCull(Camera camera)
+        {
+            if (camera == null || camera != Var.VRCamera) return;
+            Vector3 head = camera.transform.position;
+            Shader.SetGlobalVector(HeadPosId, new Vector4(head.x, head.y, head.z, TreesFaceYou ? 1f : 0f));
+            // The dithered coverage's threshold changes every frame (Coverage.cginc)
+            Shader.SetGlobalFloat(FrameId, Time.frameCount % 64);
+        }
+        // TEMPORARY (the settings window's Debug page): logs every shader drawn into the opaque queues (up to
+        // 2500, what the depth texture and motion vectors hold) by an active renderer, with how many renderers use it,
+        // their layers, and whether the shader's own subshader has a ShadowCaster pass (the pass Unity draws the
+        // forward depth texture with; without one it comes from the fallback, or the object is missing from depth)
+        public static void LogShaders()
+        {
+            var seen = new Dictionary<string, int>();
+            var layers = new Dictionary<string, HashSet<string>>();
+            foreach (Renderer renderer in Object.FindObjectsOfType<Renderer>())
+            {
+                if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                foreach (Material material in renderer.sharedMaterials)
+                {
+                    if (material == null || material.shader == null || material.renderQueue > 2500) continue;
+                    string key = material.shader.name + " (queue " + material.renderQueue + ", "
+                        + (material.FindPass("SHADOWCASTER") >= 0 ? "own ShadowCaster" : "no ShadowCaster of its own") + ")";
+                    int count;
+                    seen.TryGetValue(key, out count);
+                    seen[key] = count + 1;
+                    HashSet<string> names;
+                    if (!layers.TryGetValue(key, out names)) layers[key] = names = new HashSet<string>();
+                    names.Add(LayerMask.LayerToName(renderer.gameObject.layer));
+                }
+            }
+            Plugin.LoggerInstance.LogInfo("Shaders in the opaque queues: " + seen.Count);
+            foreach (var pair in seen)
+                Plugin.LoggerInstance.LogInfo("  " + pair.Key + ": " + pair.Value + " renderers, layers "
+                    + string.Join(", ", new List<string>(layers[pair.Key]).ToArray()));
         }
 
         static bool loaded;
         static readonly Dictionary<Shader, Shader> toVR = new Dictionary<Shader, Shader>();
         static readonly Dictionary<Shader, Shader> toGame = new Dictionary<Shader, Shader>();
-        static bool active, motionActive;
+        static bool active, motionActive, batchesActive;
+        // _DFUVRCoverage: 0 alpha test, 1 alpha-to-coverage with MSAA, 2 dithered coverage for TAA/DLAA without MSAA
+        static int mode;
         static Shader billboard;
         static readonly HashSet<string> Described = new HashSet<string>();
         static float nextScan;
@@ -54,7 +110,7 @@ namespace DFUVR
             get
             {
                 if (!Available) return "Missing";
-                return !SpriteAA ? "Off" : active ? "On" : "On (n/a)";
+                return !SpriteAA ? "Off" : mode == 1 ? "On" : mode == 2 ? "On (dither)" : "On (n/a)";
             }
         }
 
@@ -105,14 +161,27 @@ namespace DFUVR
         {
             Load();
             if (toVR.Count == 0) return;
-            bool coverage = SpriteAA && forwardWithMsaa;
-            bool motion = VRPostProcess.Temporal && SpriteMotion;
-            if (coverage == active && motion == motionActive && Time.unscaledTime < nextScan) return;
+            if (!hooked)
+            {
+                Camera.onPreCull += OnPreCull;
+                hooked = true;
+            }
+            bool temporal = VRPostProcess.Temporal;
+            // Without MSAA (DLAA turns it off on the world) the coverage is dithered, which only TAA/DLAA averages
+            int wantMode = !SpriteAA ? 0 : forwardWithMsaa ? 1 : temporal ? 2 : 0;
+            bool coverage = wantMode != 0;
+            // Single sprites' own motion-vector pass (cut out and depth-tested) in place of Unity's whole-quad one
+            bool motion = temporal;
+            bool batches = coverage || temporal || TreesFaceYou;
+            if (wantMode == mode && motion == motionActive && batches == batchesActive && Time.unscaledTime < nextScan) return;
             nextScan = Time.unscaledTime + ScanInterval;
-            if (coverage != active) Plugin.LoggerInstance.LogInfo("Sprite alpha-to-coverage " + (coverage ? "on" : "off"));
+            if (wantMode != mode) Plugin.LoggerInstance.LogInfo("Sprite alpha-to-coverage " + (wantMode == 1 ? "on" : wantMode == 2 ? "on, dithered for temporal AA" : "off"));
+            mode = wantMode;
             if (motion != motionActive) Plugin.LoggerInstance.LogInfo("Sprite motion vectors " + (motion ? "on" : "off"));
+            if (batches != batchesActive) Plugin.LoggerInstance.LogInfo("Tree shaders: " + (batches ? "the mod's" + (TreesFaceYou ? ", facing the player" : "") : "DFU's"));
             active = coverage;
             motionActive = motion;
+            batchesActive = batches;
             bool want = coverage;
             int switched = 0, described = 0;
             foreach (Material material in Resources.FindObjectsOfTypeAll<Material>())
@@ -124,8 +193,8 @@ namespace DFUVR
                     if (!toVR.ContainsKey(material.shader)) continue;
                     game = material.shader;
                 }
-                bool useVR = coverage || (motion && game == billboard);
-                if (useVR && material.HasProperty("_DFUVRCoverage")) material.SetFloat("_DFUVRCoverage", coverage ? 1f : 0f);
+                bool useVR = coverage || (game == billboard ? motion : batches);
+                if (useVR && material.HasProperty("_DFUVRCoverage")) material.SetFloat("_DFUVRCoverage", wantMode);
                 Shader to = useVR ? toVR[game] : game;
                 if (material.shader != to)
                 {

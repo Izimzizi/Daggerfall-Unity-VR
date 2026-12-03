@@ -38,7 +38,8 @@ namespace DFUVR
             get
             {
                 string name = Samples <= 1 ? "Off" : Samples.ToString(CultureInfo.InvariantCulture) + "x";
-                if (Samples > 1 && Var.VRCamera != null && Var.VRCamera.actualRenderingPath == RenderingPath.DeferredShading)
+                if (Samples > 1 && DlaaRunning) name += " (menus)";
+                else if (Samples > 1 && Var.VRCamera != null && Var.VRCamera.actualRenderingPath == RenderingPath.DeferredShading)
                     name += " (n/a)";
                 return name;
             }
@@ -64,8 +65,9 @@ namespace DFUVR
         static readonly string[] PathTokens = { "auto", "forward", "deferred" };
 
         // Settings.txt line 16: comma-separated "mipmaps", "smooth", "sprites" (each on when listed),
-        // "render=auto|forward|deferred" and "post=" one of VRPostProcess's tokens
-        public const string DefaultOptions = "mipmaps,smooth,sprites,render=auto,post=game";
+        // "render=auto|forward|deferred", "post=" one of VRPostProcess's tokens and "dlss=" DLAA's preset
+        // (Dlss.PresetToken: default, k, j, l, m, f)
+        public const string DefaultOptions = "mipmaps,smooth,sprites,render=auto,post=game,dlss=default";
 
         public static string Options
         {
@@ -77,6 +79,7 @@ namespace DFUVR
                 if (VRShaders.SpriteAA) parts.Add("sprites");
                 parts.Add("render=" + PathTokens[forcedPath]);
                 parts.Add("post=" + VRPostProcess.Token);
+                parts.Add("dlss=" + Dlss.PresetToken);
                 return string.Join(",", parts.ToArray());
             }
             set
@@ -94,6 +97,7 @@ namespace DFUVR
                         if (index >= 0) forcedPath = index;
                     }
                     else if (part.StartsWith("post=")) VRPostProcess.Token = part.Substring(5);
+                    else if (part.StartsWith("dlss=")) Dlss.PresetToken = part.Substring(5);
                 }
                 if (DFArt.MipsOn != mips) DFArt.MipsOn = mips;
                 if (DFArt.SmoothOn != smooth) DFArt.SmoothOn = smooth;
@@ -167,21 +171,30 @@ namespace DFUVR
                 checkedCamera = camera;
                 applied = path;
                 camera.renderingPath = path;
-                if (!camera.allowMSAA) camera.allowMSAA = true;
                 Plugin.LoggerInstance.LogInfo("VR camera renders " + camera.actualRenderingPath + (camera.allowHDR ? ", HDR" : "") +
                     "; DFU's camera " + (game != null ? game.actualRenderingPath + (game.allowHDR ? ", HDR" : "") : "not found") +
                     (camera.actualRenderingPath == RenderingPath.DeferredShading && wanted > 0 ? ": MSAA has no effect on a deferred camera" : "") +
                     "; stereo " + UnityEngine.XR.XRSettings.stereoRenderingMode);
             }
+            // DLAA smooths the world itself, so the world isn't drawn multisampled on top of it; the menus
+            // (UICamera, drawn after it into the same eye texture) still are
+            bool worldMsaa = !DlaaRunning;
+            if (camera.allowMSAA != worldMsaa)
+            {
+                camera.allowMSAA = worldMsaa;
+                Plugin.LoggerInstance.LogInfo("VR camera MSAA " + (worldMsaa ? "on" : "off (DLAA smooths the world; MSAA only for the menus)"));
+            }
             VRShaders.Update(ForwardWithMsaa);
         }
+
+        static bool DlaaRunning { get { return VRPostProcess.DlaaChosen && VRPostProcess.Temporal; } }
 
         // MSAA is in effect on the VR camera (what alpha-to-coverage needs, VRShaders)
         public static bool ForwardWithMsaa
         {
             get
             {
-                return QualitySettings.antiAliasing > 1 && Var.VRCamera != null &&
+                return QualitySettings.antiAliasing > 1 && Var.VRCamera != null && Var.VRCamera.allowMSAA &&
                     Var.VRCamera.actualRenderingPath == RenderingPath.Forward;
             }
         }

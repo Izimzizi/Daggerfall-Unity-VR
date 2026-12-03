@@ -108,11 +108,18 @@ namespace DFUVR
             // Scrolling: the page's rows (FinishLayout), the first one shown, and the most it can scroll
             public readonly List<Row> rows = new List<Row>();
             public int scroll, maxScroll, applied = -1;
+            // Every row, also those hidden by their condition (ShownWhen), and which conditions held at the last layout
+            public readonly List<Row> allRows = new List<Row>();
+            public int shownMask = -1;
         }
 
         class Row
         {
-            public float top, bottom;
+            // Where the row is with the hidden rows above it taken out (top, bottom) and as built (baseTop,
+            // baseBottom); offset is how far it moved up
+            public float top, bottom, baseTop, baseBottom, offset;
+            // Shown only while this holds (ShownWhen); null: always
+            public Func<bool> shown;
             public readonly List<RectTransform> items = new List<RectTransform>();
             public readonly List<Vector2> positions = new List<Vector2>();
         }
@@ -140,6 +147,8 @@ namespace DFUVR
         readonly List<RectTransform> onSurface = new List<RectTransform>();
         readonly List<Section> sections = new List<Section>();
         readonly List<LiveLabel> choices = new List<LiveLabel>();
+        // Items shown only while a condition holds (ShownWhen), and the rows below move up while they're hidden
+        readonly Dictionary<RectTransform, Func<bool>> conditions = new Dictionary<RectTransform, Func<bool>>();
         Section shown, player, welcome;
         readonly List<GameObject> tabs = new List<GameObject>();
         PixelText title;
@@ -238,14 +247,20 @@ namespace DFUVR
             Toggle(display, "Sway When Pointed At", () => ItemVoxels.Sway, on => ItemVoxels.Sway = on);
             Group(display, "Travel Map");
             Choice(display, "Map Dots", () => TravelMapVR.DotSizeName, TravelMapVR.StepDotSize);
+            Group(display, "World");
+            Toggle(display, "Sprites Face You", () => VRShaders.TreesFaceYou, VRShaders.SetTreesFaceYou);
             Group(display, "Daggerfall Unity");
             Toggle(display, "Startup Window", () => DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart, SetStartupWindow);
 
             // Anti-aliasing (Settings.txt lines 15 and 16)
             Section graphics = AddSection("Graphics");
-            Choice(graphics, "MSAA", () => Antialiasing.Name, Antialiasing.Step);
-            Choice(graphics, "Smooth Sprite Edges", () => VRShaders.Name, step => VRShaders.Toggle());
+            // Post-process AA first, so the rows that come and go with DLAA are below the one that switches it
             Choice(graphics, "Post-process AA", () => VRPostProcess.Name, VRPostProcess.Step);
+            ShownWhen(graphics, () => VRPostProcess.DlaaChosen,
+                () => Choice(graphics, "DLSS Preset", () => Dlss.PresetName, Dlss.StepPreset));
+            Choice(graphics, "MSAA", () => Antialiasing.Name, Antialiasing.Step);
+            // With MSAA alpha-to-coverage; under DLAA (no world MSAA) or TAA without MSAA, dithered (VRShaders)
+            Choice(graphics, "Smooth Sprite Edges", () => VRShaders.Name, step => VRShaders.Toggle());
             Toggle(graphics, "Smooth Pixel Art", () => DFArt.SmoothOn, on => DFArt.SmoothOn = on);
             Toggle(graphics, "Mipmaps", () => DFArt.MipsOn, on => DFArt.MipsOn = on);
             Choice(graphics, "Render Path", () => Antialiasing.PathName, Antialiasing.StepPath);
@@ -279,7 +294,9 @@ namespace DFUVR
             Value(debug, () => "Material: " + DebugWeapons.Material, DebugWeapons.NextMaterial);
             Value(debug, () => DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands", DebugWeapons.ToggleHand);
             Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
-            Value(debug, () => VRShaders.SpriteMotionName, VRShaders.ToggleSpriteMotion);
+            Value(debug, () => Dlss.JitterName, Dlss.NextJitter);
+            Value(debug, () => Dlss.MotionName, Dlss.ToggleMotion);
+            Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
 
@@ -430,6 +447,15 @@ namespace DFUVR
             if (arrow.art.texture != texture) arrow.art.texture = texture;
         }
 
+        // Builds rows (build) that show only while shown holds; the rows below move up while they're hidden
+        void ShownWhen(Section section, Func<bool> shown, System.Action build)
+        {
+            int before = section.page.childCount;
+            build();
+            for (int i = before; i < section.page.childCount; i++)
+                conditions[(RectTransform)section.page.GetChild(i)] = shown;
+        }
+
         // Splits a built page into rows (what overlaps vertically) and works out how far it can scroll
         void FinishLayout(Section section)
         {
@@ -441,15 +467,56 @@ namespace DFUVR
             foreach (RectTransform item in items)
             {
                 float top = Top(item), bottom = item.anchoredPosition.y / U;
-                if (row == null || top <= row.bottom + 0.01f)
+                if (row == null || top <= row.baseBottom + 0.01f)
                 {
-                    row = new Row { top = top, bottom = bottom };
-                    section.rows.Add(row);
+                    row = new Row { baseTop = top, baseBottom = bottom };
+                    section.allRows.Add(row);
                 }
-                row.bottom = Mathf.Min(row.bottom, bottom);
+                row.baseBottom = Mathf.Min(row.baseBottom, bottom);
                 row.items.Add(item);
                 row.positions.Add(item.anchoredPosition);
+                Func<bool> shown;
+                if (conditions.TryGetValue(item, out shown)) row.shown = shown;
             }
+            Relayout(section, ShownMask(section));
+        }
+
+        // Which of the page's conditional rows are shown, one bit each
+        static int ShownMask(Section section)
+        {
+            int mask = 0, bit = 0;
+            foreach (Row row in section.allRows)
+                if (row.shown != null)
+                {
+                    if (row.shown()) mask |= 1 << bit;
+                    bit++;
+                }
+            return mask;
+        }
+
+        // Takes the hidden rows out (the rows below move up into their room) and works out how far the page can scroll
+        void Relayout(Section section, int mask)
+        {
+            section.shownMask = mask;
+            section.rows.Clear();
+            float lift = 0f;
+            for (int i = 0; i < section.allRows.Count; i++)
+            {
+                Row row = section.allRows[i];
+                if (row.shown != null && !row.shown())
+                {
+                    float room = i + 1 < section.allRows.Count ? row.baseTop - section.allRows[i + 1].baseTop : row.baseTop - row.baseBottom;
+                    lift += room;
+                    foreach (RectTransform item in row.items)
+                        if (item.gameObject.activeSelf) item.gameObject.SetActive(false);
+                    continue;
+                }
+                row.offset = lift;
+                row.top = row.baseTop + lift;
+                row.bottom = row.baseBottom + lift;
+                section.rows.Add(row);
+            }
+            section.applied = -1;
             section.maxScroll = 0;
             if (section.rows.Count == 0) return;
             float lowest = section.rows[section.rows.Count - 1].bottom;
@@ -678,6 +745,8 @@ namespace DFUVR
         // the scroll bar if it can scroll
         void ApplyScroll(Section section)
         {
+            int mask = ShownMask(section);
+            if (mask != section.shownMask) Relayout(section, mask);
             bool scrolls = section.maxScroll > 0;
             if (thumb.gameObject.activeSelf != scrolls) thumb.gameObject.SetActive(scrolls);
             section.scroll = Mathf.Clamp(section.scroll, 0, section.maxScroll);
@@ -709,7 +778,7 @@ namespace DFUVR
                 bool visible = row.top + shift <= section.rows[0].top + 0.01f && row.bottom + shift >= ContentBottom - 0.01f;
                 for (int i = 0; i < row.items.Count; i++)
                 {
-                    row.items[i].anchoredPosition = row.positions[i] + new Vector2(0f, shift * U);
+                    row.items[i].anchoredPosition = row.positions[i] + new Vector2(0f, (shift + row.offset) * U);
                     if (row.items[i].gameObject.activeSelf != visible) row.items[i].gameObject.SetActive(visible);
                 }
             }

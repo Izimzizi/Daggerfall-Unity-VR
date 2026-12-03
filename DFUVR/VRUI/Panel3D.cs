@@ -158,12 +158,12 @@ namespace DFUVR
             // After the panel (3000) for the keys
             keyMaterial = new Material(shader) { name = "DFUVR Panel Keys", renderQueue = 3001 };
 
-            // The stone block behind the panel (UpdateSlab): opaque, so it's drawn before the panel
+            // The stone block behind the panel (UpdateSlab): opaque, drawn before the panel (StoneBlock.OpaqueQueue)
             Shader stoneShader = Shader.Find("Unlit/Texture");
             if (stoneShader == null) stoneShader = Shader.Find("Standard");
-            faceMaterial = new Material(stoneShader) { name = "DFUVR Panel Plate" };
-            keyLightSides = new Material(stoneShader) { name = "DFUVR Key Sides Lit" };
-            keyDarkSides = new Material(stoneShader) { name = "DFUVR Key Sides Shaded" };
+            faceMaterial = new Material(stoneShader) { name = "DFUVR Panel Plate", renderQueue = StoneBlock.OpaqueQueue };
+            keyLightSides = new Material(stoneShader) { name = "DFUVR Key Sides Lit", renderQueue = StoneBlock.OpaqueQueue };
+            keyDarkSides = new Material(stoneShader) { name = "DFUVR Key Sides Shaded", renderQueue = StoneBlock.OpaqueQueue };
             block = StoneBlock.Create(root, StonePixel, Surface3D.Land);
             root.gameObject.SetActive(false);
             items = new ItemVoxels(root);

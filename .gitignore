@@ -398,3 +398,7 @@ FodyWeavers.xsd
 *.sln.iml
 
 !dependencies/**
+
+# NVIDIA DLSS SDK, fetched by tools/fetch_dlss_sdk.ps1 (NVIDIA licence, never commit)
+native/sdk/
+native/bin/

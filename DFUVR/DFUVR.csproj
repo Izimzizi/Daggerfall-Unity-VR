@@ -105,8 +105,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Antialiasing.cs" />
+    <Compile Include="Dlss.cs" />
     <Compile Include="VRPostProcess.cs" />
     <Compile Include="VRUI\UICamera.cs" />
+    <Compile Include="SpritesFaceYou.cs" />
     <Compile Include="VRShaders.cs" />
     <Compile Include="VRUI\PixelImage.cs" />
     <Compile Include="BodyRotationController.cs" />
