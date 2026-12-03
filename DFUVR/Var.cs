@@ -298,6 +298,9 @@ namespace DFUVR
                     Antialiasing.Samples = parsedSamples;
                 if (lines.Length > 16 && !string.IsNullOrEmpty(lines[16].Trim()))
                     Antialiasing.Options = lines[16];
+                bool parsedTrees;
+                if (lines.Length > 17 && bool.TryParse(lines[17].Trim(), out parsedTrees))
+                    VRShaders.TreesFaceYou = parsedTrees;
                 Plugin.LoggerInstance.LogInfo("Anti-aliasing options: " + Antialiasing.Options);
                 Antialiasing.Apply();
 
@@ -313,9 +316,9 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 17)
+            if (lines.Length < 18)
             {
-                string[] padded = new string[17];
+                string[] padded = new string[18];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
@@ -324,7 +327,7 @@ namespace DFUVR
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
                 Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture),
                 TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture), Antialiasing.Samples.ToString(CultureInfo.InvariantCulture),
-                Antialiasing.Options };
+                Antialiasing.Options, VRShaders.TreesFaceYou ? "true" : "false" };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -374,7 +377,7 @@ namespace DFUVR
             Plugin.LoggerInstance.LogInfo("Main hand: " + (left ? "left" : "right"));
         }
 
-        // Saves the options the VR settings window changes: first-start done, main hand, turning, toggle run, 3D menus, how items show, the travel map's dots and anti-aliasing (line 9 is written back as it is)
+        // Saves the options the VR settings window changes: first-start done, main hand, turning, toggle run, 3D menus, how items show, the travel map's dots, anti-aliasing and trees facing you (line 9 is written back as it is)
         public static void SaveOptions()
         {
             try
@@ -390,6 +393,7 @@ namespace DFUVR
                 lines[14] = TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture);
                 lines[15] = Antialiasing.Samples.ToString(CultureInfo.InvariantCulture);
                 lines[16] = Antialiasing.Options;
+                lines[17] = VRShaders.TreesFaceYou ? "true" : "false";
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

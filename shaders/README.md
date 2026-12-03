@@ -6,7 +6,9 @@ committed; CI doesn't build it.
 
 - `Assets/DFU`: Daggerfall Unity's own sprite shaders (MIT License, unchanged), only for their shadow passes.
 - `Assets/DFUVR`: the mod's versions with alpha-to-coverage (`Coverage.cginc`), so MSAA smooths the cut-out
-  outlines of trees and other world sprites.
+  outlines of trees and other world sprites. The batch shaders (trees, plants) also turn their sprites towards
+  the head's position (`Billboard.cginc`) and have a ShadowCaster pass of their own for the camera's depth
+  texture (the no-shadows one draws only that, never a shadow map).
 
 Build (needs a Unity licence activated through Unity Hub), from the repo root:
 

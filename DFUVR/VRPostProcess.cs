@@ -21,27 +21,38 @@ namespace DFUVR
         // -1 = DFU's choice, else the PostProcessLayer.Antialiasing to use
         static int forcedMode = -1;
 
-        // The choices in order: DFU's, None, FXAA, SMAA, TAA (it smears with head movement), post-processing off
-        static readonly string[] Tokens = { "game", "none", "fxaa", "smaa", "taa", "off" };
+        // The choices in order: DFU's, None, FXAA, SMAA, TAA (it smears with head movement), NVIDIA DLAA (Dlss;
+        // the layer runs in TAA mode and DLSS replaces TAA's resolve), post-processing off
+        static readonly string[] Tokens = { "game", "none", "fxaa", "smaa", "taa", "dlaa", "off" };
         static readonly int[] Modes = { -1, (int)PostProcessLayer.Antialiasing.None,
             (int)PostProcessLayer.Antialiasing.FastApproximateAntialiasing,
             (int)PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing,
+            (int)PostProcessLayer.Antialiasing.TemporalAntialiasing,
             (int)PostProcessLayer.Antialiasing.TemporalAntialiasing, -1 };
+        const int DlaaIndex = 5;
+
+        static int index;
+
+        // DLAA is the chosen post-process anti-aliasing (whether or not DLSS turned out to be available)
+        public static bool DlaaChosen { get { return index == DlaaIndex; } }
 
         static int Index
         {
-            get { return !On ? Tokens.Length - 1 : System.Array.IndexOf(Modes, forcedMode); }
+            get { return index; }
             set
             {
+                index = value;
                 On = value != Tokens.Length - 1;
                 forcedMode = Modes[value];
+                if (DlaaChosen) Dlss.Retry();
+                else Dlss.ReleaseFeatures();
             }
         }
 
         // Settings.txt line 16's "post=" value
         public static string Token
         {
-            get { int i = Index; return i >= 0 ? Tokens[i] : Tokens[0]; }
+            get { return Tokens[Index]; }
             set { int i = System.Array.IndexOf(Tokens, value); if (i >= 0) Index = i; }
         }
 
@@ -49,8 +60,8 @@ namespace DFUVR
         static bool failed;
 
         // The VR camera's anti-aliasing reuses earlier frames (TAA), which smears anything that moves with
-        // the head over the world behind it, so the menus are drawn after it (UICamera). DLSS/DLAA would
-        // count too.
+        // the head over the world behind it, so the menus are drawn after it (UICamera). DLAA runs in TAA
+        // mode, so it counts too.
         public static bool Temporal
         {
             get
@@ -67,6 +78,7 @@ namespace DFUVR
             get
             {
                 if (!On) return "No Post FX";
+                if (DlaaChosen) return Dlss.Name;
                 if (forcedMode >= 0) return ShortName((PostProcessLayer.Antialiasing)forcedMode);
                 return "Game: " + (layer != null ? ShortName(layer.antialiasingMode) : "-");
             }
@@ -85,13 +97,9 @@ namespace DFUVR
 
         public static void Step(int step)
         {
-            int index = Index;
-            if (index < 0) index = 0;
-            Index = (index + step + Tokens.Length) % Tokens.Length;
-            Sync(Var.VRCamera, Camera.main != Var.VRCamera ? Camera.main : null);
-            UICamera.Sync(Var.VRCamera, Temporal);
-            VRShaders.Update(Antialiasing.ForwardWithMsaa);
-            Plugin.LoggerInstance.LogInfo("VR post-processing: " + Name);
+            Index = (Index + step + Tokens.Length) % Tokens.Length;
+            Antialiasing.Apply();
+            Plugin.LoggerInstance.LogInfo("VR post-processing: " + Name + (DlaaChosen && Dlss.Reason.Length > 0 ? " (" + Dlss.Reason + ")" : ""));
             Var.SaveOptions();
         }
 
@@ -135,7 +143,14 @@ namespace DFUVR
                 }
 
                 PostProcessLayer.Antialiasing mode;
-                if (forcedMode >= 0) mode = (PostProcessLayer.Antialiasing)forcedMode;
+                if (DlaaChosen)
+                {
+                    // TAA mode while DLSS runs (its jitter, depth and motion vectors), SMAA until then or without it
+                    Dlss.Request();
+                    mode = Dlss.Ready ? PostProcessLayer.Antialiasing.TemporalAntialiasing
+                        : PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing;
+                }
+                else if (forcedMode >= 0) mode = (PostProcessLayer.Antialiasing)forcedMode;
                 else
                 {
                     mode = source != null ? source.antialiasingMode : PostProcessLayer.Antialiasing.None;
@@ -149,6 +164,12 @@ namespace DFUVR
                 }
                 if (source != null && source.temporalAntialiasing != null && layer.temporalAntialiasing != null && forcedMode < 0)
                     layer.temporalAntialiasing.sharpness = source.temporalAntialiasing.sharpness;
+                // DLSS wants the full pixel of jitter; PPv2's TAA spreads it over 0.75
+                if (layer.temporalAntialiasing != null)
+                {
+                    float spread = DlaaChosen ? 1f : 0.75f;
+                    if (layer.temporalAntialiasing.jitterSpread != spread) layer.temporalAntialiasing.jitterSpread = spread;
+                }
 
                 bool enabled = On && (source == null || source.enabled);
                 if (layer.enabled != enabled) layer.enabled = enabled;

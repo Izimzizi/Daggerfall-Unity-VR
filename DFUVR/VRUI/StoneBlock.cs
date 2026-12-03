@@ -38,6 +38,12 @@ namespace DFUVR
     {
         // The stone textures: one stone pixel per Daggerfall pixel of the menus
         public const int TextureWidth = 512, TextureHeight = 256;
+        // The queue for the menus' opaque stone (blocks, plates, key sides): past the opaque queues (2500), so it's
+        // drawn after the post-processing that runs on the opaque picture (PPv2's deferred fog, which reads the
+        // depth texture: in deferred, forward-only shaders like Unlit/Texture aren't in it, so the fog took the
+        // depth of the world behind a menu and covered its stone), and before the panel (3000) and keys (3001).
+        // It still writes depth, so it hides what's behind it.
+        public const int OpaqueQueue = 2990;
         public const float BackBrightness = 0.6f;
         // Plain stone in a game window's face (StoneAreas, and Panel3D's floors under shrunk keys), as bright
         // as the window's own stone pictures (MAIN02I0's stone is a little darker than INVE00I0's)
@@ -50,7 +56,7 @@ namespace DFUVR
                 if (faceStone == null)
                 {
                     Shader shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
-                    faceStone = new Material(shader) { name = "DFUVR Face Stone" };
+                    faceStone = new Material(shader) { name = "DFUVR Face Stone", renderQueue = OpaqueQueue };
                     faceStone.mainTexture = DFArt.Smooth(DFArt.StoneSlab(TextureWidth, TextureHeight, FaceStoneBrightness));
                 }
                 return faceStone;
@@ -149,7 +155,7 @@ namespace DFUVR
                 for (int i = 0; i < materials.Length; i++)
                 {
                     float brightness = i == 0 ? BackBrightness : SideBrightness[i - 1];
-                    materials[i] = new Material(shader) { name = "DFUVR Stone Block " + i };
+                    materials[i] = new Material(shader) { name = "DFUVR Stone Block " + i, renderQueue = OpaqueQueue };
                     materials[i].mainTexture = DFArt.Smooth(DFArt.StoneSlab(TextureWidth, TextureHeight, brightness));
                 }
             }

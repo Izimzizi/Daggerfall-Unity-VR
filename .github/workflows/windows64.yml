@@ -27,12 +27,17 @@ jobs:
     - name: Build solution (Release)
       run: msbuild "DFUVR.sln" /m /p:Configuration=Release
 
+    - name: Build DLSS plugin (fetches NVIDIA's DLSS SDK)
+      shell: pwsh
+      run: ./tools/build_dlss.ps1
+
     - name: Create output folder and copy files
       run: |
         New-Item -ItemType Directory -Path "output" -Force
         Copy-Item -Path "DFUVR\GameFolderFiles\*" -Destination "output" -Recurse -Force
         Copy-Item -Path "DFUVR\bin\Release\DFUVR.dll" -Destination "output\BepInEx\plugins" -Force
         Copy-Item -Path "docs\README.html" -Destination "output" -Force
+        Copy-Item -Path "native\bin\DFUVR_DLSS" -Destination "output\BepInEx\plugins" -Recurse -Force
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4

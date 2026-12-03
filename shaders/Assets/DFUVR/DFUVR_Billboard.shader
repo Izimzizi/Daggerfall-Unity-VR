@@ -44,6 +44,7 @@ Shader "DFUVR/Billboard" {
 
         struct Input {
             float2 uv_MainTex;
+            float4 screenPos;
             #ifdef _NORMALMAP
                 float2 uv_BumpMap;
             #endif
@@ -65,8 +66,8 @@ Shader "DFUVR/Billboard" {
             #else
                 o.Albedo = albedo.rgb;
             #endif
-            // Alpha-to-coverage, or the plain alpha test (all samples or none) when it's off
-            o.Alpha = lerp(step(_Cutoff, albedo.a), DFUVR_CoverageAlpha(albedo.a, IN.uv_MainTex, _Cutoff), _DFUVRCoverage);
+            // Alpha-to-coverage (with MSAA, or dithered for temporal AA), or the plain alpha test (Coverage.cginc)
+            o.Alpha = DFUVR_Alpha(albedo.a, IN.uv_MainTex, _Cutoff, _DFUVRCoverage, IN.screenPos);
             // Nothing at all outside the shape (without MSAA, coverage isn't applied)
             clip(o.Alpha - 0.004);
         }
@@ -103,6 +104,10 @@ Shader "DFUVR/Billboard" {
             float4 _MainTex_ST;
             half4 _Color;
             half _Cutoff;
+            // The world's depth this frame (drawn before the motion vectors). Unity's ZTest here doesn't see the
+            // walls in front of a sprite, so a sprite behind a building wrote its motion through the wall and
+            // TAA/DLAA smeared its outline there; the fragment compares itself with this depth instead
+            UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 
             struct appdata {
                 float4 vertex : POSITION;
@@ -115,12 +120,16 @@ Shader "DFUVR/Billboard" {
                 float2 uv : TEXCOORD0;
                 float4 transferPos : TEXCOORD1;
                 float4 transferPosOld : TEXCOORD2;
+                float4 screenPos : TEXCOORD3;
             };
 
             v2f vertMotion(appdata v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
+                // Where it is on screen, and its eye depth in z
+                o.screenPos = ComputeScreenPos(o.pos);
+                o.screenPos.z = -UnityObjectToViewPos(v.vertex).z;
                 #if defined(UNITY_REVERSED_Z)
                     o.pos.z -= _MotionVectorDepthBias * o.pos.w;
                 #else
@@ -142,6 +151,11 @@ Shader "DFUVR/Billboard" {
             {
                 // Only the sprite's own pixels move; the rest keeps the camera's motion from the depth
                 clip(tex2D(_MainTex, i.uv).a * _Color.a - _Cutoff);
+                // Hidden behind something nearer in the depth texture: leave it the camera's motion (the sprite is
+                // in the depth texture itself, through its shadow pass, so it passes where it's seen)
+                float2 screenUV = UnityStereoTransformScreenSpaceTex(i.screenPos.xy / i.screenPos.w);
+                float sceneDepth = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, screenUV));
+                clip(sceneDepth * 1.01 + 0.05 - i.screenPos.z);
                 float3 hPos = i.transferPos.xyz / i.transferPos.w;
                 float3 hPosOld = i.transferPosOld.xyz / i.transferPosOld.w;
                 float2 vPos = (hPos.xy + 1.0) / 2.0;

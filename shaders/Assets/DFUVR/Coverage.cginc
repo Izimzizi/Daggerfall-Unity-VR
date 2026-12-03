@@ -29,4 +29,26 @@ half DFUVR_CoverageAlpha(half alpha, float2 uv, half cutoff)
     return lerp(sharp, soft, saturate(mip - 1.0));
 }
 
+// The mod's frame count (0-63, VRShaders), so the dither below changes every frame
+float _DFUVRFrame;
+
+// Interleaved gradient noise for this pixel and frame, in (0, 1)
+half DFUVR_Noise(float4 screenPos)
+{
+    float2 pixel = screenPos.xy / max(screenPos.w, 1e-5) * _ScreenParams.xy + 5.588238 * _DFUVRFrame;
+    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715)))) * 0.998 + 0.001;
+}
+
+// The sprite's alpha by _DFUVRCoverage: 0 DFU's alpha test; 1 alpha-to-coverage (forward with MSAA); 2 the same
+// coverage without MSAA under temporal anti-aliasing (TAA, DLAA): each pixel is all or nothing against a threshold
+// that changes per pixel and frame, so the anti-aliasing's history averages it into the covered fraction, as MSAA's
+// samples would (smoothed edges and the fuller distant foliage of the raised mip alpha)
+half DFUVR_Alpha(half alpha, float2 uv, half cutoff, half mode, float4 screenPos)
+{
+    if (mode < 0.5) return step(cutoff, alpha);
+    half coverage = DFUVR_CoverageAlpha(alpha, uv, cutoff);
+    if (mode > 1.5) coverage = coverage > DFUVR_Noise(screenPos) ? 1.0 : 0.0;
+    return coverage;
+}
+
 #endif

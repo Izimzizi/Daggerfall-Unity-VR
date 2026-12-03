@@ -41,6 +41,7 @@ Release `v1.0.0` (or whatever number you prefer) with the steps in `CONTRIBUTING
 
 ## Ideas and improvements
 
+- **DLSS upscaling** (open): DLAA (`post=dlaa`) runs DLSS at native resolution. Upscaling needs the eyes rendered smaller than the eye texture: `XRSettings.renderViewportScale` changed around the VR camera's render, or rendering each eye from a non-XR camera into small targets; both need a headset experiment (`docs/dlss-notes.md`). Also open: whether DFU's own shaders and the hand/weapon shaders write motion vectors (ghosting under DLAA).
 - **Finger touch feedback** (open): a visual reaction when a fingertip touches the panel (`VRUIInput.PokeDepth` and `PokeOverPanel` are there for it). Today there's only a haptic tick on press.
 - **3D character creation** (open): give the character creation windows (class questions parchment, race map, stats and skills) the full 3D menu treatment; today they're mostly flat under `Panel3D`.
 - **Travel map** (partly): `TravelMapVR.cs` picks the nearest location within reach, zooms to 8x, pinches and pans. Open: with 3D menus, locations as small voxel pins standing up off the map (coloured by type, the pointed-at one raised, poked directly), like `ItemVoxels`.

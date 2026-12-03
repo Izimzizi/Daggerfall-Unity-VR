@@ -117,7 +117,8 @@ The weapon in your hand is built from Daggerfall's own pixel art, as blocks of p
 | 14 | World scale (set by Match World Scale) |
 | 15 | Travel map dots (Map Dots) |
 | 16 | MSAA: 1 (off), 2, 4 or 8 samples (default 4) |
-| 17 | The Graphics section's other anti-aliasing choices: `mipmaps`, `smooth`, `sprites`, `render=auto\|forward\|deferred`, `post=game\|none\|fxaa\|smaa\|taa\|off` |
+| 17 | The Graphics section's other anti-aliasing choices: `mipmaps`, `smooth`, `sprites`, `render=auto\|forward\|deferred`, `post=game\|none\|fxaa\|smaa\|taa\|dlaa\|off`, `dlss=default\|k\|j\|l\|m\|f` (DLAA's preset) |
+| 18 | Sprites face you (Sprites Face You) |
 
 # Building DFUVR from source
 You don't need to build the mod to play it. See `CONTRIBUTING.md` for how to build, test and contribute. In short:
@@ -129,6 +130,8 @@ msbuild DFUVR.sln /m /p:Configuration=Release
 
 Then copy `DFUVR/bin/Release/DFUVR.dll` to `<game>/BepInEx/plugins/` and the contents of `DFUVR/GameFolderFiles/` to the game folder.
 
+For DLAA, `tools/build_dlss.ps1` (Visual Studio with the C++ tools) downloads NVIDIA's DLSS SDK and builds `native/bin/DFUVR_DLSS`; copy that folder to `<game>/BepInEx/plugins/`.
+
 ## Special thanks to:
 All my beta testers! Including but not limited to:
 - WealthyPixelCollector
@@ -137,6 +140,9 @@ All my beta testers! Including but not limited to:
 - slogvapes
 - Martin
 - Dexrexx Media
+
+## NVIDIA DLSS
+DLAA uses NVIDIA DLSS (the DLSS SDK, under NVIDIA's RTX SDKs licence, in `BepInEx/plugins/DFUVR_DLSS/NVIDIA_RTX_SDKs_LICENSE.txt`). NVIDIA, GeForce RTX and DLSS are trademarks of NVIDIA Corporation.
 
 ## Additional Assets used
 I have used the following Unity Asset Store Standard License Assets as weapon models for this project:
