@@ -232,6 +232,7 @@ namespace DFUVR
 
             Section display = AddSection("Display");
             Toggle(display, "3D Menus", () => Panel3D.On, on => Panel3D.On = on);
+            Choice(display, "Anti-aliasing", () => Antialiasing.Name, Antialiasing.Step);
             Group(display, "Items in 3D menus");
             Toggle(display, "Drop Shadow", () => ItemVoxels.Shadow, on => ItemVoxels.Shadow = on);
             Toggle(display, "Shaded Sides", () => ItemVoxels.Shading, on => ItemVoxels.Shading = on);
@@ -259,6 +260,12 @@ namespace DFUVR
             // Gives and equips any weapon in the chosen material
             // Two columns, so the labels are readable; the page scrolls
             Section debug = AddSection("Debug", 2);
+            // For comparing anti-aliasing in the headset (not saved)
+            Value(debug, () => "Mipmaps: " + (DFArt.MipsOn ? "On" : "Off"), () => DFArt.MipsOn = !DFArt.MipsOn);
+            Value(debug, () => "Smooth Pixels: " + (DFArt.SmoothOn ? "On" : "Off"), () => DFArt.SmoothOn = !DFArt.SmoothOn);
+            Value(debug, () => "Render: " + Antialiasing.PathName, Antialiasing.NextPath);
+            Value(debug, () => VRPostProcess.Name, VRPostProcess.Next);
+            Value(debug, () => VRShaders.Name, VRShaders.Toggle);
             foreach (Weapons weapon in DebugWeapons.All)
             {
                 Weapons w = weapon;
@@ -385,7 +392,7 @@ namespace DFUVR
         static Texture2D ThumbPicture(int height)
         {
             Color face = new Color(0.82f, 0.82f, 0.8f, 1f), light = new Color(0.97f, 0.97f, 0.95f, 1f), dark = new Color(0.52f, 0.52f, 0.5f, 1f);
-            Texture2D picture = new Texture2D(ThumbPixels, height, TextureFormat.RGBA32, false)
+            Texture2D picture = new Texture2D(ThumbPixels, height, TextureFormat.RGBA32, DFArt.Mipmapped)
             {
                 name = "Scroll Thumb", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
             };
@@ -398,7 +405,8 @@ namespace DFUVR
                     if (x == ThumbPixels - 1 || (y == 0 && x > 0)) c = dark;
                     picture.SetPixel(x, y, c);
                 }
-            picture.Apply(false, true);
+            picture.Apply(DFArt.Mipmapped, true);
+            DFArt.Register(picture);
             return picture;
         }
 

@@ -82,6 +82,9 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
     </Reference>
+    <Reference Include="Unity.Postprocessing.Runtime">
+      <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\Unity.Postprocessing.Runtime.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.UI">
       <HintPath>..\dependencies\Windows\x64\DaggerfallUnity_Data\Managed\UnityEngine.UI.dll</HintPath>
     </Reference>
@@ -101,6 +104,10 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Antialiasing.cs" />
+    <Compile Include="VRPostProcess.cs" />
+    <Compile Include="VRShaders.cs" />
+    <Compile Include="VRUI\PixelImage.cs" />
     <Compile Include="BodyRotationController.cs" />
     <Compile Include="BowDraw.cs" />
     <Compile Include="CollisionFixMissile.cs" />

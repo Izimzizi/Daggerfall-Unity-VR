@@ -32,15 +32,18 @@ namespace DFUVR
             }
             if (texture != null)
             {
-                MakeOpaque(texture);
+                texture = MakeOpaque(texture);
                 texture.filterMode = FilterMode.Point;
                 texture.wrapMode = TextureWrapMode.Clamp;
+                try { MakeSmooth(texture, texture.GetPixels32()); }
+                catch (Exception e) { Plugin.LoggerInstance.LogWarning("No smooth copy of " + name + ": " + e.Message); }
             }
             cache[name] = texture;
             return texture;
         }
 
-        static void MakeOpaque(Texture2D texture)
+        // Mipmapped copy (see Mipmapped), kept readable for Tile and StoneSlab
+        static Texture2D MakeOpaque(Texture2D texture)
         {
             try
             {
@@ -54,13 +57,158 @@ namespace DFUVR
                 Color32 fill = count > 0 ? new Color32((byte)(r / count), (byte)(g / count), (byte)(b / count), 255) : new Color32(64, 60, 56, 255);
                 for (int i = 0; i < pixels.Length; i++)
                     pixels[i] = pixels[i].a == 0 ? fill : new Color32(pixels[i].r, pixels[i].g, pixels[i].b, 255);
-                texture.SetPixels32(pixels);
-                // Kept readable for Tile
-                texture.Apply(false, false);
+                Texture2D opaque = new Texture2D(texture.width, texture.height, TextureFormat.ARGB32, true) { name = texture.name };
+                opaque.SetPixels32(pixels);
+                opaque.Apply(true, false);
+                UnityEngine.Object.Destroy(texture);
+                return Register(opaque);
             }
             catch (Exception e)
             {
                 Plugin.LoggerInstance.LogWarning("Could not make " + texture.name + " opaque: " + e.Message);
+                return texture;
+            }
+        }
+
+        // Pixel art seen from further away than its pixels' size shimmers in VR when it has no mipmaps:
+        // each screen pixel picks one texel, a different one with every movement of the head. Everything
+        // the mod draws in the world is made with a mip chain (Apply(true)) and stays point filtered, so it's
+        // sharp close up and picks the nearest averaged level further away. Textures that are seen only
+        // close up or drawn into DFU's UI don't need it.
+        public const bool Mipmapped = true;
+
+        // For comparing (the settings window's Debug page, not saved): off pushes every registered texture's
+        // mip bias far negative, so it always samples its full size, as without mipmaps
+        static readonly List<Texture> mipmapped = new List<Texture>();
+        static bool mipsOn = true;
+        const float NoMipsBias = -16f;
+
+        // Pixel art shown larger than its pixels, point filtered, has hard steps between them that crawl as
+        // the head moves (MSAA only smooths the edges of geometry, not those inside a texture). So each
+        // picture, stone slab and line of text also gets a copy SmoothScale times as large, trilinear, which
+        // is what's shown (PixelImage, Block3D and the stone materials take Smooth(texture)): the step
+        // between two of its pixels blends over a quarter of a pixel, still sharp but steady. The originals
+        // keep their size for everything that measures or reads them. SmoothOn (Debug page, not saved)
+        // switches the copies to point filtering, which looks like the originals, for comparing.
+        public const int SmoothScale = 4;
+        static readonly Dictionary<Texture, Texture2D> smoothOf = new Dictionary<Texture, Texture2D>();
+        static bool smoothOn = true;
+
+        public static Texture Smooth(Texture texture)
+        {
+            Texture2D smooth;
+            return texture != null && smoothOf.TryGetValue(texture, out smooth) && smooth != null ? smooth : texture;
+        }
+
+        static void MakeSmooth(Texture2D native, Color32[] pixels)
+        {
+            Texture2D smooth = SmoothCopy(pixels, native.width, native.height, native.name, native.wrapMode);
+            if (smooth != null) smoothOf[native] = smooth;
+        }
+
+        // A smooth copy of a picture's pixels (bottom row first), switched by SmoothOn like the others. Fully
+        // transparent pixels take the colour of their opaque neighbours, so the smooth edge of a cut-out
+        // shape (alpha blended) doesn't darken towards the transparent pixels' black.
+        public static Texture2D SmoothCopy(Color32[] pixels, int w, int h, string name, TextureWrapMode wrap)
+        {
+            int k = SmoothScale;
+            if (pixels == null || w <= 0 || h <= 0 || pixels.Length < w * h) return null;
+            pixels = Bleed(pixels, w, h);
+            Color32[] big = new Color32[w * k * h * k];
+            for (int y = 0; y < h * k; y++)
+            {
+                int from = (y / k) * w, to = y * w * k;
+                for (int x = 0; x < w * k; x++)
+                    big[to + x] = pixels[from + x / k];
+            }
+            Texture2D smooth = new Texture2D(w * k, h * k, TextureFormat.ARGB32, true)
+            {
+                name = name + " (smooth)", wrapMode = wrap, anisoLevel = 4,
+                filterMode = smoothOn ? FilterMode.Trilinear : FilterMode.Point,
+            };
+            smooth.SetPixels32(big);
+            smooth.Apply(true, true);
+            Register(smooth);
+            RegisterSmoothFilter(smooth);
+            return smooth;
+        }
+
+        // Transparent pixels next to opaque ones (two rings) get their average colour, alpha kept
+        static Color32[] Bleed(Color32[] source, int w, int h)
+        {
+            bool any = false;
+            foreach (Color32 c in source) if (c.a == 0) { any = true; break; }
+            if (!any) return source;
+            Color32[] pixels = (Color32[])source.Clone();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Color32[] next = (Color32[])pixels.Clone();
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x;
+                        if (source[i].a != 0) continue;
+                        int r = 0, g = 0, b = 0, n = 0;
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int nx = x + dx, ny = y + dy;
+                                if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                                Color32 c = pixels[ny * w + nx];
+                                // Opaque, or already bled into (colour without alpha)
+                                if (c.a == 0 && c.r == 0 && c.g == 0 && c.b == 0) continue;
+                                r += c.r; g += c.g; b += c.b; n++;
+                            }
+                        if (n > 0) next[i] = new Color32((byte)(r / n), (byte)(g / n), (byte)(b / n), 0);
+                    }
+                pixels = next;
+            }
+            return pixels;
+        }
+
+        // Render textures drawn smooth (the game's UI texture, the wrist HUD's), switched with the smooth copies
+        static readonly List<Texture> smoothFiltered = new List<Texture>();
+
+        public static void RegisterSmoothFilter(Texture texture)
+        {
+            if (texture == null) return;
+            smoothFiltered.RemoveAll(t => t == null);
+            smoothFiltered.Add(texture);
+            texture.filterMode = smoothOn ? FilterMode.Trilinear : FilterMode.Point;
+        }
+
+        public static bool SmoothOn
+        {
+            get { return smoothOn; }
+            set
+            {
+                smoothOn = value;
+                foreach (Texture2D smooth in smoothOf.Values)
+                    if (smooth != null) smooth.filterMode = value ? FilterMode.Trilinear : FilterMode.Point;
+                smoothFiltered.RemoveAll(t => t == null);
+                foreach (Texture t in smoothFiltered) t.filterMode = value ? FilterMode.Trilinear : FilterMode.Point;
+                Plugin.LoggerInstance.LogInfo("Smooth pixel art " + (value ? "on" : "off") + " on " + smoothOf.Count + " textures");
+            }
+        }
+
+        public static T Register<T>(T texture) where T : Texture
+        {
+            if (texture == null) return texture;
+            mipmapped.RemoveAll(t => t == null);
+            mipmapped.Add(texture);
+            texture.mipMapBias = mipsOn ? 0f : NoMipsBias;
+            return texture;
+        }
+
+        public static bool MipsOn
+        {
+            get { return mipsOn; }
+            set
+            {
+                mipsOn = value;
+                mipmapped.RemoveAll(t => t == null);
+                foreach (Texture t in mipmapped) t.mipMapBias = value ? 0f : NoMipsBias;
+                Plugin.LoggerInstance.LogInfo("Mipmaps " + (value ? "on" : "off") + " on " + mipmapped.Count + " textures");
             }
         }
 
@@ -130,11 +278,13 @@ namespace DFUVR
                 Color32 c = colours[(int)((long)rank * colours.Length / count)];
                 pixels[order[rank]] = new Color32((byte)(c.r * brightness), (byte)(c.g * brightness), (byte)(c.b * brightness), 255);
             }
-            slab = new Texture2D(width, height, TextureFormat.ARGB32, false);
+            slab = new Texture2D(width, height, TextureFormat.ARGB32, Mipmapped);
             slab.SetPixels32(pixels);
             slab.filterMode = FilterMode.Point;
             slab.wrapMode = TextureWrapMode.Mirror;
-            slab.Apply(false, true);
+            slab.Apply(Mipmapped, true);
+            Register(slab);
+            MakeSmooth(slab, pixels);
             cache[key] = slab;
             return slab;
         }
@@ -193,10 +343,12 @@ namespace DFUVR
             if (width == 0 || height == 0)
                 return null;
 
-            texture = new Texture2D(width, height, TextureFormat.ARGB32, false);
+            texture = new Texture2D(width, height, TextureFormat.ARGB32, Mipmapped);
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
+            // Transparent white, so the mip levels don't darken the letters' edges
             Color32[] pixels = new Color32[width * height];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(255, 255, 255, 0);
             int x = 0;
             foreach (DaggerfallFont.GlyphInfo glyph in glyphs)
             {
@@ -208,12 +360,14 @@ namespace DFUVR
                         if (source >= glyph.colors.Length) continue;
                         Color32 c = glyph.colors[source];
                         // The font is drawn in a colour; only its shape is wanted
-                        pixels[gy * width + x + gx] = c.a > 0 ? new Color32(255, 255, 255, c.a) : new Color32(0, 0, 0, 0);
+                        pixels[gy * width + x + gx] = c.a > 0 ? new Color32(255, 255, 255, c.a) : new Color32(255, 255, 255, 0);
                     }
                 x += glyph.width + spacing;
             }
             texture.SetPixels32(pixels);
-            texture.Apply(false, true);
+            texture.Apply(Mipmapped, true);
+            Register(texture);
+            MakeSmooth(texture, pixels);
             cache[key] = texture;
             return texture;
         }

@@ -1309,6 +1309,17 @@ namespace DFUVR
             AccessTools.FieldRefAccess<UserInterfaceRenderTarget, Panel>("parentPanel");
         static readonly MethodInfo raiseOnCreate = AccessTools.Method(typeof(UserInterfaceRenderTarget), "RaiseOnCreateTargetTexture");
 
+        static RenderTexture mipTexture;
+        static bool mipHooked;
+        static int mipFrame = -1;
+
+        static void MakeMips(Camera camera)
+        {
+            if (mipFrame == Time.frameCount || mipTexture == null || !mipTexture.IsCreated()) return;
+            mipFrame = Time.frameCount;
+            mipTexture.GenerateMips();
+        }
+
         [HarmonyPrefix]
         static bool Prefix(UserInterfaceRenderTarget __instance)
         {
@@ -1333,12 +1344,28 @@ namespace DFUVR
             if (targetTexture != null)
                 targetTexture.Release();
 
-            targetTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
-            targetTexture.filterMode = __instance.FilterMode;
+            // Mipmapped and trilinear: the panel is usually seen smaller than the texture, which shimmers
+            // without mips. DFU's art is already about 7 texels a pixel here, so it stays sharp close up.
+            // DFU draws into it with IMGUI after the cameras have rendered, so the mips are made before the
+            // next frame's first camera renders (MakeMips) rather than whenever it stops being active.
+            targetTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
+            {
+                useMipMap = true,
+                autoGenerateMips = false,
+                anisoLevel = 4,
+            };
+            mipTexture = DFArt.Register(targetTexture);
+            if (!mipHooked)
+            {
+                Camera.onPreRender += MakeMips;
+                mipHooked = true;
+            }
+            // Always smooth (DFU's render target asks for point), unless the Debug page's Smooth Pixels is off
+            DFArt.RegisterSmoothFilter(targetTexture);
             targetTexture.name = "DFUVR UI RenderTexture";
             targetTexture.Create();
             targetTextureRef(__instance) = targetTexture;
-            Plugin.LoggerInstance.LogInfo($"Created VR UI RenderTexture {width}x{height}");
+            Plugin.LoggerInstance.LogInfo($"Created VR UI RenderTexture {width}x{height}, {targetTexture.filterMode} (DFU asked for {__instance.FilterMode})");
 
             if (__instance.OutputImage)
                 __instance.OutputImage.texture = targetTexture;

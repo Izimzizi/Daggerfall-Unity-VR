@@ -51,7 +51,7 @@ namespace DFUVR
                 {
                     Shader shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
                     faceStone = new Material(shader) { name = "DFUVR Face Stone" };
-                    faceStone.mainTexture = DFArt.StoneSlab(TextureWidth, TextureHeight, FaceStoneBrightness);
+                    faceStone.mainTexture = DFArt.Smooth(DFArt.StoneSlab(TextureWidth, TextureHeight, FaceStoneBrightness));
                 }
                 return faceStone;
             }
@@ -150,7 +150,7 @@ namespace DFUVR
                 {
                     float brightness = i == 0 ? BackBrightness : SideBrightness[i - 1];
                     materials[i] = new Material(shader) { name = "DFUVR Stone Block " + i };
-                    materials[i].mainTexture = DFArt.StoneSlab(TextureWidth, TextureHeight, brightness);
+                    materials[i].mainTexture = DFArt.Smooth(DFArt.StoneSlab(TextureWidth, TextureHeight, brightness));
                 }
             }
             return materials;
