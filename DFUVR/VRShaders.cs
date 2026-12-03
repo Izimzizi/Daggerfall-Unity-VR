@@ -12,6 +12,12 @@ namespace DFUVR
     // of DFU's sprite shaders is switched to the mod's, and back to DFU's otherwise. Checked from
     // Antialiasing.Apply, once a second; materials are looked for every few seconds, since DFU makes them as
     // the world streams in.
+    //
+    // DFU's single-sprite shader (Billboard: enemies, people, loose flats) also gets a motion-vector pass cut
+    // out like the sprite: without one Unity writes the whole quad, so temporal anti-aliasing moved the wall
+    // seen through a moving enemy's transparent corners with it, and it seemed to bend. So that shader is
+    // switched while the post-process anti-aliasing is temporal too (VRPostProcess.Temporal; DLSS would need
+    // the same), with _DFUVRCoverage off when alpha-to-coverage isn't wanted.
     public static class VRShaders
     {
         const string BundleName = "dfuvrshaders";
@@ -21,10 +27,23 @@ namespace DFUVR
         // The settings window's Graphics section (Settings.txt line 16, Antialiasing.Options)
         public static bool SpriteAA = true;
 
+        // Temporary, not saved (the settings window's Debug page): the sprites' motion vectors with TAA, to
+        // compare with them off
+        public static bool SpriteMotion = true;
+        public static string SpriteMotionName { get { return "Sprite Motion: " + (SpriteMotion ? "On" : "Off"); } }
+
+        public static void ToggleSpriteMotion()
+        {
+            SpriteMotion = !SpriteMotion;
+            nextScan = 0f;
+            Update(Antialiasing.ForwardWithMsaa);
+        }
+
         static bool loaded;
         static readonly Dictionary<Shader, Shader> toVR = new Dictionary<Shader, Shader>();
         static readonly Dictionary<Shader, Shader> toGame = new Dictionary<Shader, Shader>();
-        static bool active;
+        static bool active, motionActive;
+        static Shader billboard;
         static readonly HashSet<string> Described = new HashSet<string>();
         static float nextScan;
 
@@ -71,6 +90,7 @@ namespace DFUVR
                     }
                     toVR[game] = vr;
                     toGame[vr] = game;
+                    if (name == "Billboard") billboard = game;
                 }
                 Plugin.LoggerInstance.LogInfo("Sprite shaders loaded: " + toVR.Count + " of " + Names.Length);
             }
@@ -85,17 +105,29 @@ namespace DFUVR
         {
             Load();
             if (toVR.Count == 0) return;
-            bool want = SpriteAA && forwardWithMsaa;
-            if (want == active && Time.unscaledTime < nextScan) return;
+            bool coverage = SpriteAA && forwardWithMsaa;
+            bool motion = VRPostProcess.Temporal && SpriteMotion;
+            if (coverage == active && motion == motionActive && Time.unscaledTime < nextScan) return;
             nextScan = Time.unscaledTime + ScanInterval;
-            if (want != active) Plugin.LoggerInstance.LogInfo("Sprite alpha-to-coverage " + (want ? "on" : "off"));
-            active = want;
-            Dictionary<Shader, Shader> map = want ? toVR : toGame;
+            if (coverage != active) Plugin.LoggerInstance.LogInfo("Sprite alpha-to-coverage " + (coverage ? "on" : "off"));
+            if (motion != motionActive) Plugin.LoggerInstance.LogInfo("Sprite motion vectors " + (motion ? "on" : "off"));
+            active = coverage;
+            motionActive = motion;
+            bool want = coverage;
             int switched = 0, described = 0;
             foreach (Material material in Resources.FindObjectsOfTypeAll<Material>())
             {
-                Shader to;
-                if (material != null && material.shader != null && map.TryGetValue(material.shader, out to))
+                if (material == null || material.shader == null) continue;
+                Shader game;
+                if (!toGame.TryGetValue(material.shader, out game))
+                {
+                    if (!toVR.ContainsKey(material.shader)) continue;
+                    game = material.shader;
+                }
+                bool useVR = coverage || (motion && game == billboard);
+                if (useVR && material.HasProperty("_DFUVRCoverage")) material.SetFloat("_DFUVRCoverage", coverage ? 1f : 0f);
+                Shader to = useVR ? toVR[game] : game;
+                if (material.shader != to)
                 {
                     int queue = material.renderQueue;
                     bool ownQueue = queue != material.shader.renderQueue;

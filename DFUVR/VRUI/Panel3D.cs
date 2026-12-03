@@ -152,6 +152,7 @@ namespace DFUVR
             board = collider != null && collider.sharedMesh != null ? collider.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
 
             root = new GameObject("DFUVR 3D Panel").transform;
+            UICamera.AddUI(root.gameObject);
             Shader shader = Shader.Find("UI/Default");
             if (shader == null) shader = Shader.Find("Sprites/Default");
             // After the panel (3000) for the keys

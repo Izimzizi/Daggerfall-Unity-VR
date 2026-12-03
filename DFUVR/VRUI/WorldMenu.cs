@@ -124,6 +124,7 @@ namespace DFUVR
         protected void BuildPanel(float scale, Vector2 pivot, Color background)
         {
             all.Add(this);
+            UICamera.AddUI(gameObject);
             font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             Canvas canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;

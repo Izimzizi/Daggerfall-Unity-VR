@@ -491,6 +491,7 @@ namespace DFUVR
         {
             Font font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             GameObject barObject = new GameObject("VRUIBar");
+            UICamera.AddUI(barObject);
             Canvas canvas = barObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             barObject.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 2f;

@@ -2,6 +2,12 @@
 // https://github.com/Interkarma/daggerfall-unity) with alpha-to-coverage instead of alpha test (Coverage.cginc).
 // Forward only: the mod uses it while the headset renders forward with MSAA, and puts DFU's back otherwise.
 // Shadows are DFU's own pass, so they keep the hard cut-out.
+//
+// It also has a motion-vector pass cut out like the sprite. DFU's has none, so Unity used its default one,
+// which writes the whole quad: with temporal anti-aliasing (or DLSS) the wall seen through a moving enemy's
+// transparent corners was moved with the enemy and seemed to bend. The mod uses this shader for these
+// sprites while the post-process anti-aliasing is temporal too, with _DFUVRCoverage 0 (plain alpha test)
+// when alpha-to-coverage isn't wanted.
 Shader "DFUVR/Billboard" {
     Properties {
         _Color("Color", Color) = (1,1,1,1)
@@ -10,6 +16,7 @@ Shader "DFUVR/Billboard" {
         _BumpMap("Normal Map", 2D) = "bump" {}
         _EmissionMap("Emission Map", 2D) = "white" {}
         _EmissionColor("Emission Color", Color) = (0,0,0)
+        [Toggle] _DFUVRCoverage("Alpha To Coverage", Float) = 1
     }
     SubShader {
         Tags { "Queue" = "AlphaTest" "IgnoreProjector" = "True" "RenderType" = "TransparentCutout" "PreviewType" = "Plane" "CanUseSpriteAtlas" = "True" }
@@ -25,6 +32,7 @@ Shader "DFUVR/Billboard" {
 
         half4 _Color;
         half _Cutoff;
+        half _DFUVRCoverage;
         sampler2D _MainTex;
         #ifdef _NORMALMAP
             sampler2D _BumpMap;
@@ -57,13 +65,96 @@ Shader "DFUVR/Billboard" {
             #else
                 o.Albedo = albedo.rgb;
             #endif
-            o.Alpha = DFUVR_CoverageAlpha(albedo.a, IN.uv_MainTex, _Cutoff);
+            // Alpha-to-coverage, or the plain alpha test (all samples or none) when it's off
+            o.Alpha = lerp(step(_Cutoff, albedo.a), DFUVR_CoverageAlpha(albedo.a, IN.uv_MainTex, _Cutoff), _DFUVRCoverage);
             // Nothing at all outside the shape (without MSAA, coverage isn't applied)
             clip(o.Alpha - 0.004);
         }
         ENDCG
 
         UsePass "Daggerfall/Billboard/SHADOWCASTER"
+
+        // Unity's object motion-vector pass (Internal-MotionVectors), with the sprite's alpha test
+        Pass {
+            Name "MOTIONVECTORS"
+            Tags { "LightMode" = "MotionVectors" }
+            ZTest LEqual
+            ZWrite Off
+
+            CGPROGRAM
+            #pragma vertex vertMotion
+            #pragma fragment fragMotion
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            #if defined(USING_STEREO_MATRICES)
+                float4x4 _StereoNonJitteredVP[2];
+                float4x4 _StereoPreviousVP[2];
+            #else
+                float4x4 _NonJitteredVP;
+                float4x4 _PreviousVP;
+            #endif
+            float4x4 _PreviousM;
+            bool _HasLastPositionData;
+            bool _ForceNoMotion;
+            float _MotionVectorDepthBias;
+
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            half4 _Color;
+            half _Cutoff;
+
+            struct appdata {
+                float4 vertex : POSITION;
+                float2 uv : TEXCOORD0;
+                float3 oldPos : TEXCOORD4;
+            };
+
+            struct v2f {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float4 transferPos : TEXCOORD1;
+                float4 transferPosOld : TEXCOORD2;
+            };
+
+            v2f vertMotion(appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                #if defined(UNITY_REVERSED_Z)
+                    o.pos.z -= _MotionVectorDepthBias * o.pos.w;
+                #else
+                    o.pos.z += _MotionVectorDepthBias * o.pos.w;
+                #endif
+                float4 oldVertex = _HasLastPositionData ? float4(v.oldPos, 1) : v.vertex;
+                #if defined(USING_STEREO_MATRICES)
+                    o.transferPos = mul(_StereoNonJitteredVP[unity_StereoEyeIndex], mul(unity_ObjectToWorld, v.vertex));
+                    o.transferPosOld = mul(_StereoPreviousVP[unity_StereoEyeIndex], mul(_PreviousM, oldVertex));
+                #else
+                    o.transferPos = mul(_NonJitteredVP, mul(unity_ObjectToWorld, v.vertex));
+                    o.transferPosOld = mul(_PreviousVP, mul(_PreviousM, oldVertex));
+                #endif
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                return o;
+            }
+
+            half4 fragMotion(v2f i) : SV_Target
+            {
+                // Only the sprite's own pixels move; the rest keeps the camera's motion from the depth
+                clip(tex2D(_MainTex, i.uv).a * _Color.a - _Cutoff);
+                float3 hPos = i.transferPos.xyz / i.transferPos.w;
+                float3 hPosOld = i.transferPosOld.xyz / i.transferPosOld.w;
+                float2 vPos = (hPos.xy + 1.0) / 2.0;
+                float2 vPosOld = (hPosOld.xy + 1.0) / 2.0;
+                #if UNITY_UV_STARTS_AT_TOP
+                    vPos.y = 1.0 - vPos.y;
+                    vPosOld.y = 1.0 - vPosOld.y;
+                #endif
+                half2 uvDiff = vPos - vPosOld;
+                return lerp(half4(uvDiff, 0, 1), 0, (half)_ForceNoMotion);
+            }
+            ENDCG
+        }
     }
     FallBack Off
 }
