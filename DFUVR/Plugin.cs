@@ -1360,7 +1360,7 @@ namespace DFUVR
                 Camera.onPreRender += MakeMips;
                 mipHooked = true;
             }
-            // Always smooth (DFU's render target asks for point), unless the Debug page's Smooth Pixels is off
+            // Always smooth (DFU's render target asks for point), unless Smooth Pixel Art is off (Graphics section)
             DFArt.RegisterSmoothFilter(targetTexture);
             targetTexture.name = "DFUVR UI RenderTexture";
             targetTexture.Create();

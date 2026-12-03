@@ -18,7 +18,7 @@ namespace DFUVR
         const float ScanInterval = 3f;
         static readonly string[] Names = { "Billboard", "BillboardBatch", "BillboardBatchNoShadows" };
 
-        // Debug page (not saved)
+        // The settings window's Graphics section (Settings.txt line 16, Antialiasing.Options)
         public static bool SpriteAA = true;
 
         static bool loaded;
@@ -34,8 +34,8 @@ namespace DFUVR
         {
             get
             {
-                if (!Available) return "Sprite AA: no bundle";
-                return "Sprite AA: " + (!SpriteAA ? "Off" : active ? "On" : "On (needs MSAA)");
+                if (!Available) return "Missing";
+                return !SpriteAA ? "Off" : active ? "On" : "On (n/a)";
             }
         }
 
@@ -44,6 +44,7 @@ namespace DFUVR
             SpriteAA = !SpriteAA;
             nextScan = 0f;
             Update(Antialiasing.ForwardWithMsaa);
+            Var.SaveOptions();
         }
 
         static void Load()

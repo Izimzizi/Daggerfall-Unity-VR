@@ -11,7 +11,11 @@ namespace DFUVR
     // MSAA only works on a camera rendering forward. The VR camera is the mod's own (UI.Spawn), so it doesn't
     // take DFU's camera's settings and came up deferred (the player settings' default), which also can't draw
     // Unity's fog, so DFU's weather fog was missing. With MSAA on it renders forward; with it off it renders
-    // like DFU's own camera. The Debug page can force either path, for comparing (not saved).
+    // like DFU's own camera. The settings window's Graphics section can force either path.
+    //
+    // The Graphics section's other anti-aliasing choices are saved with the path on Settings.txt line 16
+    // (Options): mipmaps and smooth pixel art (DFArt), sprite alpha-to-coverage (VRShaders) and the
+    // post-process anti-aliasing (VRPostProcess).
     public static class Antialiasing
     {
         static readonly int[] Steps = { 1, 2, 4, 8 };
@@ -19,7 +23,7 @@ namespace DFUVR
         // 1 = off, else 2, 4 or 8 samples
         public static int Samples = 4;
 
-        // Debug page: 0 = automatic (above), 1 = forward, 2 = deferred
+        // 0 = automatic (above), 1 = forward, 2 = deferred
         static int forcedPath;
         static Camera checkedCamera;
         static RenderingPath applied = (RenderingPath)(-2);
@@ -33,9 +37,9 @@ namespace DFUVR
         {
             get
             {
-                string name = Samples <= 1 ? "Off" : Samples.ToString(CultureInfo.InvariantCulture) + "x MSAA";
+                string name = Samples <= 1 ? "Off" : Samples.ToString(CultureInfo.InvariantCulture) + "x";
                 if (Samples > 1 && Var.VRCamera != null && Var.VRCamera.actualRenderingPath == RenderingPath.DeferredShading)
-                    name += " (deferred, no effect)";
+                    name += " (n/a)";
                 return name;
             }
         }
@@ -44,15 +48,57 @@ namespace DFUVR
         {
             get
             {
-                string actual = Var.VRCamera != null ? Var.VRCamera.actualRenderingPath.ToString() : "?";
-                return (forcedPath == 0 ? "Auto" : forcedPath == 1 ? "Forward" : "Deferred") + " (" + actual + ")";
+                if (forcedPath != 0) return forcedPath == 1 ? "Forward" : "Deferred";
+                if (Var.VRCamera == null) return "Auto";
+                return "Auto: " + (Var.VRCamera.actualRenderingPath == RenderingPath.Forward ? "Fwd" : "Def");
             }
         }
 
-        public static void NextPath()
+        public static void StepPath(int step)
         {
-            forcedPath = (forcedPath + 1) % 3;
+            forcedPath = (forcedPath + step + 3) % 3;
             Apply();
+            Var.SaveOptions();
+        }
+
+        static readonly string[] PathTokens = { "auto", "forward", "deferred" };
+
+        // Settings.txt line 16: comma-separated "mipmaps", "smooth", "sprites" (each on when listed),
+        // "render=auto|forward|deferred" and "post=" one of VRPostProcess's tokens
+        public const string DefaultOptions = "mipmaps,smooth,sprites,render=auto,post=game";
+
+        public static string Options
+        {
+            get
+            {
+                var parts = new System.Collections.Generic.List<string>();
+                if (DFArt.MipsOn) parts.Add("mipmaps");
+                if (DFArt.SmoothOn) parts.Add("smooth");
+                if (VRShaders.SpriteAA) parts.Add("sprites");
+                parts.Add("render=" + PathTokens[forcedPath]);
+                parts.Add("post=" + VRPostProcess.Token);
+                return string.Join(",", parts.ToArray());
+            }
+            set
+            {
+                bool mips = false, smooth = false, sprites = false;
+                foreach (string raw in value.Split(','))
+                {
+                    string part = raw.Trim().ToLowerInvariant();
+                    if (part == "mipmaps") mips = true;
+                    else if (part == "smooth") smooth = true;
+                    else if (part == "sprites") sprites = true;
+                    else if (part.StartsWith("render="))
+                    {
+                        int index = System.Array.IndexOf(PathTokens, part.Substring(7));
+                        if (index >= 0) forcedPath = index;
+                    }
+                    else if (part.StartsWith("post=")) VRPostProcess.Token = part.Substring(5);
+                }
+                if (DFArt.MipsOn != mips) DFArt.MipsOn = mips;
+                if (DFArt.SmoothOn != smooth) DFArt.SmoothOn = smooth;
+                VRShaders.SpriteAA = sprites;
+            }
         }
 
         public static void Step(int step)

@@ -9,8 +9,8 @@ namespace DFUVR
     // DFU's camera, kept in step once a second (Antialiasing.Apply, from HeadsetRate.Tick), so the volumes and
     // DFU's own graphics options apply in the headset too. DFU's temporal anti-aliasing smears with every head
     // movement in VR, so it becomes SMAA here. SMAA and FXAA also smooth the cut-out edges of the world's flat
-    // sprites (trees and the like), which MSAA can't. The Debug page can switch it off and pick the
-    // post-process anti-aliasing for comparing (not saved).
+    // sprites (trees and the like), which MSAA can't. The settings window's Graphics section picks the
+    // post-process anti-aliasing, or switches post-processing off (Settings.txt line 16, Antialiasing.Options).
     public static class VRPostProcess
     {
         static readonly AccessTools.FieldRef<PostProcessLayer, PostProcessResources> resourcesRef =
@@ -18,19 +18,44 @@ namespace DFUVR
 
         public static bool On = true;
 
-        // Debug page: -1 = DFU's choice, else the PostProcessLayer.Antialiasing to use
+        // -1 = DFU's choice, else the PostProcessLayer.Antialiasing to use
         static int forcedMode = -1;
+
+        // The choices in order: DFU's, None, FXAA, SMAA, TAA (it smears with head movement), post-processing off
+        static readonly string[] Tokens = { "game", "none", "fxaa", "smaa", "taa", "off" };
+        static readonly int[] Modes = { -1, (int)PostProcessLayer.Antialiasing.None,
+            (int)PostProcessLayer.Antialiasing.FastApproximateAntialiasing,
+            (int)PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing,
+            (int)PostProcessLayer.Antialiasing.TemporalAntialiasing, -1 };
+
+        static int Index
+        {
+            get { return !On ? Tokens.Length - 1 : System.Array.IndexOf(Modes, forcedMode); }
+            set
+            {
+                On = value != Tokens.Length - 1;
+                forcedMode = Modes[value];
+            }
+        }
+
+        // Settings.txt line 16's "post=" value
+        public static string Token
+        {
+            get { int i = Index; return i >= 0 ? Tokens[i] : Tokens[0]; }
+            set { int i = System.Array.IndexOf(Tokens, value); if (i >= 0) Index = i; }
+        }
 
         static PostProcessLayer layer;
         static bool failed;
 
+        // The Graphics section's value
         public static string Name
         {
             get
             {
-                if (!On) return "Post FX: Off";
-                string mode = layer != null ? ShortName(layer.antialiasingMode) : "-";
-                return "Post AA: " + (forcedMode < 0 ? "DFU's (" + mode + ")" : mode);
+                if (!On) return "No Post FX";
+                if (forcedMode >= 0) return ShortName((PostProcessLayer.Antialiasing)forcedMode);
+                return "Game: " + (layer != null ? ShortName(layer.antialiasingMode) : "-");
             }
         }
 
@@ -45,17 +70,14 @@ namespace DFUVR
             }
         }
 
-        // DFU's, None, FXAA, SMAA, TAA (to try it: it smears with head movement), then off altogether, then back to DFU's
-        public static void Next()
+        public static void Step(int step)
         {
-            if (!On) { On = true; forcedMode = -1; }
-            else if (forcedMode < 0) forcedMode = (int)PostProcessLayer.Antialiasing.None;
-            else if (forcedMode == (int)PostProcessLayer.Antialiasing.None) forcedMode = (int)PostProcessLayer.Antialiasing.FastApproximateAntialiasing;
-            else if (forcedMode == (int)PostProcessLayer.Antialiasing.FastApproximateAntialiasing) forcedMode = (int)PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing;
-            else if (forcedMode == (int)PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing) forcedMode = (int)PostProcessLayer.Antialiasing.TemporalAntialiasing;
-            else On = false;
+            int index = Index;
+            if (index < 0) index = 0;
+            Index = (index + step + Tokens.Length) % Tokens.Length;
             Sync(Var.VRCamera, Camera.main != Var.VRCamera ? Camera.main : null);
             Plugin.LoggerInstance.LogInfo("VR post-processing: " + Name);
+            Var.SaveOptions();
         }
 
         public static void Sync(Camera camera, Camera game)

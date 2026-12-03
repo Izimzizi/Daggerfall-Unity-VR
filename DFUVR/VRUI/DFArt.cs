@@ -77,7 +77,7 @@ namespace DFUVR
         // close up or drawn into DFU's UI don't need it.
         public const bool Mipmapped = true;
 
-        // For comparing (the settings window's Debug page, not saved): off pushes every registered texture's
+        // The settings window's Graphics section (Settings.txt line 16): off pushes every registered texture's
         // mip bias far negative, so it always samples its full size, as without mipmaps
         static readonly List<Texture> mipmapped = new List<Texture>();
         static bool mipsOn = true;
@@ -88,7 +88,7 @@ namespace DFUVR
         // picture, stone slab and line of text also gets a copy SmoothScale times as large, trilinear, which
         // is what's shown (PixelImage, Block3D and the stone materials take Smooth(texture)): the step
         // between two of its pixels blends over a quarter of a pixel, still sharp but steady. The originals
-        // keep their size for everything that measures or reads them. SmoothOn (Debug page, not saved)
+        // keep their size for everything that measures or reads them. SmoothOn (Graphics section, line 16)
         // switches the copies to point filtering, which looks like the originals, for comparing.
         public const int SmoothScale = 4;
         static readonly Dictionary<Texture, Texture2D> smoothOf = new Dictionary<Texture, Texture2D>();

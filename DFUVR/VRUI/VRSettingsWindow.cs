@@ -232,7 +232,6 @@ namespace DFUVR
 
             Section display = AddSection("Display");
             Toggle(display, "3D Menus", () => Panel3D.On, on => Panel3D.On = on);
-            Choice(display, "Anti-aliasing", () => Antialiasing.Name, Antialiasing.Step);
             Group(display, "Items in 3D menus");
             Toggle(display, "Drop Shadow", () => ItemVoxels.Shadow, on => ItemVoxels.Shadow = on);
             Toggle(display, "Shaded Sides", () => ItemVoxels.Shading, on => ItemVoxels.Shading = on);
@@ -241,6 +240,15 @@ namespace DFUVR
             Choice(display, "Map Dots", () => TravelMapVR.DotSizeName, TravelMapVR.StepDotSize);
             Group(display, "Daggerfall Unity");
             Toggle(display, "Startup Window", () => DaggerfallWorkshop.DaggerfallUnity.Settings.ShowOptionsAtStart, SetStartupWindow);
+
+            // Anti-aliasing (Settings.txt lines 15 and 16)
+            Section graphics = AddSection("Graphics");
+            Choice(graphics, "MSAA", () => Antialiasing.Name, Antialiasing.Step);
+            Choice(graphics, "Smooth Sprite Edges", () => VRShaders.Name, step => VRShaders.Toggle());
+            Choice(graphics, "Post-process AA", () => VRPostProcess.Name, VRPostProcess.Step);
+            Toggle(graphics, "Smooth Pixel Art", () => DFArt.SmoothOn, on => DFArt.SmoothOn = on);
+            Toggle(graphics, "Mipmaps", () => DFArt.MipsOn, on => DFArt.MipsOn = on);
+            Choice(graphics, "Render Path", () => Antialiasing.PathName, Antialiasing.StepPath);
 
             // TEMPORARY: live sizes of the window's 3D surface, for testing (not saved)
             Section surface = AddSection("Surface");
@@ -260,12 +268,6 @@ namespace DFUVR
             // Gives and equips any weapon in the chosen material
             // Two columns, so the labels are readable; the page scrolls
             Section debug = AddSection("Debug", 2);
-            // For comparing anti-aliasing in the headset (not saved)
-            Value(debug, () => "Mipmaps: " + (DFArt.MipsOn ? "On" : "Off"), () => DFArt.MipsOn = !DFArt.MipsOn);
-            Value(debug, () => "Smooth Pixels: " + (DFArt.SmoothOn ? "On" : "Off"), () => DFArt.SmoothOn = !DFArt.SmoothOn);
-            Value(debug, () => "Render: " + Antialiasing.PathName, Antialiasing.NextPath);
-            Value(debug, () => VRPostProcess.Name, VRPostProcess.Next);
-            Value(debug, () => VRShaders.Name, VRShaders.Toggle);
             foreach (Weapons weapon in DebugWeapons.All)
             {
                 Weapons w = weapon;
@@ -280,12 +282,14 @@ namespace DFUVR
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
 
-            // The tabs, top down
+            // The tabs, top down, as tall as RowHeight but no taller than lets them all fit beside the page's box
+            float tabGap = Gap;
+            float tabHeight = Mathf.Min(RowHeight, (BoxTop - BoxBottom - (sections.Count - 1) * tabGap) / sections.Count);
             for (int i = 0; i < sections.Count; i++)
             {
                 Section section = sections[i];
                 Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section, true);
-                Place(tab.rect, Margin, BoxTop - (i + 1) * RowHeight - i * ButtonGap, TabWidth, RowHeight);
+                Place(tab.rect, Margin, BoxTop - (i + 1) * tabHeight - i * tabGap, TabWidth, tabHeight);
                 AddCentredLabel(tab, section.name);
                 tabs.Add(tab.rect.gameObject);
             }

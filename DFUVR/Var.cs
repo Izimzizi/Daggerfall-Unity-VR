@@ -296,6 +296,9 @@ namespace DFUVR
                 if (lines.Length > 15 && int.TryParse(lines[15].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedSamples)
                     && Antialiasing.Valid(parsedSamples))
                     Antialiasing.Samples = parsedSamples;
+                if (lines.Length > 16 && !string.IsNullOrEmpty(lines[16].Trim()))
+                    Antialiasing.Options = lines[16];
+                Plugin.LoggerInstance.LogInfo("Anti-aliasing options: " + Antialiasing.Options);
                 Antialiasing.Apply();
 
 
@@ -310,9 +313,9 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 16)
+            if (lines.Length < 17)
             {
-                string[] padded = new string[16];
+                string[] padded = new string[17];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
@@ -320,7 +323,8 @@ namespace DFUVR
                 TurnSetting, toggleRun ? "true" : "false",
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
                 Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture),
-                TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture), Antialiasing.Samples.ToString(CultureInfo.InvariantCulture) };
+                TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture), Antialiasing.Samples.ToString(CultureInfo.InvariantCulture),
+                Antialiasing.Options };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -385,6 +389,7 @@ namespace DFUVR
                 lines[12] = ItemVoxels.Options;
                 lines[14] = TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture);
                 lines[15] = Antialiasing.Samples.ToString(CultureInfo.InvariantCulture);
+                lines[16] = Antialiasing.Options;
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)
