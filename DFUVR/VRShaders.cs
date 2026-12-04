@@ -100,6 +100,20 @@ namespace DFUVR
         // _DFUVRCoverage: 0 alpha test, 1 alpha-to-coverage with MSAA, 2 dithered coverage for TAA/DLAA without MSAA
         static int mode;
         static Shader billboard;
+        static Shader uiDepth;
+
+        // DFUVR/UIDepth: drawn like UI/Default, then writes depth where the picture isn't see-through, so the menu
+        // laser is hidden behind the VR menus; null without the bundle
+        public static Shader UIDepth { get { Load(); return uiDepth; } }
+
+        // A material for a VR menu picture: UIDepth, or UI/Default (no depth) without the bundle
+        public static Material MenuMaterial(string name, int queue)
+        {
+            Shader shader = UIDepth ?? Shader.Find("UI/Default") ?? Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+            return new Material(shader) { name = name, renderQueue = queue };
+        }
+
         static readonly HashSet<string> Described = new HashSet<string>();
         static float nextScan;
 
@@ -148,7 +162,10 @@ namespace DFUVR
                     toGame[vr] = game;
                     if (name == "Billboard") billboard = game;
                 }
-                Plugin.LoggerInstance.LogInfo("Sprite shaders loaded: " + toVR.Count + " of " + Names.Length);
+                foreach (Shader s in bundle.LoadAllAssets<Shader>())
+                    if (s.name == "DFUVR/UIDepth" && s.isSupported) uiDepth = s;
+                Plugin.LoggerInstance.LogInfo("Sprite shaders loaded: " + toVR.Count + " of " + Names.Length
+                    + (uiDepth != null ? ", menu depth shader too" : ", no menu depth shader (the laser shows through menus)"));
             }
             catch (System.Exception e)
             {

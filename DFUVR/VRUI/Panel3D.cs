@@ -111,6 +111,27 @@ namespace DFUVR
             return height * Var.worldScale;
         }
 
+        // How far in front of the panel's face the surface the laser sees at a point is (world metres): like
+        // SurfaceAt, but a well holds its key, whose top is the plate's height (a travel key's is the platform's)
+        public static float LaserSurfaceAt(Vector3 worldPoint)
+        {
+            Panel3D p = instance;
+            if (p == null || SurfaceLift <= 0f || p.root == null || !p.root.gameObject.activeInHierarchy)
+                return SurfaceLift * Var.worldScale;
+            Vector3 local = p.root.InverseTransformPoint(worldPoint);
+            Vector2 at = new Vector2(local.x, local.y);
+            float height = Surface3D.PlateHeight;
+            foreach (Rect r in p.thumbRects)
+                if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
+            foreach (Rect r in p.raised)
+                if (r.Contains(at)) return (height + TravelPlatformHeight) * Var.worldScale;
+            foreach (Rect r in p.wells)
+                if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.TravelKeyLift) * Var.worldScale;
+            foreach (Rect r in p.recesses)
+                if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
+            return height * Var.worldScale;
+        }
+
         // Which button's well a point on the panel is over (an index into this frame's wells), or -1
         public static int WellAt(Vector3 worldPoint)
         {
@@ -153,10 +174,8 @@ namespace DFUVR
 
             root = new GameObject("DFUVR 3D Panel").transform;
             UICamera.AddUI(root.gameObject);
-            Shader shader = Shader.Find("UI/Default");
-            if (shader == null) shader = Shader.Find("Sprites/Default");
-            // After the panel (3000) for the keys
-            keyMaterial = new Material(shader) { name = "DFUVR Panel Keys", renderQueue = 3001 };
+            // After the panel (3000) for the keys; their tops write depth (VRShaders.UIDepth), like their sides
+            keyMaterial = VRShaders.MenuMaterial("DFUVR Panel Keys", 3001);
 
             // The stone block behind the panel (UpdateSlab): opaque, drawn before the panel (StoneBlock.OpaqueQueue)
             Shader stoneShader = Shader.Find("Unlit/Texture");

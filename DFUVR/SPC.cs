@@ -24,6 +24,12 @@ namespace DFUVR
         public float raycastDistance = 20f;
         // Length of the beam when it points at nothing
         const float MissLength = 2.5f;
+        // With a hit the beam fades out before reaching it, like SteamVR's: the dot marks the spot. It ends at
+        // this share of the way, and at least BeamGap short of the surface
+        const float BeamShare = 0.75f;
+        const float BeamGap = 0.03f;
+        // The dot lies flat on the surface this far in front of it (times the world scale), so it never z-fights
+        const float DotLift = 0.0015f;
         const float DotSize = 0.014f;
 
         static readonly Color BeamColor = new Color(0.72f, 0.88f, 1f);
@@ -50,6 +56,15 @@ namespace DFUVR
 
             VRUIInput.Pointers[0] = tips[0];
             VRUIInput.Pointers[1] = tips[1];
+            for (int h = 0; h < 2; h++)
+            {
+                // In the tracking space, not under the controller: its TrackedPoseDriver moves it again after
+                // SmoothAim (later in Update and before rendering), which would carry each frame's raw movement,
+                // the tremor, straight into anything below it
+                aims[h] = new GameObject("LaserAim").transform;
+                aims[h].SetParent(transform.parent, false);
+                VRUIInput.Aims[h] = aims[h];
+            }
 
             StyleBeam();
             CreateDot();
@@ -84,6 +99,72 @@ namespace DFUVR
             return tip;
         }
 
+        // Laser smoothing (Var.laserSmoothing), like SteamVR's: a 1-euro filter on where the laser ends. The aim
+        // eases toward the controller's direction with a cutoff that rises with how fast the dot moves over the
+        // surface (the controller's turning speed, itself filtered at SpeedCutoff, times the distance to the hit):
+        // MinCutoff while it barely moves, so tremor and the nudge of pulling the trigger are taken out, Beta more per
+        // metre a second, so a real movement follows with next to no lag. It never predicts, so the dot only ever
+        // moves between where it was and where the controller points. Never more than MaxLag degrees from the
+        // controller. It runs just before rendering (OnBeforeRender), after the controllers' TrackedPoseDrivers take
+        // their newest pose, and is kept in the tracking space, so turning and walking carry it without lag. Only the
+        // direction is smoothed; the beam fades out before the hit, so the smoothing shows only at its end.
+        readonly Transform[] aims = new Transform[2];
+        readonly Quaternion[] smoothAim = new Quaternion[2];
+        readonly Quaternion[] lastRaw = new Quaternion[2];
+        readonly Vector3[] aimVelocity = new Vector3[2];  // the controller's turning, degrees a second, filtered
+        readonly bool[] aimStarted = new bool[2];
+        const float MinCutoff = 1.2f;    // Hz while the dot is still
+        const float Beta = 25f;          // Hz more per metre a second of the dot
+        const float SpeedCutoff = 1.5f;  // Hz, for the speed that sets the cutoff
+        const float DefaultDistance = 1f;
+        const float MaxLag = 4f;
+        float hitDistance = DefaultDistance;
+
+        static float Alpha(float cutoff, float dt)
+        {
+            return 1f - Mathf.Exp(-dt * 2f * Mathf.PI * cutoff);
+        }
+
+        static Vector3 RotationVector(Quaternion q)
+        {
+            float angle;
+            Vector3 axis;
+            q.ToAngleAxis(out angle, out axis);
+            if (angle > 180f) angle -= 360f;
+            if (float.IsInfinity(axis.x) || float.IsNaN(axis.x) || Mathf.Abs(angle) < 1e-5f) return Vector3.zero;
+            return axis * angle;
+        }
+
+        void SmoothAim(int h, float dt)
+        {
+            Transform tip = tips[h], aim = aims[h];
+            if (tip == null || aim == null) return;
+            if (aim.parent != transform.parent) aim.SetParent(transform.parent, false);
+            Transform space = aim.parent;
+            Quaternion toSpace = space != null ? Quaternion.Inverse(space.rotation) : Quaternion.identity;
+            Quaternion raw = toSpace * tip.rotation;
+            if (!Var.laserSmoothing || !aimStarted[h] || dt <= 0f || dt > 0.25f)
+            {
+                smoothAim[h] = raw;
+                lastRaw[h] = raw;
+                aimVelocity[h] = Vector3.zero;
+                aimStarted[h] = true;
+            }
+            else
+            {
+                Vector3 velocity = RotationVector(raw * Quaternion.Inverse(lastRaw[h])) / dt;
+                lastRaw[h] = raw;
+                aimVelocity[h] = Vector3.Lerp(aimVelocity[h], velocity, Alpha(SpeedCutoff, dt));
+                float dotSpeed = aimVelocity[h].magnitude * Mathf.Deg2Rad * hitDistance;
+                smoothAim[h] = Quaternion.Slerp(smoothAim[h], raw, Alpha(MinCutoff + Beta * dotSpeed, dt));
+                float lag = Quaternion.Angle(smoothAim[h], raw);
+                if (lag > MaxLag)
+                    smoothAim[h] = Quaternion.Slerp(raw, smoothAim[h], MaxLag / lag);
+            }
+            aim.position = tip.position;
+            aim.localRotation = smoothAim[h];
+        }
+
         static Shader TransparentShader()
         {
             Shader shader = Shader.Find("Sprites/Default");
@@ -93,8 +174,9 @@ namespace DFUVR
         void StyleBeam()
         {
             lineRenderer.material = new Material(TransparentShader());
-            // After the menus' buttons (canvases at 3000, Panel3D's keys at 3001, voxels at 3002), which
-            // don't write depth and would otherwise paint over the beam in front of them; with the dot
+            // After the menus (canvases and the panel at 3000, Panel3D's keys at 3001, voxels at 3002), and
+            // depth-tested: the menus' pictures write depth (VRShaders.UIDepth) and their stone is opaque, so the
+            // beam shows in front of them and hides behind them; with the dot
             lineRenderer.material.renderQueue = 3003;
             lineRenderer.useWorldSpace = true;
             lineRenderer.positionCount = 2;
@@ -104,17 +186,17 @@ namespace DFUVR
             lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lineRenderer.receiveShadows = false;
 
-            hitGradient = MakeGradient(0.85f, 0.6f);
-            missGradient = MakeGradient(0.6f, 0f);
+            hitGradient = MakeGradient(0.85f, 0.7f, 0f);
+            missGradient = MakeGradient(0.6f, 0.45f, 0f);
             lineRenderer.colorGradient = missGradient;
         }
 
-        static Gradient MakeGradient(float startAlpha, float endAlpha)
+        static Gradient MakeGradient(float startAlpha, float midAlpha, float endAlpha)
         {
             Gradient gradient = new Gradient();
             gradient.SetKeys(
                 new[] { new GradientColorKey(BeamColor, 0f), new GradientColorKey(BeamColor, 1f) },
-                new[] { new GradientAlphaKey(startAlpha, 0f), new GradientAlphaKey(endAlpha, 1f) });
+                new[] { new GradientAlphaKey(startAlpha, 0f), new GradientAlphaKey(midAlpha, 0.4f), new GradientAlphaKey(endAlpha, 1f) });
             return gradient;
         }
 
@@ -127,14 +209,16 @@ namespace DFUVR
             dotMaterial = new Material(TransparentShader());
             dotMaterial.mainTexture = MakeDotTexture(64);
             dotMaterial.color = DotColor;
-            // Over the 3D panel's raised buttons (Panel3D, queue 3001), which it sits behind
+            // After the menus, depth-tested like the beam; it lies on their surface (DotLift in front)
             dotMaterial.renderQueue = 3003;
             MeshRenderer renderer = dotObject.GetComponent<MeshRenderer>();
             renderer.material = dotMaterial;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             dot = dotObject.transform;
-            dot.SetParent(transform, false);
+            // In the tracking space like the aims: under the controller it would follow the raw pose to render
+            dot.SetParent(transform.parent, false);
+            UICamera.AddUI(dotObject);
             dot.localScale = Vector3.one * DotSize;
             dotObject.SetActive(false);
         }
@@ -172,6 +256,8 @@ namespace DFUVR
             // The window code re-parents this object; keep the off-hand tracker in the same tracking space
             if (offHandTracker.parent != transform.parent)
                 offHandTracker.SetParent(transform.parent, false);
+            if (dot.parent != transform.parent)
+                dot.SetParent(transform.parent, false);
 
             for (int h = 0; h < 2; h++)
             {
@@ -180,6 +266,9 @@ namespace DFUVR
                 VRControls.GetPointerOffset((VRHand)h, out offsetPosition, out offsetRotation);
                 tips[h].localPosition = offsetPosition;
                 tips[h].localRotation = offsetRotation;
+                // The aim turns in OnBeforeRender; here it only keeps to the tip (and starts on the first frame)
+                if (!aimStarted[h] || !Var.laserSmoothing) SmoothAim(h, 0f);
+                else if (aims[h] != null) aims[h].position = tips[h].position;
             }
 
             VRUIInput.Poll();
@@ -189,7 +278,7 @@ namespace DFUVR
             // active hand's laser isn't on the window
             bool keyboard = !quickMenu && WorldMenu.Hovering && !VRUIInput.Active;
             VRHand hand = quickMenu || keyboard ? VRControls.Dominant : VRUIInput.ActiveHand;
-            Transform pointer = tips[(int)hand];
+            Transform pointer = aims[(int)hand] != null ? aims[(int)hand] : tips[(int)hand];
 
             // Press edges only, so held buttons don't repeat every frame
             bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);
@@ -200,6 +289,7 @@ namespace DFUVR
             bool hit = false;
             bool poking = false;
             Vector3 hitPoint = Vector3.zero;
+            Vector3 hitNormal = Vector3.zero;
 
             if (quickMenu || keyboard)
             {
@@ -208,6 +298,7 @@ namespace DFUVR
                 {
                     hit = true;
                     hitPoint = WorldMenu.HitPoint;
+                    hitNormal = WorldMenu.HitNormal;
                     if (WorldMenu.Poking)
                         poking = true;
                 }
@@ -216,6 +307,7 @@ namespace DFUVR
             {
                 hit = true;
                 hitPoint = VRUIInput.HitPoint;
+                hitNormal = VRUIInput.HitNormal;
                 if (VRUIInput.PokeActive)
                 {
                     poking = true;
@@ -225,7 +317,7 @@ namespace DFUVR
             }
             else if (Var.isCalibrated)
             {
-                hit = RaycastUGUI(origin, direction, out hitPoint);
+                hit = RaycastUGUI(origin, direction, out hitPoint, out hitNormal);
                 if (clicked)
                     ClickUGUIButton(origin, direction);
             }
@@ -234,19 +326,68 @@ namespace DFUVR
             if (visible)
                 PokeUGUIButtons();
             lineRenderer.enabled = visible && !poking;
-            if (!visible)
+            drawn = visible && !poking;
+            if (!drawn)
             {
+                // Hidden, or a finger poke: no beam and no dot
                 dot.gameObject.SetActive(false);
                 return;
             }
-            if (poking)
-            {
-                // Finger poke: no beam and no dot
-                dot.gameObject.SetActive(false);
-                return;
-            }
+            drawHand = (int)hand;
+            // How far the dot is, in the player's own metres, for the smoothing's speed
+            hitDistance = hit ? Mathf.Clamp(Vector3.Distance(origin, hitPoint) / Mathf.Max(0.01f, Var.worldScale), 0.2f, 5f) : DefaultDistance;
+            drawHit = hit;
+            drawPoint = hitPoint;
+            drawNormal = hitNormal;
+            drawPressed = pressed;
+            Draw(origin, direction, hit, hitPoint, hitNormal, pressed);
+        }
 
-            Vector3 end = hit ? hitPoint : origin + direction * MissLength;
+        // What Update found, drawn again in OnBeforeRender along the aim as it is then
+        bool drawn, drawHit, drawPressed;
+        int drawHand;
+        Vector3 drawPoint, drawNormal;
+        int renderedFrame = -1;
+        float lastRenderTime;
+
+        void OnEnable() { Application.onBeforeRender += OnBeforeRender; }
+        void OnDisable() { Application.onBeforeRender -= OnBeforeRender; }
+
+        // After the controllers' TrackedPoseDrivers (subscribed earlier) take their newest pose: smooth the aims
+        // and draw the beam and dot from them, so they stay with the drawn controller even in fast movement
+        void OnBeforeRender()
+        {
+            if (renderedFrame == Time.frameCount || lineRenderer == null || tips[0] == null || tips[1] == null) return;
+            renderedFrame = Time.frameCount;
+            float now = Time.unscaledTime;
+            float dt = now - lastRenderTime;
+            lastRenderTime = now;
+            for (int h = 0; h < 2; h++)
+                SmoothAim(h, dt);
+            if (!drawn || aims[drawHand] == null) return;
+
+            Vector3 origin = aims[drawHand].position, direction = aims[drawHand].forward;
+            Vector3 point = drawPoint;
+            if (drawHit && drawNormal.sqrMagnitude > 0.5f)
+            {
+                // Where the aim meets the surface Update found, if that's close to the hit
+                float distance;
+                Vector3 moved;
+                if (new Plane(drawNormal, drawPoint).Raycast(new Ray(origin, direction), out distance)
+                    && ((moved = origin + direction * distance) - drawPoint).sqrMagnitude < 0.05f * 0.05f)
+                    point = moved;
+            }
+            Draw(origin, direction, drawHit, point, drawNormal, drawPressed);
+        }
+
+        void Draw(Vector3 origin, Vector3 direction, bool hit, Vector3 hitPoint, Vector3 hitNormal, bool pressed)
+        {
+            Vector3 end = origin + direction * MissLength;
+            if (hit)
+            {
+                float distance = Vector3.Distance(origin, hitPoint);
+                end = origin + (hitPoint - origin).normalized * Mathf.Max(0f, Mathf.Min(distance * BeamShare, distance - BeamGap));
+            }
             lineRenderer.colorGradient = hit ? hitGradient : missGradient;
             lineRenderer.SetPosition(0, origin);
             lineRenderer.SetPosition(1, end);
@@ -254,9 +395,11 @@ namespace DFUVR
             dot.gameObject.SetActive(hit);
             if (hit)
             {
-                // Slightly in front of the surface so it never z-fights with it
-                dot.position = hitPoint - direction * 0.002f;
-                dot.rotation = Quaternion.LookRotation(direction);
+                // Flat on the surface, slightly in front of it so it never z-fights with it
+                Vector3 normal = hitNormal.sqrMagnitude > 0.5f ? hitNormal.normalized : -direction;
+                if (Vector3.Dot(normal, direction) > 0f) normal = -normal;
+                dot.position = hitPoint + normal * DotLift * Var.worldScale;
+                dot.rotation = Quaternion.LookRotation(-normal);
                 dot.localScale = Vector3.one * (pressed ? DotSize * 0.75f : DotSize);
                 dotMaterial.color = pressed ? DotPressedColor : DotColor;
             }
@@ -305,9 +448,10 @@ namespace DFUVR
         }
 
         // Nearest uGUI Button or Dropdown carrying a BoxCollider (panel bar, setup menu)
-        bool RaycastUGUI(Vector3 origin, Vector3 direction, out Vector3 point)
+        bool RaycastUGUI(Vector3 origin, Vector3 direction, out Vector3 point, out Vector3 normal)
         {
             point = Vector3.zero;
+            normal = Vector3.zero;
             float best = float.MaxValue;
             foreach (RaycastHit hit in Physics.RaycastAll(origin, direction, raycastDistance))
             {
@@ -316,6 +460,7 @@ namespace DFUVR
                 {
                     best = hit.distance;
                     point = hit.point;
+                    normal = hit.normal;
                 }
             }
             return best < float.MaxValue;

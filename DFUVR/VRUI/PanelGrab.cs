@@ -365,10 +365,10 @@ namespace DFUVR
                     if (opaqueMaterial == null) return;
                     if (transparentMaterial == null)
                     {
-                        Shader shader = Shader.Find("UI/Default");
-                        if (shader == null) shader = Shader.Find("Sprites/Default");
-                        if (shader == null) return;
-                        transparentMaterial = new Material(shader) { name = "DFUVR UI Transparent", color = Color.white };
+                        // Writes depth where it isn't see-through (VRShaders.UIDepth), so the laser hides behind it
+                        transparentMaterial = VRShaders.MenuMaterial("DFUVR UI Transparent", 3000);
+                        if (transparentMaterial == null) return;
+                        transparentMaterial.color = Color.white;
                     }
                     panelRenderer.sharedMaterial = transparentMaterial;
                 }

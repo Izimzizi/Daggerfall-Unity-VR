@@ -9,6 +9,8 @@ committed; CI doesn't build it.
   outlines of trees and other world sprites. The batch shaders (trees, plants) also turn their sprites towards
   the head's position (`Billboard.cginc`) and have a ShadowCaster pass of their own for the camera's depth
   texture (the no-shadows one draws only that, never a shadow map).
+- `Assets/DFUVR/DFUVR_UIDepth.shader`: the VR menus' pictures, drawn like Unity's `UI/Default` with a second pass
+  that writes depth where they aren't see-through, so the menu laser hides behind them.
 
 Build (needs a Unity licence activated through Unity Hub), from the repo root:
 
