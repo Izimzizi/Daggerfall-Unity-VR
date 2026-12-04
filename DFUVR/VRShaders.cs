@@ -114,6 +114,21 @@ namespace DFUVR
             return new Material(shader) { name = name, renderQueue = queue };
         }
 
+        static Shader solidUI;
+
+        // DFUVR/SolidUI: opaque, depth-writing, the texture tinted by vertex colour, alpha below _Cutoff cut out.
+        // The 3D menus' raised parts use it so nothing behind them shows through; null without the bundle.
+        public static Shader SolidUI { get { Load(); return solidUI; } }
+
+        // A material with it (renderQueue as given), or with fallback when it's missing
+        public static Material SolidMaterial(string name, int queue, float cutoff, string fallback)
+        {
+            Shader shader = SolidUI;
+            if (shader == null) shader = Shader.Find(fallback) ?? Shader.Find("Sprites/Default");
+            Material m = new Material(shader) { name = name, renderQueue = queue };
+            if (m.HasProperty("_Cutoff")) m.SetFloat("_Cutoff", cutoff);
+            return m;
+        }
         static readonly HashSet<string> Described = new HashSet<string>();
         static float nextScan;
 
@@ -163,9 +178,13 @@ namespace DFUVR
                     if (name == "Billboard") billboard = game;
                 }
                 foreach (Shader s in bundle.LoadAllAssets<Shader>())
+                {
                     if (s.name == "DFUVR/UIDepth" && s.isSupported) uiDepth = s;
+                    if (s.name == "DFUVR/SolidUI" && s.isSupported) solidUI = s;
+                }
                 Plugin.LoggerInstance.LogInfo("Sprite shaders loaded: " + toVR.Count + " of " + Names.Length
-                    + (uiDepth != null ? ", menu depth shader too" : ", no menu depth shader (the laser shows through menus)"));
+                    + (uiDepth != null ? ", menu depth shader too" : ", no menu depth shader (the laser shows through menus)")
+                    + (solidUI != null ? ", solid menu shader too" : ", no solid menu shader (menus' raised parts may show through)"));
             }
             catch (System.Exception e)
             {

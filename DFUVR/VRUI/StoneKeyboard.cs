@@ -29,7 +29,7 @@ namespace DFUVR
         const float KeySize = 36f, Gap = 8f, Pitch = KeySize + Gap, Margin = 6f;
         const float Columns = 12.5f, PadColumns = 4f;
         const int Rows = 5, PadRows = 4;
-        const float SlabDepth = 0.01f, FlatDepth = 0.002f;
+        const float FlatDepth = 0.002f;
 
         // Label, key name for VRKeyboardInput, width in key units; a null label is a gap of that width
         struct KeyDef
@@ -193,7 +193,7 @@ namespace DFUVR
                 if (periodKey != null && periodKey.activeSelf != point) periodKey.SetActive(point);
             }
             transform.SetPositionAndRotation(position, rotation);
-            UpdateSurface(block, SlabDepth, FlatDepth);
+            UpdateSurface(block, Surface3D.SlabDepth, FlatDepth);
             foreach (GameObject bevel in bevels)
                 if (bevel.activeSelf == Panel3D.On) bevel.SetActive(!Panel3D.On);
             UpdateButtons();

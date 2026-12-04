@@ -88,7 +88,7 @@ namespace DFUVR
         const float ContentTop = BoxTop - BoxPadding;
         const float ContentBottom = BoxBottom + BoxPadding;
         // How thick the stone block is, in metres: with 3D menus, and without (just a back)
-        const float SlabDepth = 0.01f, FlatDepth = 0.002f;
+        const float FlatDepth = 0.002f;
         // With 3D menus the surface is Surface3D's raised plate (WorldMenu.UpdateSurface); the text on it
         // is lifted half a millimetre in front of it (any closer and the depth buffer can't tell them
         // apart at an angle, and the text flickers)
@@ -271,7 +271,7 @@ namespace DFUVR
             Section surface = AddSection("Surface");
             Group(surface, "3D surface test (not saved)");
             Millimetres(surface, "Plate Height", () => Surface3D.PlateHeight, v => Surface3D.PlateHeight = v, 0f, 0.02f, 0.0005f);
-            Millimetres(surface, "Button Height", () => Surface3D.ButtonHeight, v => Surface3D.ButtonHeight = v, 0.0015f, 0.02f, 0.0005f);
+            Millimetres(surface, "Slab Depth", () => Surface3D.SlabDepth, v => Surface3D.SlabDepth = v, 0.002f, 0.03f, 0.0005f);
             Millimetres(surface, "Well Chamfer", () => Surface3D.WellChamfer, v => Surface3D.WellChamfer = v, 0f, 0.004f, 0.00025f);
             Millimetres(surface, "Button Chamfer", () => Surface3D.ButtonChamfer, v => Surface3D.ButtonChamfer = v, 0f, 0.004f, 0.00025f);
             Millimetres(surface, "Edge Chamfer", () => Surface3D.EdgeChamfer, v => Surface3D.EdgeChamfer = v, 0f, 0.006f, 0.00025f);
@@ -1129,7 +1129,7 @@ namespace DFUVR
         void UpdateBlock()
         {
             bool solid = Panel3D.On;
-            float raise = UpdateSurface(block, SlabDepth, FlatDepth);
+            float raise = UpdateSurface(block, Surface3D.SlabDepth, FlatDepth);
             foreach (GameObject bevel in bevels)
                 if (bevel.activeSelf == solid) bevel.SetActive(!solid);
             float textZ = solid ? -raise - TextLift / Scale : 0f;

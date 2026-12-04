@@ -27,7 +27,6 @@ namespace DFUVR
         const float SmallKeyHeight = 0.004f;
         const float SmallKeySize = 0.015f;
         const float KeyMinHeight = 0.0012f;
-        const float SlabDepth = 0.012f;
         // Seconds for a laser press or release to travel
         const float KeySpeed = 0.05f;
         // Buttons covering more of the window than this are click areas, not buttons
@@ -71,6 +70,8 @@ namespace DFUVR
         StoneBlock block;
         Material faceMaterial;
         readonly List<Rect> wells = new List<Rect>();
+        // Wells a key fills (no chamfer at the plate)
+        readonly List<Rect> tightWells = new List<Rect>();
         // Shrunk keys' whole button rects: plain stone on the plate round their wells
         readonly List<Rect> stoneAreas = new List<Rect>();
         // Scroll thumbs' rects this frame, in the root's space (SurfaceAt)
@@ -104,15 +105,20 @@ namespace DFUVR
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return 0f;
-            foreach (Rect r in p.raised)
-                if (r.Contains(at)) return (height + TravelPlatformHeight) * Var.worldScale;
+            // Raised platforms (the travel and rest windows'), except in their holes, which go down to the plate
+            bool inHole = false;
+            foreach (Rect r in p.platformHoles)
+                if (r.Contains(at)) { inHole = true; break; }
+            if (!inHole)
+                foreach (Rect r in p.raised)
+                    if (r.Contains(at)) return (height + PlatformHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
         }
 
         // How far in front of the panel's face the surface the laser sees at a point is (world metres): like
-        // SurfaceAt, but a well holds its key, whose top is the plate's height (a travel key's is the platform's)
+        // SurfaceAt, but a well holds its key, whose top is the plate's height (a key on a platform, travel or rest, is lifted by KeyLift)
         public static float LaserSurfaceAt(Vector3 worldPoint)
         {
             Panel3D p = instance;
@@ -123,10 +129,14 @@ namespace DFUVR
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
-            foreach (Rect r in p.raised)
-                if (r.Contains(at)) return (height + TravelPlatformHeight) * Var.worldScale;
             foreach (Rect r in p.wells)
-                if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.TravelKeyLift) * Var.worldScale;
+                if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.KeyLift) * Var.worldScale;
+            bool inHole = false;
+            foreach (Rect r in p.platformHoles)
+                if (r.Contains(at)) { inHole = true; break; }
+            if (!inHole)
+                foreach (Rect r in p.raised)
+                    if (r.Contains(at)) return (height + PlatformHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
@@ -174,8 +184,12 @@ namespace DFUVR
 
             root = new GameObject("DFUVR 3D Panel").transform;
             UICamera.AddUI(root.gameObject);
-            // After the panel (3000) for the keys; their tops write depth (VRShaders.UIDepth), like their sides
-            keyMaterial = VRShaders.MenuMaterial("DFUVR Panel Keys", 3001);
+            // The keys' and platforms' tops and chamfers: solid (opaque, depth-writing, the UI texture's alpha
+            // ignored), so nothing behind them shows through at any angle. Without the shader bundle the UI
+            // shader, after the panel (3000)
+            keyMaterial = VRShaders.SolidUI != null
+                ? VRShaders.SolidMaterial("DFUVR Panel Keys", StoneBlock.OpaqueQueue, 0f, "UI/Default")
+                : new Material(Shader.Find("UI/Default") ?? Shader.Find("Sprites/Default")) { name = "DFUVR Panel Keys", renderQueue = 3001 };
 
             // The stone block behind the panel (UpdateSlab): opaque, drawn before the panel (StoneBlock.OpaqueQueue)
             Shader stoneShader = Shader.Find("Unlit/Texture");
@@ -213,9 +227,12 @@ namespace DFUVR
             if (root.gameObject.activeSelf != active)
                 root.gameObject.SetActive(active);
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
+            raised.Clear();
+            platformHoles.Clear();
             if (!active)
             {
                 UpdateTravel(null);
+                UpdateRest(null);
                 return;
             }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
@@ -232,11 +249,13 @@ namespace DFUVR
             automap = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallAutomapWindow ||
                 window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallExteriorAutomapWindow;
             travelPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp;
+            restPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallRestWindow && PrepareRestArt();
             items.Begin(window);
             currentWindow = window;
             found.Clear();
             scrollBars.Clear();
             wells.Clear();
+            tightWells.Clear();
             wellButtons.Clear();
             thumbRects.Clear();
             stoneAreas.Clear();
@@ -266,6 +285,7 @@ namespace DFUVR
             }
             foreach (Button button in stale) keys.Remove(button);
             UpdateTravel(travelPopup ? window : null);
+            UpdateRest(restPopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -331,7 +351,7 @@ namespace DFUVR
             return new Rect(left, r.yMin + top * px, width * px, height * px);
         }
 
-        bool automap, biography, travelPopup;
+        bool automap, biography, travelPopup, restPopup;
         // A switched-on choice's square in the fast travel window (TravelPopupPatch) rests this share of the way down
         const float ToggleOnDepth = 0.5f;
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
@@ -424,11 +444,12 @@ namespace DFUVR
             key.used = true;
 
             // The travel window's keys stand as high as its platforms (Panel3D.Travel)
-            float full = Surface3D.ButtonHeight + TravelKeyLift;
+            float full = Surface3D.ButtonHeight + KeyLift;
             // The biography's squares get no margin: the art's edge pixels round them are the chamfer's room
             // and neither do the fast travel window's choice squares (their light frame is)
             bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
-            AddWell(topLeft, bottomRight, (biography && BiographyAnswerPatch.IsAnswer(button)) || toggle ? 0f : Surface3D.WellMargin);
+            // The key fills its well exactly: no gap round it, and no chamfer at the plate (TightWells)
+            AddWell(topLeft, bottomRight, 0f, true, true);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
             // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
             float rest = toggle && TravelPopupPatch.IsOn(button) ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;
@@ -705,19 +726,22 @@ namespace DFUVR
             block.RecessChamfer = recessChamfer;
             Vector3 position = block.transform.localPosition;
             if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
-            block.SetSurface(new Rect(x0, y0, x1 - x0, y1 - y0), true, SlabDepth, SlabDepth, 1f, wells, new Rect(u0, v0, u1 - u0, v1 - v0));
+            block.TightWells = tightWells;
+            block.SetSurface(new Rect(x0, y0, x1 - x0, y1 - y0), true, Surface3D.SlabDepth, Surface3D.SlabDepth, 1f, wells, new Rect(u0, v0, u1 - u0, v1 - v0));
         }
 
         // A key's or item slot's well, a little wider than it (by margin on each side), in the root's space
         void AddWell(Vector3 topLeft, Vector3 bottomRight) { AddWell(topLeft, bottomRight, Surface3D.WellMargin); }
 
-        void AddWell(Vector3 topLeft, Vector3 bottomRight, float margin, bool pressable = true)
+        void AddWell(Vector3 topLeft, Vector3 bottomRight, float margin, bool pressable = true, bool tight = false)
         {
             // The button itself, inside its well's margin (none for a scroll track: sliding onto it doesn't press)
             wellButtons.Add(pressable ? Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x), Mathf.Min(topLeft.y, bottomRight.y),
                 Mathf.Max(topLeft.x, bottomRight.x), Mathf.Max(topLeft.y, bottomRight.y)) : new Rect());
-            wells.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x) - margin, Mathf.Min(topLeft.y, bottomRight.y) - margin,
-                Mathf.Max(topLeft.x, bottomRight.x) + margin, Mathf.Max(topLeft.y, bottomRight.y) + margin));
+            Rect well = Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x) - margin, Mathf.Min(topLeft.y, bottomRight.y) - margin,
+                Mathf.Max(topLeft.x, bottomRight.x) + margin, Mathf.Max(topLeft.y, bottomRight.y) + margin);
+            wells.Add(well);
+            if (tight) tightWells.Add(well);
         }
 
         static Vector2 StoneUV(float x, float y, float slabWidth, float slabHeight)
