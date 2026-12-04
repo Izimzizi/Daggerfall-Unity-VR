@@ -233,6 +233,8 @@ namespace DFUVR
             Choice(player, "Main Hand", () => Var.leftHanded ? "Left" : "Right", step => Var.SetMainHand(!Var.leftHanded));
             Choice(player, "Laser Tilt", () => Var.laserPitchOffset.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " deg",
                 ControllerPatch.StepLaserTilt, repeat: true);
+            // Steadies the menu laser's aim like SteamVR's (SPC.SmoothAim)
+            Toggle(player, "Laser Smoothing", () => Var.laserSmoothing, on => Var.laserSmoothing = on);
             // Place Sheath closes the window: grip the sheath to move it, Quick Menu saves (SheathPlacer)
             player.columns = 2;
             Action(player, "Place Sheath", SheathPlacer.Begin, keepOpen: false);
@@ -729,12 +731,14 @@ namespace DFUVR
             }
             else
             {
-                Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
+                Transform pointer = VRUIInput.AimOf(VRControls.Dominant);
                 if (pointer == null) return false;
                 Ray ray = new Ray(pointer.position, pointer.forward);
                 float distance;
-                if (!new Plane(transform.forward, transform.position).Raycast(ray, out distance)) return false;
-                world = ray.GetPoint(distance);
+                // On the surface that's seen, like WorldMenu's laser hit
+                Vector3 lift = -transform.forward * SurfaceLift * Var.worldScale;
+                if (!new Plane(transform.forward, transform.position + lift).Raycast(ray, out distance)) return false;
+                world = ray.GetPoint(distance) - lift;
             }
             Vector3 local = panel.InverseTransformPoint(world);
             at = new Vector2((local.x - panel.rect.xMin) / U, (local.y - panel.rect.yMin) / U);

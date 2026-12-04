@@ -21,6 +21,8 @@ namespace DFUVR
         // Laser or fingertip is over an open menu this frame (the trigger then belongs to the menu, not the bow)
         public static bool Hovering { get { Poll(); return hoveredMenu != null; } }
         public static Vector3 HitPoint { get { Poll(); return hitPoint; } }
+        // The menu's normal at HitPoint, toward the viewer (the laser's dot lies flat on it)
+        public static Vector3 HitNormal { get { Poll(); return hoveredMenu != null ? -hoveredMenu.transform.forward : Vector3.zero; } }
         // True while the dominant fingertip, not the laser, is on a menu
         public static bool Poking { get { Poll(); return poking && hoveredMenu != null; } }
         public static bool AnyOpen
@@ -714,7 +716,7 @@ namespace DFUVR
             hovered = null;
             pokeClicked = false;
 
-            Transform pointer = VRUIInput.Pointers[(int)VRControls.Dominant];
+            Transform pointer = VRUIInput.AimOf(VRControls.Dominant);
             Vector3 tip = Vector3.zero;
             // Only a pointing hand (grip held) pokes
             bool haveTip = Pointing(VRControls.Dominant, out tip);
@@ -751,10 +753,13 @@ namespace DFUVR
                     foreach (WorldMenu menu in all)
                     {
                         if (menu == null || !menu.gameObject.activeSelf) continue;
-                        Plane plane = new Plane(menu.transform.forward, menu.transform.position);
+                        // Where the laser meets the surface that's seen (the 3D plate, SurfaceLift toward the viewer),
+                        // and what's under that point on the menu: the dot and the button pressed are one place
+                        Vector3 lift = -menu.transform.forward * menu.SurfaceLift * Var.worldScale;
+                        Plane plane = new Plane(menu.transform.forward, menu.transform.position + lift);
                         float distance;
                         if (!plane.Raycast(ray, out distance) || distance > nearest) continue;
-                        Vector3 point = ray.GetPoint(distance);
+                        Vector3 point = ray.GetPoint(distance) - lift;
                         if (!menu.Contains(point)) continue;
                         nearest = distance;
                         nearestMenu = menu;

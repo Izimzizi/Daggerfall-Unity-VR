@@ -16,3 +16,4 @@ shadow,sway,shading
 4
 mipmaps,smooth,sprites,render=auto,post=game,dlss=default
 true
+true

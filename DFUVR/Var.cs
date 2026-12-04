@@ -41,6 +41,8 @@ namespace DFUVR
         public static int uiTextureHeight = 1440;
         // Extra laser pitch in degrees on top of the controller's tip pose (Settings.txt line 10, set in calibration)
         public static float laserPitchOffset = 0f;
+        // Settings line 18: the menu laser's aim is smoothed (SPC.SmoothAim), the Player page's Laser Smoothing
+        public static bool laserSmoothing = true;
         public static double heightOffset;
         public static Vector3 sheathOffset;
 
@@ -301,6 +303,9 @@ namespace DFUVR
                 bool parsedTrees;
                 if (lines.Length > 17 && bool.TryParse(lines[17].Trim(), out parsedTrees))
                     VRShaders.TreesFaceYou = parsedTrees;
+                bool parsedSmoothing;
+                if (lines.Length > 18 && bool.TryParse(lines[18].Trim(), out parsedSmoothing))
+                    laserSmoothing = parsedSmoothing;
                 Plugin.LoggerInstance.LogInfo("Anti-aliasing options: " + Antialiasing.Options);
                 Antialiasing.Apply();
 
@@ -316,9 +321,9 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 18)
+            if (lines.Length < 19)
             {
-                string[] padded = new string[18];
+                string[] padded = new string[19];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
@@ -327,7 +332,7 @@ namespace DFUVR
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
                 Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture),
                 TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture), Antialiasing.Samples.ToString(CultureInfo.InvariantCulture),
-                Antialiasing.Options, VRShaders.TreesFaceYou ? "true" : "false" };
+                Antialiasing.Options, VRShaders.TreesFaceYou ? "true" : "false", laserSmoothing ? "true" : "false" };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -394,6 +399,7 @@ namespace DFUVR
                 lines[15] = Antialiasing.Samples.ToString(CultureInfo.InvariantCulture);
                 lines[16] = Antialiasing.Options;
                 lines[17] = VRShaders.TreesFaceYou ? "true" : "false";
+                lines[18] = laserSmoothing ? "true" : "false";
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

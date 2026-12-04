@@ -21,6 +21,8 @@ namespace DFUVR
         // Cursor in DFU layout space, top-left origin
         public static Vector2 Cursor { get; private set; }
         public static Vector3 HitPoint { get; private set; }
+        // The surface's normal at HitPoint, toward the pointer (the laser's dot lies flat on it)
+        public static Vector3 HitNormal { get; private set; }
 
         // Left click: dominant trigger or Menu Select
         public static bool Button { get; private set; }
@@ -36,6 +38,10 @@ namespace DFUVR
 
         // Laser origins per hand (indexed by VRHand); set by SPC
         public static readonly Transform[] Pointers = new Transform[2];
+        // Each hand's laser: children of Pointers at the same place, turned to the smoothed aim while the VR
+        // settings window's Laser Smoothing is on (SPC). Everything the laser hits or clicks goes along these;
+        // grabbing and holding use Pointers, which follow the controller exactly
+        public static readonly Transform[] Aims = new Transform[2];
 
         // Hand that drives DFU windows: the last one whose trigger was pressed while a window was open
         public static VRHand ActiveHand { get { return activeHandChosen ? activeHand : VRControls.Dominant; } }
@@ -49,6 +55,15 @@ namespace DFUVR
                 Transform pointer = Pointers[(int)ActiveHand];
                 return pointer != null ? pointer : Pointers[(int)VRControls.Dominant];
             }
+        }
+
+        // The active hand's laser (Aims), or its pointer without one
+        public static Transform Aim { get { return AimOf(ActiveHand) ?? AimOf(VRControls.Dominant); } }
+
+        public static Transform AimOf(VRHand hand)
+        {
+            Transform aim = Aims[(int)hand];
+            return aim != null ? aim : Pointers[(int)hand];
         }
 
         // The live DaggerfallUI, captured in its Awake (see VRUITrackInstancePatch)
@@ -174,13 +189,14 @@ namespace DFUVR
             else
                 ResetPoke();
 
-            if (!PokeActive && panelUsable && Pointer != null)
+            if (!PokeActive && panelUsable && Aim != null)
             {
-                Vector3 point;
-                if (LaserHit(col, Pointer, out point))
+                Vector3 point, normal;
+                if (LaserHit(col, Aim, out point, out normal))
                 {
                     Cursor = ToCursor(HitToUV(point));
                     HitPoint = point;
+                    HitNormal = normal;
                     Active = true;
                 }
             }
@@ -285,21 +301,32 @@ namespace DFUVR
 
         // Where a laser meets the shown part of the panel. With 3D menus the window's surface stands in front of
         // the panel: aim at it there, so the dot and the click are where the surface is seen
-        static bool LaserHit(Collider col, Transform pointer, out Vector3 point)
+        // the panel: aim at it there (the plate, or a raised platform's top), so the dot and the click are where the
+        // surface is seen
+        static bool LaserHit(Collider col, Transform pointer, out Vector3 point, out Vector3 normal)
         {
             point = Vector3.zero;
+            normal = Vector3.zero;
             RaycastHit hit;
             Ray ray = new Ray(pointer.position, pointer.forward);
             if (!col.Raycast(ray, out hit, RaycastDistance))
                 return false;
             point = hit.point;
+            normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
             float lift = Panel3D.SurfaceLift;
             if (lift > 0f)
             {
-                Vector3 normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
-                float distance;
-                if (new Plane(normal, hit.point + normal * lift * Var.worldScale).Raycast(ray, out distance))
+                // The plate first, then the height of what's seen there (a second pass settles a platform's edge)
+                float height = lift * Var.worldScale;
+                for (int i = 0; i < 3; i++)
+                {
+                    float distance;
+                    if (!new Plane(normal, hit.point + normal * height).Raycast(ray, out distance)) break;
                     point = ray.GetPoint(distance);
+                    float seen = Panel3D.LaserSurfaceAt(point);
+                    if (Mathf.Abs(seen - height) < 0.0001f) break;
+                    height = seen;
+                }
             }
             return InContent(HitToUV(point), 0f);
         }
@@ -309,9 +336,9 @@ namespace DFUVR
         {
             cursor = Vector2.zero;
             Collider col = PanelIfUsable();
-            Transform pointer = Pointers[(int)hand];
-            Vector3 point;
-            if (col == null || pointer == null || !LaserHit(col, pointer, out point))
+            Transform pointer = AimOf(hand);
+            Vector3 point, normal;
+            if (col == null || pointer == null || !LaserHit(col, pointer, out point, out normal))
                 return false;
             cursor = ToCursor(HitToUV(point));
             return true;
