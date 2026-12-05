@@ -58,6 +58,7 @@ namespace DFUVR
         // Either fingertip presses its buttons
         protected override bool BothHands { get { return true; } }
         int grabHand = -1;
+        bool windowWasOpen;
         Vector3 grabLocalPosition;
         Quaternion grabLocalRotation;
 
@@ -1052,7 +1053,7 @@ namespace DFUVR
         public void Close()
         {
             FinishWelcome();
-            open = false; grabHand = -1; SetShown(false); Unparent();
+            open = false; grabHand = -1; aside = hasMiddle = false; SetShown(false); Unparent();
         }
         public void Toggle() { if (open) Close(); else Open(); }
 
@@ -1064,18 +1065,128 @@ namespace DFUVR
             DontDestroyOnLoad(gameObject);
         }
 
-        // Placed in front of the eyes again, if it's open (after recentring)
+        // Placed again, if it's open (after recentring): a middle it was moved aside from no longer applies
         public void Replace()
         {
-            if (open) Place();
+            if (!open) return;
+            hasMiddle = false;
+            Place();
         }
 
-        // In front of the eyes, on VRParent so it stays with the player
+        // In front of the eyes, or beside the game's panel on the main hand's side while a game window is open; on
+        // VRParent so it stays with the player
         void Place()
         {
             if (Var.VRParent != null && transform.parent != Var.VRParent.transform)
                 transform.SetParent(Var.VRParent.transform, true);
+            if (VRUIInput.IsUIOpen() && !Var.fStartMenu) PlaceBeside(true);
+            else PlaceInFront();
+        }
+
+        void PlaceInFront()
+        {
+            aside = false;
             PanelGrab.PlaceInFront(transform, Var.VRCamera.transform, Distance);
+        }
+
+        // Moved aside for a game window (and not carried since): back to the middle when the windows close. Where it
+        // was before (VRParent space), if it was in the middle then; otherwise in front of the eyes.
+        bool aside, hasMiddle;
+        // When to line it up again with the panel (0: not waiting)
+        const float SettleSeconds = 0.5f;
+        float settleAt;
+        Vector3 middlePosition;
+        Quaternion middleRotation;
+
+        // A game window opened while it was open: remember the middle, then aside
+        void MoveAside()
+        {
+            if (!aside)
+            {
+                hasMiddle = true;
+                middlePosition = transform.localPosition;
+                middleRotation = transform.localRotation;
+            }
+            PlaceBeside(false);
+        }
+
+        // The game windows closed: back to the middle
+        void MoveBack()
+        {
+            if (hasMiddle)
+            {
+                transform.localPosition = middlePosition;
+                transform.localRotation = middleRotation;
+                aside = false;
+            }
+            else PlaceInFront();
+            hasMiddle = false;
+        }
+
+        // The gap between the game panel's corner and this window's, in metres
+        const float BesideGap = 0.02f;
+        // The game windows' size (DFU's 320x200 native panel, PanelGrab's 0.42 m tall): every full window is this
+        // size, so the settings window keeps one place beside them, whatever is on top (messages included)
+        const float PanelHalfWidth = 0.336f, PanelHalfHeight = 0.21f;
+
+        // Beside the game panel on the main hand's side, like a second monitor on a desk: its nearest corner (the
+        // bottom one by the panel, on the front of its stone plate) BesideGap past the panel's bottom outer corner (on
+        // the front of the panel's plate), along the panel's bottom edge, and turned about that corner until it faces
+        // the eyes, tilted like the panel. Tilted back and turned in, every other part of the two edges is further
+        // apart than those corners. Beside the panel where it is (fromPanel), or where it's about to be put (in front
+        // of the eyes) as a window opens.
+        void PlaceBeside(bool fromPanel)
+        {
+            Transform head = Var.VRCamera.transform;
+            PanelGrab grab = PanelGrab.Instance;
+            Vector3 centre;
+            Quaternion panelRotation;
+            if (fromPanel && grab != null && grab.ShownArea(out centre, out panelRotation)) { }
+            else
+            {
+                // Where PanelGrab.PlaceInFront will put it
+                Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+                if (flat.sqrMagnitude < 1e-4f) flat = Vector3.ProjectOnPlane(head.up, Vector3.up);
+                centre = head.position + flat.normalized * PanelGrab.DefaultDistance * Var.worldScale - Vector3.up * PanelGrab.BelowEyes * Var.worldScale;
+                panelRotation = Quaternion.LookRotation(centre - head.position, Vector3.up);
+            }
+            float scale = Var.worldScale;
+            float halfWidth = PanelHalfWidth * scale, halfHeight = PanelHalfHeight * scale;
+            float ownHalf = Width * U * Scale * 0.5f * scale;
+            float ownHalfHeight = Height * U * Scale * 0.5f * scale;
+            // Both windows' stone plates stand this far in front of their faces (none without 3D menus)
+            float plate = Panel3D.On ? Surface3D.PlateHeight * scale : 0f;
+            float side = Var.leftHanded ? -1f : 1f;
+            Vector3 outward = panelRotation * Vector3.right * side;
+            Vector3 panelUp = panelRotation * Vector3.up;
+            Vector3 panelForward = panelRotation * Vector3.forward;
+            // The panel's bottom outer corner on the front of its plate, and this window's corner the gap further on
+            Vector3 corner = centre + outward * (halfWidth + BesideGap * scale) - panelUp * halfHeight - panelForward * plate;
+
+            // Seen from above: this window's bottom edge runs from the corner along d, and faces the eyes when d is
+            // square to (its middle - eyes): d.(corner - eyes) = -half width
+            Vector3 v = Vector3.ProjectOnPlane(corner - head.position, Vector3.up);
+            float length = v.magnitude;
+            Vector3 flatOut = Vector3.ProjectOnPlane(outward, Vector3.up).normalized;
+            Vector3 d = flatOut;
+            if (length > 1e-3f)
+            {
+                Vector3 u = v / length;
+                Vector3 across = Vector3.Cross(Vector3.up, u);
+                float cos = Mathf.Clamp(-ownHalf / length, -1f, 1f);
+                float sin = Mathf.Sqrt(1f - cos * cos);
+                Vector3 a = u * cos + across * sin, b = u * cos - across * sin;
+                d = Vector3.Dot(a, flatOut) >= Vector3.Dot(b, flatOut) ? a : b;
+            }
+            Vector3 flatFacing = Vector3.Cross(d, Vector3.up);
+            if (Vector3.Dot(flatFacing, corner + d * ownHalf - head.position) < 0f) flatFacing = -flatFacing;
+            float flatPart = new Vector2(panelForward.x, panelForward.z).magnitude;
+            Quaternion rotation = Quaternion.LookRotation(flatFacing.normalized * flatPart + Vector3.up * panelForward.y, Vector3.up);
+            // From the corner on the front of the plate to this window's middle on its face
+            Vector3 right = rotation * Vector3.right * side, up = rotation * Vector3.up, forward = rotation * Vector3.forward;
+            transform.position = corner + right * ownHalf + up * ownHalfHeight + forward * plate;
+            transform.rotation = rotation;
+            aside = true;
         }
 
         // Gripping the window by its edge carries it until grip is let go; the middle stays free for
@@ -1101,6 +1212,9 @@ namespace DFUVR
                 if (PanelGrab.AimingAt(hand, panel.TransformPoint(panel.rect.center), transform,
                     panel.rect.width * 0.5f * Mathf.Abs(panel.lossyScale.x), panel.rect.height * 0.5f * Mathf.Abs(panel.lossyScale.y))) continue;
                 grabHand = h;
+                // Carried: it stays where it's put, and doesn't go back to the middle by itself
+                aside = false;
+                hasMiddle = false;
                 grabLocalPosition = hand.InverseTransformPoint(transform.position);
                 grabLocalRotation = Quaternion.Inverse(hand.rotation) * transform.rotation;
                 VRControls.Haptic((VRHand)h, 0.03f, 0.6f);
@@ -1164,10 +1278,23 @@ namespace DFUVR
                 open = true;
                 Place();
             }
-            // A DFU window closes the window (Adjust Weapon Fit closes it with its click: the adjuster
-            // is destroyed at the end of the frame, so it still reads as adjusting when it reopens)
-            if (windowOpen && !Var.fStartMenu)
-                open = false;
+            // A game window opening while it's open moves it aside to the main hand's side (the game panel opens in
+            // front, as usual); it stays open and both take the lasers and fingertips
+            if (windowOpen && !windowWasOpen && open && !Var.fStartMenu && grabHand < 0)
+            {
+                MoveAside();
+                settleAt = Time.unscaledTime + SettleSeconds;
+            }
+            // ...and back to the middle when the game windows have all closed (unless it was carried since)
+            else if (!windowOpen && windowWasOpen && open && aside && grabHand < 0)
+                MoveBack();
+            windowWasOpen = windowOpen;
+            // Beside a game window: again once the panel is in place (it's placed a moment after it opens)
+            if (settleAt > 0f && Time.unscaledTime >= settleAt)
+            {
+                settleAt = 0f;
+                if (open && aside && windowOpen && grabHand < 0) PlaceBeside(true);
+            }
             SetShown(open);
             if (!open)
             {

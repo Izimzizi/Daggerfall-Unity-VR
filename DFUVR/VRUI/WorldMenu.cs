@@ -960,6 +960,12 @@ namespace DFUVR
                     settings.Open();
                 }
             }
+            else if (windowOpen && settingsChord && !Var.fStartMenu)
+            {
+                // With a game window open the settings window opens beside it
+                quick.Close();
+                settings.Toggle();
+            }
             else if (!windowOpen)
             {
                 if (settingsChord)
