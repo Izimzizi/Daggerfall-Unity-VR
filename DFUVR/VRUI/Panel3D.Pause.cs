@@ -393,7 +393,7 @@ namespace DFUVR
         // floor, all showing the picture (UVs as the platform's top: corner/opposite and their UVs). The slopes are
         // shaded like a key's chamfers turned inside out: the one under the top edge faces down, the one above the
         // bottom edge up
-        void BuildRecesses(Mesh mesh, List<Rect> rects, Vector3 corner, Vector3 opposite, Vector2 uvCorner, Vector2 uvOpposite, float top, float depth, float slopeX, float slopeY)
+        void BuildRecesses(Mesh mesh, List<Rect> rects, Vector3 corner, Vector3 opposite, Vector2 uvCorner, Vector2 uvOpposite, float top, float depth, float slopeX, float slopeY, bool withFloor = true)
         {
             float x0 = Mathf.Min(corner.x, opposite.x), x1 = Mathf.Max(corner.x, opposite.x);
             float y0 = Mathf.Min(corner.y, opposite.y), y1 = Mathf.Max(corner.y, opposite.y);
@@ -425,7 +425,8 @@ namespace DFUVR
                 quad(new Vector3(ax, ay, top), new Vector3(ax, by, top), new Vector3(ix0, iy1, floor), new Vector3(ix0, iy0, floor), RightChamfer);
                 quad(new Vector3(bx, by, top), new Vector3(bx, ay, top), new Vector3(ix1, iy0, floor), new Vector3(ix1, iy1, floor), LeftChamfer);
                 quad(new Vector3(bx, ay, top), new Vector3(ax, ay, top), new Vector3(ix0, iy0, floor), new Vector3(ix1, iy0, floor), TopChamfer);
-                quad(new Vector3(ix0, iy0, floor), new Vector3(ix0, iy1, floor), new Vector3(ix1, iy1, floor), new Vector3(ix1, iy0, floor), Color.white);
+                if (withFloor)
+                    quad(new Vector3(ix0, iy0, floor), new Vector3(ix0, iy1, floor), new Vector3(ix1, iy1, floor), new Vector3(ix1, iy0, floor), Color.white);
             }
             mesh.Clear();
             mesh.SetVertices(vertices);

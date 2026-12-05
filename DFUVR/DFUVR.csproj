@@ -173,6 +173,7 @@
     <Compile Include="VRUI\Panel3D.cs" />
     <Compile Include="VRUI\Panel3D.Rest.cs" />
     <Compile Include="VRUI\Panel3D.Pause.cs" />
+    <Compile Include="VRUI\Panel3D.Sheet.cs" />
     <Compile Include="VRUI\Panel3D.Travel.cs" />
     <Compile Include="VRUI\StoneBlock.cs" />
     <Compile Include="VRUI\VRToast.cs" />

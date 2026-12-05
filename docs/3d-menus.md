@@ -30,11 +30,14 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 
 Where a window's picture draws stone pieces on a background (the fast travel window's strips, the rest window's
 slab), each piece is a platform `PlatformHeight` (3 mm) above the plate, with its painted bevel turned into a real
-chamfer. Buttons on a platform stand on it the same way (`KeyLift`): a chamfer above the platform's top. A hole in a
-platform (a button, a sunken box) has straight walls down to the plate. The 3D window must look exactly like the
-2D picture apart from its painted shading (bevels, a raised piece's cast shadow lines): `FlatPicture` covers only
-that, with stone of the same piece, or of the slab (`sources`) where a piece has too little plain stone of its
-own (the pause menu's toggles, whose tick's black square otherwise ended up along their chamfers). A slider's track (the pause menu's
+chamfer. Buttons in a platform's holes stand on it the same way (`KeyLift`): a chamfer above the platform's top;
+buttons on the plate (the travel window's Begin and Exit) stand only their chamfer above it. A hole in a platform
+(a button, a sunken box) has straight walls down to the plate, unless its painted bevel is sunken (the character
+sheet's skills box, the portrait's frame), which then slopes down. The 3D window must look exactly like the 2D
+picture, painted shading included (`Panel3D.KeepShading`): the shapes follow the painting, and `FlatPicture` covers
+only the writing that stands out as voxels, with stone of the same piece, or of another (`sources`). Measure each
+piece's rect from the painted bevels' outer edges in the picture (DFU's button rects are usually smaller), or the
+edge of a bevel ends up on the stone beside it. A slider's track (the pause menu's
 bars) is sunk into the platform instead, only as deep as a key stands above it (`ButtonChamfer`), with its painted
 sunken bevel as a slope down to a floor showing the picture (`Panel3D.BuildRecesses`): no steep drop.
 

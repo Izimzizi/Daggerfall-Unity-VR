@@ -115,7 +115,7 @@ namespace DFUVR
                 if (r.Contains(at)) { inHole = true; break; }
             if (!inHole)
                 foreach (Rect r in p.raised)
-                    if (r.Contains(at)) return (height + PlatformHeight) * Var.worldScale;
+                    if (r.Contains(at)) return (height + p.RaisedHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
@@ -139,13 +139,13 @@ namespace DFUVR
             foreach (Rect r in p.trackRecesses)
                 if (r.Contains(at)) return (Surface3D.PlateHeight + TrackFloor) * Var.worldScale;
             foreach (Rect r in p.wells)
-                if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.KeyLift) * Var.worldScale;
+                if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.WellLift(at)) * Var.worldScale;
             bool inHole = false;
             foreach (Rect r in p.platformHoles)
                 if (r.Contains(at)) { inHole = true; break; }
             if (!inHole)
                 foreach (Rect r in p.raised)
-                    if (r.Contains(at)) return (height + PlatformHeight) * Var.worldScale;
+                    if (r.Contains(at)) return (height + p.RaisedHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
             return height * Var.worldScale;
@@ -243,6 +243,7 @@ namespace DFUVR
                 UpdateTravel(null);
                 UpdateRest(null);
                 UpdatePause(null);
+                UpdateSheet(null);
                 return;
             }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
@@ -261,11 +262,14 @@ namespace DFUVR
             travelPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp;
             restPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallRestWindow && PrepareRestArt();
             pausePopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallPauseOptionsWindow && PreparePauseArt() && PausePanel(window) != null;
+            sheetPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallCharacterSheetWindow && PrepareSheetArt();
+            if (sheetPopup) SheetButtons(window);
             items.Begin(window);
             currentWindow = window;
             found.Clear();
             scrollBars.Clear();
             wells.Clear();
+            unliftedWells.Clear();
             tightWells.Clear();
             wellButtons.Clear();
             thumbRects.Clear();
@@ -301,6 +305,7 @@ namespace DFUVR
             UpdateTravel(travelPopup ? window : null);
             UpdateRest(restPopup ? window : null);
             UpdatePause(pausePopup ? window : null);
+            UpdateSheet(sheetPopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -366,7 +371,7 @@ namespace DFUVR
             return new Rect(left, r.yMin + top * px, width * px, height * px);
         }
 
-        bool automap, biography, travelPopup, restPopup, pausePopup;
+        bool automap, biography, travelPopup, restPopup, pausePopup, sheetPopup;
         // A switched-on choice's square in the fast travel window (TravelPopupPatch) rests this share of the way down
         const float ToggleOnDepth = 0.5f;
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
@@ -431,7 +436,7 @@ namespace DFUVR
             if (shrunk)
                 keyRect = Rect.MinMaxRect(Mathf.Max(r.xMin, channel.xMin), r.yMin + nativePixel, Mathf.Min(r.xMax, channel.xMax), r.yMax - nativePixel);
             // The fast travel window's Exit is fitted to its picture exactly (TravelPopupPatch), so it isn't shrunk
-            else if (!travelPopup && !pausePopup && ExitButton(button))
+            else if (!travelPopup && !pausePopup && !sheetPopup && ExitButton(button))
             {
                 float inset = ExitInset * nativePixel;
                 if (r.width > 4f * inset && r.height > 4f * inset)
@@ -458,13 +463,16 @@ namespace DFUVR
             }
             key.used = true;
 
-            // The travel window's keys stand as high as its platforms (Panel3D.Travel)
-            float full = Surface3D.ButtonHeight + KeyLift;
             // The biography's squares get no margin: the art's edge pixels round them are the chamfer's room
             // and neither do the fast travel window's choice squares (their light frame is)
             bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
+            // Keys in a 3D window's platform stand a chamfer above it (KeyLift); the travel window's Begin and
+            // Exit stand on the plate, like any button
+            float lift = sheetPopup ? SheetKeyLift(button) : travelPopup && !toggle ? 0f : KeyLift;
+            float full = Surface3D.ButtonHeight + lift;
             // The key fills its well exactly: no gap round it, and no chamfer at the plate (TightWells)
             AddWell(topLeft, bottomRight, 0f, true, true);
+            if (lift <= 0f && KeyLift > 0f) unliftedWells.Add(wells[wells.Count - 1]);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
             // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
             float rest = toggle && TravelPopupPatch.IsOn(button) ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;

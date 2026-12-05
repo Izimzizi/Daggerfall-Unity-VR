@@ -40,6 +40,8 @@ namespace DFUVR
             public Texture2D flat, colours;
             public Color32[] original;
             public bool[] text;
+            // Rects whose yellows aren't writing (a gold button, a painting)
+            public RectInt[] plain;
             bool failed;
 
             public FlatPicture(string img, int width, int height, RectInt[] areas, int[] rings, int[] sources = null)
@@ -105,6 +107,9 @@ namespace DFUVR
                         Color32 c = original[at(x, y)];
                         // The yellows and golds (palette 144-155: REST00I0's title has a 155), not the greys
                         text[x + y * width] = c.a > 0 && c.r >= 90 && c.g >= 70 && c.b <= 110 && c.r - c.b >= 80;
+                        if (plain != null)
+                            foreach (RectInt r in plain)
+                                if (InArt(r, x, y)) text[x + y * width] = false;
                     }
 
                 int[] owner = new int[n];
@@ -126,9 +131,9 @@ namespace DFUVR
                         int ring = rings[a];
                         bool inRing = x - r.xMin < ring || r.xMax - 1 - x < ring || y - r.yMin < ring || r.yMax - 1 - y < ring;
                         Color32 c = original[at(x, y)];
-                        fill[i] = inRing || text[i];
+                        fill[i] = (inRing && !KeepShading) || text[i];
                         bool shadowed = NearText(x, y, 1) || (c.r + c.g + c.b < 200 && NearText(x, y, 2));
-                        if (!fill[i] && !shadowed) { clean[i] = true; cleanLists[a].Add(i); }
+                        if (!fill[i] && !inRing && !shadowed) { clean[i] = true; cleanLists[a].Add(i); }
                     }
 
                 const int Block = 4;
