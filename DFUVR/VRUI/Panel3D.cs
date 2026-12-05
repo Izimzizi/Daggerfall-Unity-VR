@@ -46,8 +46,8 @@ namespace DFUVR
             public float height = KeyHeight;
             public bool touched;
             public bool used;
-            // A shrunk key's stone floor, hiding the button's picture round it in its well
-            public Mesh floor;
+            // A framed button's frame round it, its well's slope and (sinking whole) the groove's floor (ExitFrame)
+            public Mesh frame, slope, groove;
         }
 
         MeshRenderer panelRenderer;
@@ -58,13 +58,20 @@ namespace DFUVR
         readonly List<Button> found = new List<Button>();
         // DFU's scroll bars: each track sunk in a well, its thumb a key standing out of it
         readonly Dictionary<VerticalScrollBar, Key> thumbs = new Dictionary<VerticalScrollBar, Key>();
+        readonly Dictionary<VerticalScrollBar, Key> tracks = new Dictionary<VerticalScrollBar, Key>();
         readonly List<VerticalScrollBar> scrollBars = new List<VerticalScrollBar>();
         readonly List<VerticalScrollBar> staleBars = new List<VerticalScrollBar>();
         // The top window, and where to find its Exit button (ExitButton)
         UserInterfaceWindow currentWindow;
         static readonly Dictionary<Type, FieldInfo> exitFields = new Dictionary<Type, FieldInfo>(), exitRectFields = new Dictionary<Type, FieldInfo>();
-        // How far in an Exit button's key is from its rect on each side, Daggerfall pixels
-        const float ExitInset = 2f;
+        // DFU's gold Exit picture (the inventory's, the character sheet's, the automap's) is a button in a sunken
+        // well inside a raised frame: Daggerfall pixels in from the button's rect, left, top, right, bottom
+        static readonly Vector4 ExitWellInset = new Vector4(3f, 3f, 3f, 3f), ExitButtonInset = new Vector4(4f, 4f, 4f, 4f);
+
+        static Rect Inset(Rect r, Vector4 inset, float pixel)
+        {
+            return Rect.MinMaxRect(r.xMin + inset.x * pixel, r.yMin + inset.y * pixel, r.xMax - inset.z * pixel, r.yMax - inset.w * pixel);
+        }
         readonly List<Button> stale = new List<Button>();
         ItemVoxels items;
         StoneBlock block;
@@ -72,10 +79,10 @@ namespace DFUVR
         readonly List<Rect> wells = new List<Rect>();
         // Wells a key fills (no chamfer at the plate)
         readonly List<Rect> tightWells = new List<Rect>();
-        // Shrunk keys' whole button rects: plain stone on the plate round their wells
-        readonly List<Rect> stoneAreas = new List<Rect>();
         // Scroll thumbs' rects this frame, in the root's space (SurfaceAt)
         readonly List<Rect> thumbRects = new List<Rect>();
+        // Scroll bars' raised tracks this frame (root space), a button's height out
+        readonly List<Rect> trackRects = new List<Rect>();
         // Each well's button (wells without their margin), same order as wells
         readonly List<Rect> wellButtons = new List<Rect>();
 
@@ -102,6 +109,8 @@ namespace DFUVR
             Vector2 at = new Vector2(local.x, local.y);
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
+                if (r.Contains(at)) return ThumbHeight * Var.worldScale;
+            foreach (Rect r in p.trackRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
             foreach (Rect r in p.trackBars)
                 if (r.Contains(at)) return (height + TrackBarTop) * Var.worldScale;
@@ -132,6 +141,8 @@ namespace DFUVR
             Vector2 at = new Vector2(local.x, local.y);
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
+                if (r.Contains(at)) return ThumbHeight * Var.worldScale;
+            foreach (Rect r in p.trackRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
             // A pause menu slider's track: its bar's top, or its recess's floor
             foreach (Rect r in p.trackBars)
@@ -228,6 +239,7 @@ namespace DFUVR
         void LateUpdate()
         {
             ItemVoxels.Hidden.Clear();
+            SpellIconGrounds.Clear();
             Texture texture = panelRenderer != null && panelRenderer.sharedMaterial != null ? panelRenderer.sharedMaterial.mainTexture : null;
             DaggerfallUI ui = VRUIInput.TrackedUI;
             UserInterfaceWindow window = ui != null && ui.UserInterfaceManager != null ? ui.UserInterfaceManager.TopWindow as UserInterfaceWindow : null;
@@ -235,6 +247,7 @@ namespace DFUVR
                 Screen.width > 0 && Screen.height > 0;
             if (root.gameObject.activeSelf != active)
                 root.gameObject.SetActive(active);
+            Shown = active;
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
             raised.Clear();
             platformHoles.Clear();
@@ -243,7 +256,7 @@ namespace DFUVR
                 UpdateTravel(null);
                 UpdateRest(null);
                 UpdatePause(null);
-                UpdateSheet(null);
+                UpdatePicture(null);
                 return;
             }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
@@ -253,6 +266,7 @@ namespace DFUVR
             if (Mathf.Abs(root.localScale.x - Var.worldScale) > 1e-5f)
                 root.localScale = Vector3.one * Var.worldScale;
             keyMaterial.mainTexture = texture;
+            UpdateToolTip();
 
             // Item slots stay flat, in wells; their items stand out as voxels instead
             // The dungeon/interior automap and the exterior one share the same art and Exit button
@@ -262,8 +276,7 @@ namespace DFUVR
             travelPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp;
             restPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallRestWindow && PrepareRestArt();
             pausePopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallPauseOptionsWindow && PreparePauseArt() && PausePanel(window) != null;
-            sheetPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallCharacterSheetWindow && PrepareSheetArt();
-            if (sheetPopup) SheetButtons(window);
+            picturePopup = PictureButtons(window);
             items.Begin(window);
             currentWindow = window;
             found.Clear();
@@ -273,13 +286,14 @@ namespace DFUVR
             tightWells.Clear();
             wellButtons.Clear();
             thumbRects.Clear();
-            stoneAreas.Clear();
+            trackRects.Clear();
             recesses.Clear();
             trackRecesses.Clear();
             trackBars.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Key key in thumbs.Values) key.used = false;
+            foreach (Key key in tracks.Values) key.used = false;
             foreach (VerticalScrollBar bar in scrollBars)
                 UpdateScrollBar(bar, texture);
             foreach (Button button in found)
@@ -287,11 +301,13 @@ namespace DFUVR
                 if (items.FlatButtons.Contains(button))
                     SlotWell(button);
                 else if (pausePopup && PauseTrackWell(button)) { }
+                else if (PictureFlat(button)) { }
                 else
                     UpdateKey(button, texture);
                 if (biography && BiographyAnswerPatch.IsAnswer(button))
                     BiographyRecess(button);
             }
+            PictureHoles(window);
             UpdateSlab(texture);
             items.Update(ToRoot);
             stale.Clear();
@@ -305,7 +321,7 @@ namespace DFUVR
             UpdateTravel(travelPopup ? window : null);
             UpdateRest(restPopup ? window : null);
             UpdatePause(pausePopup ? window : null);
-            UpdateSheet(sheetPopup ? window : null);
+            UpdatePicture(picturePopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -314,6 +330,14 @@ namespace DFUVR
                 staleBars.Add(pair.Key);
             }
             foreach (VerticalScrollBar bar in staleBars) thumbs.Remove(bar);
+            staleBars.Clear();
+            foreach (KeyValuePair<VerticalScrollBar, Key> pair in tracks)
+            {
+                if (pair.Value.used) continue;
+                if (pair.Value.go != null) Destroy(pair.Value.go);
+                staleBars.Add(pair.Key);
+            }
+            foreach (VerticalScrollBar bar in staleBars) tracks.Remove(bar);
         }
 
         void Collect(Panel panel)
@@ -358,6 +382,12 @@ namespace DFUVR
                 Rect square = BiographyArt(button, BiographyAnswerPatch.SquareLeft(button), 12f, 1f, 21f);
                 r = square;
             }
+            // The travel window's Begin and Exit: their whole painted frame
+            if (travelPopup)
+            {
+                Rect? frame = TravelKeyRect(button);
+                if (frame.HasValue) r = frame.Value;
+            }
             return r;
         }
 
@@ -371,7 +401,7 @@ namespace DFUVR
             return new Rect(left, r.yMin + top * px, width * px, height * px);
         }
 
-        bool automap, biography, travelPopup, restPopup, pausePopup, sheetPopup;
+        bool automap, biography, travelPopup, restPopup, pausePopup, picturePopup;
         // A switched-on choice's square in the fast travel window (TravelPopupPatch) rests this share of the way down
         const float ToggleOnDepth = 0.5f;
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
@@ -426,32 +456,16 @@ namespace DFUVR
             float windowArea = crop.width * Screen.width * crop.height * Screen.height;
             if (r.width * r.height > MaxAreaFraction * windowArea) return;
 
-            // A scroll arrow (a button just above or below a scroll bar) is raised only as wide as the bar's
-            // channel, like its thumb, a pixel shorter at each end, and an Exit button ExitInset in on each
-            // side, each in a well of its own: the whole picture is shrunk onto the smaller key (not cut), and
-            // the well's floor round it is stone
-            Rect keyRect = r;
-            Rect channel;
-            bool shrunk = ScrollArrowChannel(r, nativePixel, out channel);
-            if (shrunk)
-                keyRect = Rect.MinMaxRect(Mathf.Max(r.xMin, channel.xMin), r.yMin + nativePixel, Mathf.Min(r.xMax, channel.xMax), r.yMax - nativePixel);
-            // The fast travel window's Exit is fitted to its picture exactly (TravelPopupPatch), so it isn't shrunk
-            else if (!travelPopup && !pausePopup && !sheetPopup && ExitButton(button))
-            {
-                float inset = ExitInset * nativePixel;
-                if (r.width > 4f * inset && r.height > 4f * inset)
-                {
-                    keyRect = Rect.MinMaxRect(r.xMin + inset, r.yMin + inset, r.xMax - inset, r.yMax - inset);
-                    shrunk = true;
-                }
-            }
+            // A framed button (an Exit, the travel window's Begin) is built as it's painted: its frame, its well
+            // sloping down over the painted pixel round it, and the button inside (ExitFrame)
+            Rect well, inner;
+            bool framed = FramedParts(button, r, nativePixel, out well, out inner);
+            Rect keyRect = framed ? inner : r;
 
-            Vector3 topLeft, bottomRight, pictureTopLeft, pictureBottomRight;
+            Vector3 topLeft, bottomRight;
             Vector2 uvTopLeft, uvBottomRight, uv;
-            if (!ToRoot(keyRect.xMin, keyRect.yMin, out topLeft, out uv) | !ToRoot(keyRect.xMax, keyRect.yMax, out bottomRight, out uv))
+            if (!ToRoot(keyRect.xMin, keyRect.yMin, out topLeft, out uvTopLeft) | !ToRoot(keyRect.xMax, keyRect.yMax, out bottomRight, out uvBottomRight))
                 return;
-            ToRoot(r.xMin, r.yMin, out pictureTopLeft, out uvTopLeft);
-            ToRoot(r.xMax, r.yMax, out pictureBottomRight, out uvBottomRight);
 
             Key key;
             if (!keys.TryGetValue(button, out key))
@@ -468,10 +482,19 @@ namespace DFUVR
             bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
             // Keys in a 3D window's platform stand a chamfer above it (KeyLift); the travel window's Begin and
             // Exit stand on the plate, like any button
-            float lift = sheetPopup ? SheetKeyLift(button) : travelPopup && !toggle ? 0f : KeyLift;
+            float lift = picturePopup ? PictureKeyLift(button) : travelPopup && !toggle ? 0f : KeyLift;
             float full = Surface3D.ButtonHeight + lift;
-            // The key fills its well exactly: no gap round it, and no chamfer at the plate (TightWells)
-            AddWell(topLeft, bottomRight, 0f, true, true);
+            // The key fills its well exactly: no gap round it, and no chamfer at the plate (TightWells). A framed
+            // button sinks whole, so its well is round the frame
+            if (framed)
+            {
+                Vector3 outerA, outerB;
+                ToRoot(r.xMin, r.yMin, out outerA, out uv);
+                ToRoot(r.xMax, r.yMax, out outerB, out uv);
+                AddWell(outerA, outerB, 0f, true, true);
+            }
+            else
+                AddWell(topLeft, bottomRight, 0f, true, true);
             if (lift <= 0f && KeyLift > 0f) unliftedWells.Add(wells[wells.Count - 1]);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
             // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
@@ -499,47 +522,77 @@ namespace DFUVR
             }
 
             BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
-            if (shrunk)
-            {
-                // The stone reaches a Daggerfall pixel past the button's rect: the UI texture's edge pixels
-                // round it still carry its colour (filtering, and rects that don't fall on texture pixels),
-                // and showed as red specks along the well's rim
-                Vector3 stoneTopLeft, stoneBottomRight;
-                ToRoot(r.xMin - nativePixel, r.yMin - nativePixel, out stoneTopLeft, out uv);
-                ToRoot(r.xMax + nativePixel, r.yMax + nativePixel, out stoneBottomRight, out uv);
-                Floor(key, true, stoneTopLeft, stoneBottomRight);
-                stoneAreas.Add(Rect.MinMaxRect(Mathf.Min(stoneTopLeft.x, stoneBottomRight.x), Mathf.Min(stoneTopLeft.y, stoneBottomRight.y),
-                    Mathf.Max(stoneTopLeft.x, stoneBottomRight.x), Mathf.Max(stoneTopLeft.y, stoneBottomRight.y)));
-            }
-            else
-                Floor(key, false, pictureTopLeft, pictureBottomRight);
+            ExitFrame(key, framed, r, well, inner, nativePixel, full);
         }
 
-        // Stone over a shrunk key's whole button rect, just in front of the panel's face (under the key, in
-        // its well), so none of the button's picture shows round the key
-        void Floor(Key key, bool show, Vector3 topLeft, Vector3 bottomRight)
+        static float ExitFrameHeight { get { return Surface3D.ButtonChamfer; } }
+
+        // A framed button's well and the button inside it (layout pixels): a picture window's framed piece, the
+        // travel window's Begin and Exit, or any other window's gold Exit (ExitWellInset, ExitButtonInset)
+        bool FramedParts(Button button, Rect r, float nativePixel, out Rect well, out Rect inner)
+        {
+            if (picturePopup) return PictureFramed(button, out well, out inner);
+            if (travelPopup) return TravelFramed(button, out well, out inner);
+            well = inner = new Rect();
+            if (pausePopup || !ExitButton(button) || r.width <= 12f * nativePixel || r.height <= 12f * nativePixel) return false;
+            well = Inset(r, ExitWellInset, nativePixel);
+            inner = Inset(r, ExitButtonInset, nativePixel);
+            return true;
+        }
+
+        // A framed button's frame (over its whole rect, outer) and its well, round the key (the button inside):
+        // the frame's top level with the key's, a chamfer a Daggerfall pixel wide, the well sloping down to the
+        // groove's floor, a key's chamfer lower. Frame and groove are a block from the panel's face, in the key's
+        // well, carried down with the key: the whole button sinks
+        void ExitFrame(Key key, bool show, Rect outer, Rect well, Rect inner, float pixel, float full)
         {
             if (!show)
             {
-                if (key.floor != null) key.floor.Clear();
+                if (key.frame != null) { key.frame.Clear(); key.slope.Clear(); key.groove.Clear(); }
                 return;
             }
-            if (key.floor == null)
+            if (key.frame == null)
             {
-                GameObject go = NewMeshObject("Key Floor", StoneBlock.FaceStone, out key.floor);
-                go.transform.SetParent(key.go.transform, false);
+                GameObject frame = NewMeshObject("Exit Frame", keyMaterial, out key.frame);
+                frame.GetComponent<MeshRenderer>().sharedMaterials = new[] { keyLightSides, keyDarkSides, keyMaterial };
+                frame.transform.SetParent(key.go.transform, false);
+                NewMeshObject("Exit Well", keyMaterial, out key.slope).transform.SetParent(key.go.transform, false);
+                GameObject groove = NewMeshObject("Exit Groove", keyMaterial, out key.groove);
+                groove.GetComponent<MeshRenderer>().sharedMaterials = new[] { keyLightSides, keyDarkSides, keyMaterial };
+                groove.transform.SetParent(key.go.transform, false);
             }
-            float z = topLeft.z - 0.0002f;
-            float slabWidth = StonePixelsWide * StonePixel, slabHeight = StonePixelsHigh * StonePixel;
-            Vector3 a = new Vector3(topLeft.x, bottomRight.y, z), b = new Vector3(bottomRight.x, bottomRight.y, z);
-            Vector3 c = new Vector3(bottomRight.x, topLeft.y, z), d = new Vector3(topLeft.x, topLeft.y, z);
-            key.floor.vertices = new[] { a, b, c, d };
-            key.floor.uv = new[] { StoneUV(a.x, a.y, slabWidth, slabHeight), StoneUV(b.x, b.y, slabWidth, slabHeight),
-                StoneUV(c.x, c.y, slabWidth, slabHeight), StoneUV(d.x, d.y, slabWidth, slabHeight) };
-            // Facing the viewer (-Z)
-            bool facing = Vector3.Cross(b - a, c - a).z < 0f;
-            key.floor.triangles = facing ? new[] { 0, 1, 2, 0, 2, 3 } : new[] { 0, 2, 1, 0, 3, 2 };
-            key.floor.RecalculateBounds();
+            Vector3 a, b, ha, hb, ia, ib, pe;
+            Vector2 uvA, uvB, uv;
+            if (!ToRoot(outer.xMin, outer.yMin, out a, out uvA) | !ToRoot(outer.xMax, outer.yMax, out b, out uvB))
+            {
+                key.frame.Clear();
+                key.slope.Clear();
+                key.groove.Clear();
+                return;
+            }
+            ToRoot(well.xMin, well.yMin, out ha, out uv);
+            ToRoot(well.xMax, well.yMax, out hb, out uv);
+            ToRoot(outer.xMin + pixel, outer.yMin + pixel, out pe, out uv);
+            float px = Mathf.Abs(pe.x - a.x), py = Mathf.Abs(pe.y - a.y);
+            Rect hole = Rect.MinMaxRect(Mathf.Min(ha.x, hb.x), Mathf.Min(ha.y, hb.y), Mathf.Max(ha.x, hb.x), Mathf.Max(ha.y, hb.y));
+            float face = a.z, top = face - full;
+            float chamfer = Mathf.Min(px, ExitFrameHeight * 0.8f);
+            // From the face, with the groove's floor a ring between the well's edge and the button
+            BuildPlatform(key.frame, a, b, uvA, uvB, hole, face, full, chamfer);
+            ToRoot(inner.xMin, inner.yMin, out ia, out uv);
+            ToRoot(inner.xMax, inner.yMax, out ib, out uv);
+            Vector2 uvHa, uvHb;
+            ToRoot(well.xMin, well.yMin, out ha, out uvHa);
+            ToRoot(well.xMax, well.yMax, out hb, out uvHb);
+            Rect button = Rect.MinMaxRect(Mathf.Min(ia.x, ib.x), Mathf.Min(ia.y, ib.y), Mathf.Max(ia.x, ib.x), Mathf.Max(ia.y, ib.y));
+            BuildPlatform(key.groove, ha, hb, uvHa, uvHb, button, face, full - ExitFrameHeight, 0f);
+            BuildRecesses(key.slope, new List<Rect> { hole }, a, b, uvA, uvB, top, ExitFrameHeight, px, py, false);
+            // Carried down as far as the key is pressed
+            float sunk = full - key.height;
+            Vector3 down = new Vector3(0f, 0f, sunk);
+            foreach (Transform child in key.go.transform)
+                if (child.name == "Exit Frame" || child.name == "Exit Well" || child.name == "Exit Groove")
+                    child.localPosition = down;
         }
 
         // The window's exitButton, or (the inventory keeps no such field) the button placed at its exitButtonRect
@@ -566,54 +619,50 @@ namespace DFUVR
             return field;
         }
 
-        // The channel of the scroll bar a button sits just above or below (about as wide as it): a scroll arrow
-        bool ScrollArrowChannel(Rect r, float pixel, out Rect channel)
-        {
-            foreach (VerticalScrollBar bar in scrollBars)
-            {
-                Rect b = bar.Rectangle;
-                float overlap = Mathf.Min(r.xMax, b.xMax) - Mathf.Max(r.xMin, b.xMin);
-                if (overlap < 0.6f * b.width || r.width > b.width + 4f * pixel) continue;
-                float gap = Mathf.Max(b.yMin - r.yMax, r.yMin - b.yMax);
-                if (gap >= 3f * pixel) continue;
-                channel = Channel(bar, pixel);
-                return true;
-            }
-            channel = default(Rect);
-            return false;
-        }
-
-        // The part of a scroll bar inside its track's drawn bevel. The inventory's lists (ItemListScroller)
-        // already put their bar inside it; other windows' bars (the spellbook's, the lists') cover the bevel,
-        // so theirs is a Daggerfall pixel narrower on each side.
-        // The list pickers' (class list's) bar sits inside a wider golden track, bevel and all outside it: its
-        // well is the whole bar, so DFU's thumb drawing (the bar's full width) doesn't show past it
+        // A scroll bar's painted track, bevel and all (layout pixels): DFU's bar sits inside it, a Daggerfall pixel
+        // in on each side (the spellbook's), or 1, 2, 2 and 1 in from the left, top, right and bottom (the
+        // inventory's lists, ItemListScroller). The list pickers' (class list's) bar sits inside a wider golden
+        // track: its track is the bar itself
         static bool fullWidthBars;
 
-        static Rect Channel(VerticalScrollBar bar, float pixel)
+        static Rect TrackRect(VerticalScrollBar bar, float pixel)
         {
             Rect r = bar.Rectangle;
-            if (!(bar.Parent is ItemListScroller) && !fullWidthBars && r.width > 3f * pixel)
-                r = Rect.MinMaxRect(r.xMin + pixel, r.yMin, r.xMax - pixel, r.yMax);
-            return r;
+            if (fullWidthBars) return r;
+            if (bar.Parent is ItemListScroller)
+                return Rect.MinMaxRect(r.xMin - pixel, r.yMin - 2f * pixel, r.xMax + 2f * pixel, r.yMax + pixel);
+            return Rect.MinMaxRect(r.xMin - pixel, r.yMin - pixel, r.xMax + pixel, r.yMax + pixel);
         }
 
-        // A scroll bar's track is a well (its housing, sunk to the panel's face) and its thumb, where DFU
-        // draws it (VerticalScrollBar.DrawScrollBar: as wide as the bar, displayUnits/totalUnits of its height
-        // but at least 10 pixels, moved down by scrollIndex), a key as high as the buttons. Dragging it is
-        // still DFU's own, through the laser.
+        // A scroll bar is raised like its picture: the painted track (TrackRect, its painted bevel the chamfer)
+        // stands as high as a button, not pressed, in a hole in the plate its size; the thumb, where DFU draws it
+        // (VerticalScrollBar.DrawScrollBar: the bar's width, displayUnits/totalUnits of its height but at least
+        // 10 pixels, moved down by scrollIndex), stands a chamfer higher on it (ThumbHeight).
+        // Dragging it is still DFU's own.
+        public static float ThumbHeight { get { return Surface3D.ButtonHeight + Surface3D.ButtonChamfer; } }
+
         void UpdateScrollBar(VerticalScrollBar bar, Texture texture)
         {
             Rect r = bar.Rectangle;
+            Rect trackRect = TrackRect(bar, PanelGrab.Crop.height * Screen.height / NativeHeight);
             Vector3 topLeft, bottomRight;
             Vector2 uvTopLeft, uvBottomRight;
-            // The well stops inside the track's drawn bevel, which stays up on the plate (Channel)
-            Rect w = Channel(bar, PanelGrab.Crop.height * Screen.height / NativeHeight);
-            if (!ToRoot(w.xMin, w.yMin, out topLeft, out uvTopLeft) | !ToRoot(w.xMax, w.yMax, out bottomRight, out uvBottomRight))
+            if (!ToRoot(trackRect.xMin, trackRect.yMin, out topLeft, out uvTopLeft) | !ToRoot(trackRect.xMax, trackRect.yMax, out bottomRight, out uvBottomRight))
                 return;
-            AddWell(topLeft, bottomRight, 0f, false);
-            r.xMin = w.xMin;
-            r.xMax = w.xMax;
+            AddWell(topLeft, bottomRight, 0f, false, true);
+            Key track;
+            if (!tracks.TryGetValue(bar, out track))
+            {
+                track = new Key();
+                track.go = NewMeshObject("Scroll Track", keyMaterial, out track.mesh);
+                track.go.GetComponent<MeshRenderer>().sharedMaterials = new[] { keyLightSides, keyDarkSides, keyMaterial };
+                tracks[bar] = track;
+            }
+            track.used = true;
+            track.height = Surface3D.ButtonHeight;
+            trackRects.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x), Mathf.Min(topLeft.y, bottomRight.y),
+                Mathf.Max(topLeft.x, bottomRight.x), Mathf.Max(topLeft.y, bottomRight.y)));
+            BuildKey(track, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
 
             int total = bar.TotalUnits, shown = bar.DisplayUnits;
             if (total <= shown) return;
@@ -632,7 +681,7 @@ namespace DFUVR
                 thumbs[bar] = key;
             }
             key.used = true;
-            key.height = Surface3D.ButtonHeight;
+            key.height = ThumbHeight;
             thumbRects.Add(Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x), Mathf.Min(topLeft.y, bottomRight.y),
                 Mathf.Max(topLeft.x, bottomRight.x), Mathf.Max(topLeft.y, bottomRight.y)));
             BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
@@ -743,13 +792,14 @@ namespace DFUVR
             float v0 = topLeft.y <= bottomRight.y ? uvTopLeft.y : uvBottomRight.y, v1 = topLeft.y <= bottomRight.y ? uvBottomRight.y : uvTopLeft.y;
             faceMaterial.mainTexture = texture;
             block.FaceMaterial = faceMaterial;
-            block.StoneAreas = stoneAreas;
             block.Recesses = recesses;
             block.RecessDepth = BiographyRecessDepth;
             block.RecessChamfer = recessChamfer;
             Vector3 position = block.transform.localPosition;
             if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
             block.TightWells = tightWells;
+            block.Holes = picHoles;
+            block.GlassMaterial = GlassMaterial;
             block.SetSurface(new Rect(x0, y0, x1 - x0, y1 - y0), true, Surface3D.SlabDepth, Surface3D.SlabDepth, 1f, wells, new Rect(u0, v0, u1 - u0, v1 - v0));
         }
 

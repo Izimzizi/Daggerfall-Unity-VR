@@ -51,6 +51,43 @@ namespace DFUVR
         };
         const int CellSize = 10, CellSquareInset = 2, CellSquareSize = 6;
         static readonly RectInt TravelBeginArt = new RectInt(171, 66, 52, 14), TravelExitArt = new RectInt(171, 81, 52, 14);
+        // Begin and Exit are each painted as a button in a sunken well inside a raised frame: their keys are the
+        // whole frame (TravelKeyRect), built with the well and button (TravelFramed, Panel3D.ExitFrame)
+        static readonly RectInt[] TravelFrames = { new RectInt(171, 66, 52, 15), new RectInt(171, 81, 52, 15) };
+        static readonly RectInt[] TravelWells = { new RectInt(173, 68, 48, 11), new RectInt(173, 83, 48, 11) };
+        static readonly RectInt[] TravelButtons = { new RectInt(174, 69, 46, 9), new RectInt(174, 84, 46, 9) };
+
+        // 0 for Begin, 1 for Exit, else -1
+        int TravelFramedIndex(Button button)
+        {
+            if (travelWindow == null || travelPanel == null) return -1;
+            if (travelBeginField != null && ReferenceEquals(travelBeginField.GetValue(travelWindow), button)) return 0;
+            if (travelExitField != null && ReferenceEquals(travelExitField.GetValue(travelWindow), button)) return 1;
+            return -1;
+        }
+
+        Rect TravelArt(RectInt art)
+        {
+            Rect panel = travelPanel.Rectangle;
+            return ArtRect(panel, panel.width / ArtWidth, panel.height / ArtHeight, art);
+        }
+
+        // Begin's or Exit's key: its whole frame (layout pixels), else null
+        Rect? TravelKeyRect(Button button)
+        {
+            int i = TravelFramedIndex(button);
+            return i < 0 ? (Rect?)null : TravelArt(TravelFrames[i]);
+        }
+
+        bool TravelFramed(Button button, out Rect well, out Rect inner)
+        {
+            well = inner = new Rect();
+            int i = travelPopup ? TravelFramedIndex(button) : -1;
+            if (i < 0) return false;
+            well = TravelArt(TravelWells[i]);
+            inner = TravelArt(TravelButtons[i]);
+            return true;
+        }
         // The text's main yellow (palette 146)
         static readonly Color32 TravelYellow = new Color32(226, 220, 0, 255);
 
@@ -104,7 +141,7 @@ namespace DFUVR
         // The lift of the key in a well at a point (root space)
         float WellLift(Vector2 at)
         {
-            if (sheetPopup) return sheetLiftArea.Contains(at) ? SheetPlatformHeight : 0f;
+            if (picturePopup) return picLiftArea.Contains(at) ? PicturePlatformHeight : 0f;
             foreach (Rect r in unliftedWells)
                 if (r.Contains(at)) return 0f;
             return KeyLift;
@@ -383,9 +420,11 @@ namespace DFUVR
         }
 
         // A platform (layout rect), raised off the plate with a chamfered edge a picture pixel wide; with a hole
-        // (the cells, round their toggle's square) its inner sides go down to the plate
-        void TravelPlatform(int index, Rect outer, Rect hole, float back)
+        // (the cells, round their toggle's square) its inner sides go down to the plate. Gives the hole in the
+        // root's space
+        Rect TravelPlatform(int index, Rect outer, Rect hole, float back)
         {
+            float height = PlatformHeight;
             while (travelPlatforms.Count <= index)
             {
                 Key added = new Key();
@@ -399,13 +438,13 @@ namespace DFUVR
             if (!ToRoot(outer.xMin, outer.yMin, out a, out uvA) | !ToRoot(outer.xMax, outer.yMax, out b, out uvB))
             {
                 key.mesh.Clear();
-                return;
+                return Rect.zero;
             }
             raised.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
             // The bevel was a picture pixel wide
             Vector3 pixelEnd;
             ToRoot(outer.xMin + travelPanel.Rectangle.width / ArtWidth, outer.yMin, out pixelEnd, out uv);
-            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), PlatformHeight * 0.8f);
+            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), height * 0.8f);
 
             Rect holeRoot = Rect.zero;
             if (hole.width > 0f)
@@ -415,7 +454,8 @@ namespace DFUVR
                 ToRoot(hole.xMax, hole.yMax, out hb, out uv);
                 holeRoot = Rect.MinMaxRect(Mathf.Min(ha.x, hb.x), Mathf.Min(ha.y, hb.y), Mathf.Max(ha.x, hb.x), Mathf.Max(ha.y, hb.y));
             }
-            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, PlatformHeight, chamfer);
+            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, height, chamfer);
+            return holeRoot;
         }
 
         // A raised box with chamfered front edges and, optionally, a straight-sided hole: submesh 0 lit stone

@@ -38,10 +38,18 @@ namespace DFUVR
             // The flattened picture, the original's colours in VoxelBuilder's bands, the original (bottom row
             // first), and which pixels are text (x + y * width, y down)
             public Texture2D flat, colours;
+            // With fillGaps, the picture with its gaps left see-through (glass, Panel3D.PictureHoles), and those gaps as
+            // rects (art pixels, y down), which the window's block is cut through at
+            public Texture2D glass;
+            public readonly List<RectInt> gaps = new List<RectInt>();
+            // Rects whose gaps stay filled with stone in glass too (keys: a letter's inside)
+            public RectInt[] solid;
             public Color32[] original;
             public bool[] text;
             // Rects whose yellows aren't writing (a gold button, a painting)
             public RectInt[] plain;
+            // Transparent pixels get stone too (from their area's source)
+            public bool fillGaps;
             bool failed;
 
             public FlatPicture(string img, int width, int height, RectInt[] areas, int[] rings, int[] sources = null)
@@ -131,9 +139,9 @@ namespace DFUVR
                         int ring = rings[a];
                         bool inRing = x - r.xMin < ring || r.xMax - 1 - x < ring || y - r.yMin < ring || r.yMax - 1 - y < ring;
                         Color32 c = original[at(x, y)];
-                        fill[i] = (inRing && !KeepShading) || text[i];
+                        fill[i] = (inRing && !KeepShading) || text[i] || (fillGaps && c.a == 0);
                         bool shadowed = NearText(x, y, 1) || (c.r + c.g + c.b < 200 && NearText(x, y, 2));
-                        if (!fill[i] && !inRing && !shadowed) { clean[i] = true; cleanLists[a].Add(i); }
+                        if (!fill[i] && !inRing && !shadowed && c.a > 0) { clean[i] = true; cleanLists[a].Add(i); }
                     }
 
                 const int Block = 4;
@@ -188,7 +196,58 @@ namespace DFUVR
                 texture.Apply(false, false);
                 texture.name = "DFUVR flat " + img;
                 flat = texture;
+                if (fillGaps) glass = MakeGlass(pixels, at);
                 return true;
+            }
+
+            // The picture with its gaps (transparent pixels outside the solid rects) see-through again, and the
+            // gaps as rects: runs of a row merged down while the next row has the same run. Specks under 3 pixels
+            // (inside a letter on a platform) stay stone
+            Texture2D MakeGlass(Color32[] flatPixels, System.Func<int, int, int> at)
+            {
+                Color32[] pixels = (Color32[])flatPixels.Clone();
+                System.Func<int, int, bool> gap = (x, y) =>
+                {
+                    if (original[at(x, y)].a != 0) return false;
+                    if (solid != null)
+                        foreach (RectInt r in solid)
+                            if (InArt(r, x, y)) return false;
+                    return true;
+                };
+                gaps.Clear();
+                var open = new Dictionary<Vector2Int, int>();
+                var runs = new HashSet<Vector2Int>();
+                for (int y = 0; y <= height; y++)
+                {
+                    runs.Clear();
+                    for (int x = 0; y < height && x < width;)
+                    {
+                        if (!gap(x, y)) { x++; continue; }
+                        int start = x;
+                        while (x < width && gap(x, y)) x++;
+                        runs.Add(new Vector2Int(start, x));
+                    }
+                    var next = new Dictionary<Vector2Int, int>();
+                    foreach (Vector2Int run in runs)
+                    {
+                        int top;
+                        next[run] = open.TryGetValue(run, out top) ? top : y;
+                        open.Remove(run);
+                    }
+                    foreach (KeyValuePair<Vector2Int, int> pair in open)
+                        gaps.Add(new RectInt(pair.Key.x, pair.Value, pair.Key.y - pair.Key.x, y - pair.Value));
+                    open = next;
+                }
+                gaps.RemoveAll(r => r.width * r.height < 3);
+                foreach (RectInt r in gaps)
+                    for (int y = r.yMin; y < r.yMax; y++)
+                        for (int x = r.xMin; x < r.xMax; x++)
+                            pixels[at(x, y)] = original[at(x, y)];
+                Texture2D texture = new Texture2D(width, height, TextureFormat.ARGB32, false);
+                texture.SetPixels32(pixels);
+                texture.Apply(false, false);
+                texture.name = "DFUVR glass " + img;
+                return texture;
             }
 
             // A label's colours row by row, like this picture's text in area (its yellows run from light at the

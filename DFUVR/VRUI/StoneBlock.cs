@@ -70,7 +70,7 @@ namespace DFUVR
         }
         // Faces looking up, left, right and down
         static readonly float[] SideBrightness = { 0.8f, 0.68f, 0.45f, 0.34f };
-        const int Up = 1, Left = 2, Right = 3, Down = 4, Face = 5, Plain = 6;
+        const int Up = 1, Left = 2, Right = 3, Down = 4, Face = 5, Plain = 6, Glass = 7;
 
         static Material[] materials;
 
@@ -94,12 +94,15 @@ namespace DFUVR
         // Wells (of those given to Set) that a button fills: no chamfer at the plate, so no gap shows round it
         public List<Rect> TightWells;
         readonly List<Rect> builtTight = new List<Rect>();
+        // Holes right through the block, plate, face and back, with stone walls (a picture's see-through gaps)
+        public List<Rect> Holes;
+        readonly List<Rect> builtHoles = new List<Rect>();
         readonly List<Rect> builtRecesses = new List<Rect>();
         float builtRecessDepth, builtRecessChamfer;
         readonly List<Rect> builtStone = new List<Rect>();
         readonly List<Vector3> vertices = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
-        readonly List<int>[] triangles = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+        readonly List<int>[] triangles = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
         readonly List<float> xs = new List<float>(), ys = new List<float>();
         readonly List<Rect> openings = new List<Rect>();
         readonly List<float> wellChamfers = new List<float>();
@@ -144,13 +147,27 @@ namespace DFUVR
             }
         }
 
+        // What a hole's sides are made of where no stone piece borders it (beside a button's well): glass
+        Material glassMaterial;
+        public Material GlassMaterial
+        {
+            get { return glassMaterial; }
+            set
+            {
+                if (glassMaterial == value) return;
+                glassMaterial = value;
+                UpdateMaterials();
+            }
+        }
+
         void UpdateMaterials()
         {
             Material[] stone = Materials();
-            Material[] all = new Material[7];
+            Material[] all = new Material[8];
             for (int i = 0; i < 5; i++) all[i] = stone[i];
             all[Face] = faceMaterial != null ? faceMaterial : stone[0];
             all[Plain] = FaceStone;
+            all[Glass] = glassMaterial != null ? glassMaterial : stone[0];
             meshRenderer.sharedMaterials = all;
         }
 
@@ -216,7 +233,31 @@ namespace DFUVR
             same &= tightCount == builtTight.Count;
             for (int i = 0; same && i < tightCount; i++)
                 same = TightWells[i] == builtTight[i];
+            int holeCount = Holes != null ? Holes.Count : 0;
+            same &= holeCount == rawHoles.Count;
+            for (int i = 0; same && i < holeCount; i++)
+                same = Holes[i] == rawHoles[i];
             if (same) return;
+            rawHoles.Clear();
+            if (Holes != null) rawHoles.AddRange(Holes);
+            builtHoles.Clear();
+            // A hole ending within EdgeSnap of the block's edge reaches it (the holes and the block's rect are
+            // worked out along different paths, so their edges can differ by rounding)
+            int[] atEdge = new int[4];
+            if (Holes != null)
+                foreach (Rect h in Holes)
+                {
+                    float hx0 = h.xMin, hx1 = h.xMax, hy0 = h.yMin, hy1 = h.yMax;
+                    if (Mathf.Abs(hx0 - r.xMin) < EdgeSnap) { hx0 = r.xMin; atEdge[0]++; }
+                    if (Mathf.Abs(hx1 - r.xMax) < EdgeSnap) { hx1 = r.xMax; atEdge[1]++; }
+                    if (Mathf.Abs(hy0 - r.yMin) < EdgeSnap) { hy0 = r.yMin; atEdge[2]++; }
+                    if (Mathf.Abs(hy1 - r.yMax) < EdgeSnap) { hy1 = r.yMax; atEdge[3]++; }
+                    builtHoles.Add(Rect.MinMaxRect(hx0, hy0, hx1, hy1));
+                }
+            if (builtHoles.Count > 0)
+                Plugin.LoggerInstance.LogInfo(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "Glass holes: {0} in block {1:F4}..{2:F4} x {3:F4}..{4:F4}; at edges left {5}, right {6}, bottom {7}, top {8}",
+                    builtHoles.Count, r.xMin, r.xMax, r.yMin, r.yMax, atEdge[0], atEdge[1], atEdge[2], atEdge[3]));
             builtTight.Clear();
             if (TightWells != null) builtTight.AddRange(TightWells);
             builtRecesses.Clear();
@@ -233,6 +274,13 @@ namespace DFUVR
             faceUV = uvRect;
             builtWells.Clear();
             if (wells != null) builtWells.AddRange(wells);
+            // Wells touching a hole hold a button standing in the glass, on a column of stone from the panel's
+            // face to the back
+            glassWells.Clear();
+            foreach (Rect w in builtWells)
+                foreach (Rect h in builtHoles)
+                    if (w.xMin <= h.xMax + 1e-5f && h.xMin <= w.xMax + 1e-5f && w.yMin <= h.yMax + 1e-5f && h.yMin <= w.yMax + 1e-5f)
+                    { glassWells.Add(w); break; }
 
             vertices.Clear(); uvs.Clear();
             foreach (List<int> list in triangles) list.Clear();
@@ -244,31 +292,19 @@ namespace DFUVR
             float d = back - front;
 
             // The back, then the four outer sides; each side's stone continues from the back's edge
-            Quad(new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x0, y1, back), Vector3.forward,
-                UV(x0, y0), UV(x1, y0), UV(x1, y1), UV(x0, y1));
-            Quad(new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x0, y1, front), Vector3.up,
-                UV(x0, y1), UV(x1, y1), UV(x1, y1 - d), UV(x0, y1 - d));
-            Quad(new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y0, front), new Vector3(x0, y0, front), Vector3.down,
-                UV(x0, y0), UV(x1, y0), UV(x1, y0 + d), UV(x0, y0 + d));
-            Quad(new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, front), new Vector3(x0, y0, front), Vector3.left,
-                UV(x0, y0), UV(x0, y1), UV(x0 + d, y1), UV(x0 + d, y0));
-            Quad(new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x1, y0, front), Vector3.right,
-                UV(x1, y0), UV(x1, y1), UV(x1 - d, y1), UV(x1 - d, y0));
+            if (builtHoles.Count == 0)
+                Quad(new Vector3(x0, y0, back), new Vector3(x1, y0, back), new Vector3(x1, y1, back), new Vector3(x0, y1, back), Vector3.forward,
+                    UV(x0, y0), UV(x1, y0), UV(x1, y1), UV(x0, y1));
+            else
+                BuildBack(x0, x1, y0, y1, back);
+            float z = raise > 0f ? -raise : 0f;
+            OuterSide(new Vector2(x0, y1), new Vector2(x1, y1), new Vector2(0f, -1f), Vector3.up, front, back, z, rim, x0, x1);
+            OuterSide(new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(0f, 1f), Vector3.down, front, back, z, rim, x0, x1);
+            OuterSide(new Vector2(x0, y0), new Vector2(x0, y1), new Vector2(1f, 0f), Vector3.left, front, back, z, rim, y0, y1);
+            OuterSide(new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(-1f, 0f), Vector3.right, front, back, z, rim, y0, y1);
 
             if (raise > 0f)
             {
-                float z = -raise;
-                if (rim > 0f)
-                {
-                    Quad(new Vector3(x0, y1, front), new Vector3(x1, y1, front), new Vector3(x1 - rim, y1 - rim, z), new Vector3(x0 + rim, y1 - rim, z), new Vector3(0f, 1f, -1f),
-                        UV(x0, y1), UV(x1, y1), UV(x1 - rim, y1 - rim), UV(x0 + rim, y1 - rim));
-                    Quad(new Vector3(x0, y0, front), new Vector3(x1, y0, front), new Vector3(x1 - rim, y0 + rim, z), new Vector3(x0 + rim, y0 + rim, z), new Vector3(0f, -1f, -1f),
-                        UV(x0, y0), UV(x1, y0), UV(x1 - rim, y0 + rim), UV(x0 + rim, y0 + rim));
-                    Quad(new Vector3(x0, y0, front), new Vector3(x0, y1, front), new Vector3(x0 + rim, y1 - rim, z), new Vector3(x0 + rim, y0 + rim, z), new Vector3(-1f, 0f, -1f),
-                        UV(x0, y0), UV(x0, y1), UV(x0 + rim, y1 - rim), UV(x0 + rim, y0 + rim));
-                    Quad(new Vector3(x1, y0, front), new Vector3(x1, y1, front), new Vector3(x1 - rim, y1 - rim, z), new Vector3(x1 - rim, y0 + rim, z), new Vector3(1f, 0f, -1f),
-                        UV(x1, y0), UV(x1, y1), UV(x1 - rim, y1 - rim), UV(x1 - rim, y0 + rim));
-                }
                 BuildPlate(x0 + rim, x1 - rim, y0 + rim, y1 - rim, z);
             }
 
@@ -285,6 +321,7 @@ namespace DFUVR
         // a well), and each well's chamfer and walls down to the panel's face, facing into the well
         void BuildPlate(float x0, float x1, float y0, float y1, float z)
         {
+            plateRect = Rect.MinMaxRect(x0, y0, x1, y1);
             xs.Clear(); ys.Clear();
             xs.Add(x0); xs.Add(x1); ys.Add(y0); ys.Add(y1);
             // Each well's opening at the plate's face, widened by its chamfer. A chamfer is narrowed where
@@ -336,6 +373,11 @@ namespace DFUVR
                 xs.Add(Mathf.Clamp(f.xMin, x0, x1)); xs.Add(Mathf.Clamp(f.xMax, x0, x1));
                 ys.Add(Mathf.Clamp(f.yMin, y0, y1)); ys.Add(Mathf.Clamp(f.yMax, y0, y1));
             }
+            foreach (Rect h in builtHoles)
+            {
+                xs.Add(Mathf.Clamp(h.xMin, x0, x1)); xs.Add(Mathf.Clamp(h.xMax, x0, x1));
+                ys.Add(Mathf.Clamp(h.yMin, y0, y1)); ys.Add(Mathf.Clamp(h.yMax, y0, y1));
+            }
             xs.Sort(); ys.Sort();
             for (int i = 0; i + 1 < xs.Count; i++)
             {
@@ -349,6 +391,9 @@ namespace DFUVR
                     bool inWell = false;
                     foreach (Rect w in openings)
                         if (w.Contains(centre)) { inWell = true; break; }
+                    if (inWell) continue;
+                    foreach (Rect h in builtHoles)
+                        if (h.Contains(centre)) { inWell = true; break; }
                     if (inWell) continue;
                     bool stone = false;
                     foreach (Rect s in builtStone)
@@ -418,18 +463,193 @@ namespace DFUVR
                 }
                 float d = -zc;
                 // Left wall faces right, right wall left, bottom wall up, top wall down
-                Quad(new Vector3(xa, ya, zc), new Vector3(xa, yb, zc), new Vector3(xa, yb, 0f), new Vector3(xa, ya, 0f), Vector3.right,
-                    UV(xa, ya), UV(xa, yb), UV(xa - d, yb), UV(xa - d, ya));
-                Quad(new Vector3(xb, ya, zc), new Vector3(xb, yb, zc), new Vector3(xb, yb, 0f), new Vector3(xb, ya, 0f), Vector3.left,
-                    UV(xb, ya), UV(xb, yb), UV(xb + d, yb), UV(xb + d, ya));
-                Quad(new Vector3(xa, ya, zc), new Vector3(xb, ya, zc), new Vector3(xb, ya, 0f), new Vector3(xa, ya, 0f), Vector3.up,
-                    UV(xa, ya), UV(xb, ya), UV(xb, ya - d), UV(xa, ya - d));
-                Quad(new Vector3(xa, yb, zc), new Vector3(xb, yb, zc), new Vector3(xb, yb, 0f), new Vector3(xa, yb, 0f), Vector3.down,
-                    UV(xa, yb), UV(xb, yb), UV(xb, yb + d), UV(xa, yb + d));
+                bool glass = glassWells.Contains(w);
+                WellWall(new Vector2(xa, ya), new Vector2(xa, yb), new Vector2(-1f, 0f), zc, d, Vector3.right, glass);
+                WellWall(new Vector2(xb, ya), new Vector2(xb, yb), new Vector2(1f, 0f), zc, d, Vector3.left, glass);
+                WellWall(new Vector2(xa, ya), new Vector2(xb, ya), new Vector2(0f, -1f), zc, d, Vector3.up, glass);
+                WellWall(new Vector2(xa, yb), new Vector2(xb, yb), new Vector2(0f, 1f), zc, d, Vector3.down, glass);
+            }
+        }
+
+        readonly List<float> wallSplits = new List<float>();
+
+        // A well's wall from p0 to p1 (outside: the way out of the well), from zc down to the panel's face, in
+        // stretches split where holes start and end: none beside a hole (a button standing in the glass has no
+        // stone round it), nor, for a well in the glass, where it meets the plate's edge (the block's side is
+        // glass there)
+        void WellWall(Vector2 p0, Vector2 p1, Vector2 outside, float zc, float d, Vector3 outward, bool glass)
+        {
+            bool alongX = Mathf.Abs(p1.x - p0.x) > Mathf.Abs(p1.y - p0.y);
+            float from = alongX ? p0.x : p0.y, to = alongX ? p1.x : p1.y;
+            wallSplits.Clear();
+            wallSplits.Add(from); wallSplits.Add(to);
+            foreach (Rect h in builtHoles)
+                foreach (float v in alongX ? new[] { h.xMin, h.xMax } : new[] { h.yMin, h.yMax })
+                    if (v > from && v < to) wallSplits.Add(v);
+            wallSplits.Sort();
+            const float E = 1e-4f;
+            for (int i = 0; i + 1 < wallSplits.Count; i++)
+            {
+                float sa = wallSplits[i], sb = wallSplits[i + 1];
+                if (sb - sa <= 1e-5f) continue;
+                Vector2 a = alongX ? new Vector2(sa, p0.y) : new Vector2(p0.x, sa);
+                Vector2 b = alongX ? new Vector2(sb, p0.y) : new Vector2(p0.x, sb);
+                Vector2 o = (a + b) / 2f + outside * E;
+                if (InHole(o) || glass && !plateRect.Contains(o)) continue;
+                Vector2 da = a + outside * d, db = b + outside * d;
+                Quad(new Vector3(a.x, a.y, zc), new Vector3(b.x, b.y, zc), new Vector3(b.x, b.y, 0f), new Vector3(a.x, a.y, 0f), outward,
+                    UV(a.x, a.y), UV(b.x, b.y), UV(db.x, db.y), UV(da.x, da.y));
             }
         }
 
         readonly List<Rect> recessFloors = new List<Rect>();
+
+        // The back cut on a grid through the holes' edges, and each hole's stone walls from the plate's face to
+        // the back. A wall's stretch beside a neighbouring hole (touching it) is left open
+        void BuildBack(float x0, float x1, float y0, float y1, float back)
+        {
+            var bx = new List<float> { x0, x1 };
+            var by = new List<float> { y0, y1 };
+            foreach (Rect h in builtHoles)
+            {
+                bx.Add(Mathf.Clamp(h.xMin, x0, x1)); bx.Add(Mathf.Clamp(h.xMax, x0, x1));
+                by.Add(Mathf.Clamp(h.yMin, y0, y1)); by.Add(Mathf.Clamp(h.yMax, y0, y1));
+            }
+            foreach (Rect w in glassWells)
+            {
+                bx.Add(Mathf.Clamp(w.xMin, x0, x1)); bx.Add(Mathf.Clamp(w.xMax, x0, x1));
+                by.Add(Mathf.Clamp(w.yMin, y0, y1)); by.Add(Mathf.Clamp(w.yMax, y0, y1));
+            }
+            bx.Sort(); by.Sort();
+            for (int i = 0; i + 1 < bx.Count; i++)
+            {
+                float xa = bx[i], xb = bx[i + 1];
+                if (xb - xa <= 1e-5f) continue;
+                for (int j = 0; j + 1 < by.Count; j++)
+                {
+                    float ya = by[j], yb = by[j + 1];
+                    Vector2 centre = new Vector2((xa + xb) / 2f, (ya + yb) / 2f);
+                    if (yb - ya <= 1e-5f || InHole(centre)) continue;
+                    Quad(new Vector3(xa, ya, back), new Vector3(xb, ya, back), new Vector3(xb, yb, back), new Vector3(xa, yb, back), Vector3.forward,
+                        UV(xa, ya), UV(xb, ya), UV(xb, yb), UV(xa, yb));
+                }
+            }
+
+            float z = raise > 0f ? -raise : 0f, d = back - z;
+            // Each wall in pieces between the grid's lines, skipped where the other side is a hole too
+            foreach (Rect h in builtHoles)
+            {
+                float xa = Mathf.Max(h.xMin, x0), xb = Mathf.Min(h.xMax, x1), ya = Mathf.Max(h.yMin, y0), yb = Mathf.Min(h.yMax, y1);
+                if (xb <= xa || yb <= ya) continue;
+                const float E = 1e-4f;
+                for (int j = 0; j + 1 < by.Count; j++)
+                {
+                    float sa = Mathf.Max(by[j], ya), sb = Mathf.Min(by[j + 1], yb);
+                    if (sb - sa <= 1e-5f) continue;
+                    float m = (sa + sb) / 2f;
+                    HoleWall(new Vector2(xa - E, m), z, back, new Vector3(xa, sa, 0f), new Vector3(xa, sb, 0f), Vector3.right,
+                        UV(xa, sa), UV(xa, sb), UV(xa - d, sb), UV(xa - d, sa));
+                    HoleWall(new Vector2(xb + E, m), z, back, new Vector3(xb, sa, 0f), new Vector3(xb, sb, 0f), Vector3.left,
+                        UV(xb, sa), UV(xb, sb), UV(xb + d, sb), UV(xb + d, sa));
+                }
+                for (int i = 0; i + 1 < bx.Count; i++)
+                {
+                    float sa = Mathf.Max(bx[i], xa), sb = Mathf.Min(bx[i + 1], xb);
+                    if (sb - sa <= 1e-5f) continue;
+                    float m = (sa + sb) / 2f;
+                    HoleWall(new Vector2(m, ya - E), z, back, new Vector3(sa, ya, 0f), new Vector3(sb, ya, 0f), Vector3.up,
+                        UV(sa, ya), UV(sb, ya), UV(sb, ya - d), UV(sa, ya - d));
+                    HoleWall(new Vector2(m, yb + E), z, back, new Vector3(sa, yb, 0f), new Vector3(sb, yb, 0f), Vector3.down,
+                        UV(sa, yb), UV(sb, yb), UV(sb, yb + d), UV(sa, yb + d));
+                }
+            }
+        }
+
+        // One of the block's outer sides, from p0 to p1 (inward: into the block), with its stretch of the plate's
+        // rim chamfer, in stretches split where holes start and end: where a hole reaches the edge the side is
+        // glass from the face back, with no rim (only glass touches it there); elsewhere stone from the back to
+        // the rim, and the rim up to the plate (its inner edge clamped to the plate, lo..hi less the rim)
+        void OuterSide(Vector2 p0, Vector2 p1, Vector2 inward, Vector3 outward, float front, float back, float z, float rim, float lo, float hi)
+        {
+            bool alongX = inward.x == 0f;
+            float from = alongX ? p0.x : p0.y, to = alongX ? p1.x : p1.y;
+            wallSplits.Clear();
+            wallSplits.Add(from); wallSplits.Add(to);
+            foreach (Rect h in builtHoles)
+                foreach (float v in alongX ? new[] { h.xMin, h.xMax } : new[] { h.yMin, h.yMax })
+                    if (v > from && v < to) wallSplits.Add(v);
+            foreach (Rect h in glassWells)
+                foreach (float v in alongX ? new[] { h.xMin, h.xMax } : new[] { h.yMin, h.yMax })
+                    if (v > from && v < to) wallSplits.Add(v);
+            wallSplits.Sort();
+            var splits = new List<float>(wallSplits);
+            float d = back - front;
+            const float E = 1e-4f;
+            for (int i = 0; i + 1 < splits.Count; i++)
+            {
+                float sa = splits[i], sb = splits[i + 1];
+                if (sb - sa <= 1e-5f) continue;
+                Vector2 a = alongX ? new Vector2(sa, p0.y) : new Vector2(p0.x, sa);
+                Vector2 b = alongX ? new Vector2(sb, p0.y) : new Vector2(p0.x, sb);
+                // (as far in as EdgeSnap, so a well in the glass ending a hair short of the edge still counts)
+                Vector2 probe = (a + b) / 2f + inward * (EdgeSnap + E);
+                if (InHole(probe))
+                {
+                    // From the plate's surface (its glass's front) back
+                    Vector2 fa = a + inward * (back - z), fb = b + inward * (back - z);
+                    Quad(new Vector3(a.x, a.y, z), new Vector3(b.x, b.y, z), new Vector3(b.x, b.y, back), new Vector3(a.x, a.y, back), outward,
+                            UV(a.x, a.y), UV(b.x, b.y), UV(fb.x, fb.y), UV(fa.x, fa.y), Glass);
+                    continue;
+                }
+                if (InGlassWell(probe))
+                {
+                    // A button in the glass reaching the edge: its stone column from the panel's face back, no rim
+                    Quad(new Vector3(a.x, a.y, 0f), new Vector3(b.x, b.y, 0f), new Vector3(b.x, b.y, back), new Vector3(a.x, a.y, back), outward,
+                        UV(a.x, a.y), UV(b.x, b.y), UV(b.x + inward.x * back, b.y + inward.y * back), UV(a.x + inward.x * back, a.y + inward.y * back));
+                    continue;
+                }
+                Vector2 da = a + inward * d, db = b + inward * d;
+                Quad(new Vector3(a.x, a.y, back), new Vector3(b.x, b.y, back), new Vector3(b.x, b.y, front), new Vector3(a.x, a.y, front), outward,
+                    UV(a.x, a.y), UV(b.x, b.y), UV(db.x, db.y), UV(da.x, da.y));
+                if (rim <= 0f) continue;
+                float ia = Mathf.Clamp(sa, lo + rim, hi - rim), ib = Mathf.Clamp(sb, lo + rim, hi - rim);
+                Vector2 ca = (alongX ? new Vector2(ia, p0.y) : new Vector2(p0.x, ia)) + inward * rim;
+                Vector2 cb = (alongX ? new Vector2(ib, p0.y) : new Vector2(p0.x, ib)) + inward * rim;
+                Quad(new Vector3(a.x, a.y, front), new Vector3(b.x, b.y, front), new Vector3(cb.x, cb.y, z), new Vector3(ca.x, ca.y, z),
+                    new Vector3(-inward.x, -inward.y, -1f), UV(a.x, a.y), UV(b.x, b.y), UV(cb.x, cb.y), UV(ca.x, ca.y));
+            }
+        }
+
+        // One stretch of a hole's wall, a to b along it, facing into the hole, beside the point outside it: none
+        // where that's another hole or past the block's edge (OuterSide builds that); beside a well in the glass
+        // (a button standing in it, on a column of stone behind it) stone from the panel's face back, the button's
+        // own sides in front of it; else stone from the plate's face back
+        void HoleWall(Vector2 outside, float z, float back, Vector3 a, Vector3 b, Vector3 outward, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD)
+        {
+            if (InHole(outside) || !built.Contains(outside)) return;
+            float front = InGlassWell(outside) ? 0f : z;
+            Quad(new Vector3(a.x, a.y, front), new Vector3(b.x, b.y, front), new Vector3(b.x, b.y, back), new Vector3(a.x, a.y, back), outward,
+                uvA, uvB, uvC, uvD);
+        }
+
+        const float EdgeSnap = 0.0005f;
+        readonly List<Rect> rawHoles = new List<Rect>();
+        readonly List<Rect> glassWells = new List<Rect>();
+        Rect plateRect;
+
+        bool InGlassWell(Vector2 p)
+        {
+            foreach (Rect w in glassWells)
+                if (w.Contains(p)) return true;
+            return false;
+        }
+
+        bool InHole(Vector2 p)
+        {
+            foreach (Rect h in builtHoles)
+                if (h.Contains(p)) return true;
+            return false;
+        }
 
         // A recess's edge: the face material where it is on the face (so its picture's bevel shows on the
         // slope), else stone

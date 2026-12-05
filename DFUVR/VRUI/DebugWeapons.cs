@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Game.MagicAndEffects;
+using DaggerfallWorkshop.Game.Formulas;
+using DaggerfallConnect.Save;
+using HarmonyLib;
 
 namespace DFUVR
 {
@@ -148,11 +152,67 @@ namespace DFUVR
                 CorrectWeaponPatch.Postfix(weaponManager);
         }
 
+        // Spells for testing the spellbook: a random standard spell the player doesn't know yet, and a spellbook if
+        // there's none. While CheapSpells is on (it turns on with the first given spell; not saved) every spell
+        // costs 1 spell point (SpellCostPatch)
+        static readonly List<string> givenSpells = new List<string>();
+        public static bool CheapSpells;
+        public static string CheapSpellsLabel { get { return CheapSpells ? "Spells Cost 1: On" : "Spells Cost 1: Off"; } }
+        public static void ToggleCheapSpells() { CheapSpells = !CheapSpells; }
+
+        public static void GiveRandomSpell()
+        {
+            PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            EntityEffectBroker broker = GameManager.Instance != null ? GameManager.Instance.EntityEffectBroker : null;
+            if (player == null || broker == null)
+                return;
+            var known = new HashSet<string>();
+            foreach (EffectBundleSettings spell in player.GetSpells())
+                known.Add(spell.Name);
+            var candidates = new List<SpellRecord.SpellRecordData>();
+            foreach (SpellRecord.SpellRecordData record in broker.StandardSpells)
+                if (record != null && !known.Contains(record.spellName))
+                    candidates.Add(record);
+            if (candidates.Count == 0)
+            {
+                VRToast.Show("No more spells to give", 2f);
+                return;
+            }
+            SpellRecord.SpellRecordData pick = candidates[UnityEngine.Random.Range(0, candidates.Count)];
+            EffectBundleSettings settings;
+            if (!broker.ClassicSpellRecordDataToEffectBundleSettings(pick, BundleTypes.Spell, out settings))
+            {
+                Plugin.LoggerInstance.LogWarning("Debug: couldn't make spell " + pick.spellName);
+                return;
+            }
+            if (player.Items.Contains(ItemGroups.MiscItems, (int)MiscItems.Spellbook) == false)
+                DaggerfallWorkshop.DaggerfallUnity.Instance.ItemHelper.AddSpellbookItem(player);
+            player.AddSpell(settings);
+            givenSpells.Add(settings.Name);
+            CheapSpells = true;
+            VRToast.Show("Spell: " + settings.Name, 1.5f);
+            Plugin.LoggerInstance.LogInfo("Debug: gave spell " + settings.Name);
+        }
+
+        [HarmonyPatch(typeof(FormulaHelper), nameof(FormulaHelper.CalculateTotalEffectCosts))]
+        static class SpellCostPatch
+        {
+            static void Postfix(ref FormulaHelper.SpellCost __result)
+            {
+                if (CheapSpells) __result.spellPointCost = 1;
+            }
+        }
+
         public static void RemoveGiven()
         {
             PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
             if (player == null)
                 return;
+            EffectBundleSettings[] spells = player.GetSpells();
+            for (int i = spells.Length - 1; i >= 0; i--)
+                if (givenSpells.Contains(spells[i].Name))
+                    player.DeleteSpell(i);
+            givenSpells.Clear();
             foreach (DaggerfallUnityItem item in given)
             {
                 player.ItemEquipTable.UnequipItem(item);

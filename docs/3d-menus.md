@@ -23,8 +23,13 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 - At rest a button stands **its chamfer above the surface it sits in** (`Surface3D.ButtonHeight` = plate +
   `ButtonChamfer`): only its chamfered edge shows above the plate, its sides stay hidden in the well.
 - Pressing sinks it into the well; it clicks where it bottoms out.
-- Wells that hold no button (item slots, scroll tracks) keep a chamfer (`Surface3D.WellChamfer`), since nothing
-  fills them.
+- Wells that hold no button (item slots) keep a chamfer (`Surface3D.WellChamfer`), since nothing fills them.
+- A scroll bar is raised like its picture: its whole painted track, bevel included, is a key a button's height
+  tall (the bevel its chamfer), and the thumb stands a chamfer higher on it.
+- A button painted inside a groove in a raised frame (the gold Exit, the fast travel window's Begin and Exit) is
+  built that way: frame, groove and button are one key that sinks whole (`Panel3D.ExitFrame`).
+- Where a picture is see-through between its pieces (the spellbook), cut through the whole tablet and set glass in
+  the hole (`StoneBlock.Holes`), rather than a black face.
 
 ## Raised pieces of a window's picture
 
