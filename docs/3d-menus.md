@@ -50,4 +50,11 @@ platform (a button, a sunken box) has straight walls down to the plate.
   pixel drop shadows staying in the picture. A button's letters ride on its key.
 - DFU labels are hidden and drawn as voxels from DFU's classic font at their own glyph places, coloured like the
   picture's text. A label DFU draws with a drop shadow gets one; one drawn without gets none.
+- The world menus' own labels (the VR settings window's title, tabs, names, values and button labels) are voxels too
+  (`VRSettingsWindow.BuildVoxels`, from `DFArt.TextPixels`): sides lit from the top left standing `TextHeight` on
+  the plate or on their button, topped by the flat text picture itself (the smoothed copy, so the letters' edges are
+  anti-aliased like the rest of the pixel art; voxel fronts in flat colour crawl), and the drop shadow stays flat on
+  the surface, as in the game's art. Raised letters' sides draw before the canvas (queue 2995) so the picture's
+  smoothed edges blend over them. Never lay flat text exactly on a surface: without 3D menus it's lifted `FlatTextLift` (1 mm) off the stone (and flat tiles and the scroll track `WorldMenu.FlatLift`, 1 mm, the thumb 2 mm, since pictures on one plane fight for depth),
+  or the depth buffer can't tell them apart at an angle and the text vanishes.
 - Keep the original art's texture: no flat fills, no invented shadows.

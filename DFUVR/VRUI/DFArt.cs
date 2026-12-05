@@ -369,7 +369,17 @@ namespace DFUVR
             Register(texture);
             MakeSmooth(texture, pixels);
             cache[key] = texture;
+            textPixels[texture] = pixels;
             return texture;
         }
+
+        // A Text texture's pixels (rows bottom up), kept since the texture itself isn't readable: the VR settings
+        // window builds its voxel letters from them. Null for any other texture.
+        public static Color32[] TextPixels(Texture2D texture)
+        {
+            Color32[] pixels;
+            return texture != null && textPixels.TryGetValue(texture, out pixels) ? pixels : null;
+        }
+        static readonly Dictionary<Texture2D, Color32[]> textPixels = new Dictionary<Texture2D, Color32[]>();
     }
 }

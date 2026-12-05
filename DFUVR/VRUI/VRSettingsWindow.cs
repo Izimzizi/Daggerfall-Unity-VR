@@ -94,6 +94,13 @@ namespace DFUVR
         // is lifted half a millimetre in front of it (any closer and the depth buffer can't tell them
         // apart at an angle, and the text flickers)
         const float TextLift = 0.0005f;
+        // Without 3D menus the flat text is lifted this far off the stone (on it, the depth buffer couldn't tell
+        // them apart at an angle and the text vanished)
+        const float FlatTextLift = 0.001f;
+        // With 3D menus the letters stand this tall (as on the 3D game windows, Panel3D.TextHeight)
+        const float TextHeight = 0.0012f;
+        static bool voxelText;
+        static Material voxelMaterial;
         // The dark bevels drawn round flat stone buttons; in 3D the chamfer does that
         readonly List<GameObject> bevels = new List<GameObject>();
         // Label sizes: buttons, headings, the title
@@ -131,7 +138,13 @@ namespace DFUVR
             public RawImage face, shadow;
             public string text;
             public float maxWidth, maxHeight, maxScale;
+            // With 3D menus: the letters' sides as voxels standing on the surface, the flat (smoothed) picture their
+            // top; the drop shadow stays flat on the surface, as in the game's art
+            public MeshFilter voxels;
+            // On a text area lifted onto the plate (AddArea), not on a button
+            public bool onPlate;
         }
+        readonly List<PixelText> pixelTexts = new List<PixelText>();
 
         class LiveLabel
         {
@@ -971,7 +984,8 @@ namespace DFUVR
         // Pixel text against the left (anchor 0), centre (0.5) or right (1) of its parent, pad pixels in
         PixelText AddPixelText(RectTransform parent, float anchor, float pad, float maxWidth, float maxHeight, float maxScale)
         {
-            PixelText text = new PixelText { maxWidth = maxWidth, maxHeight = maxHeight, maxScale = maxScale };
+            PixelText text = new PixelText { maxWidth = maxWidth, maxHeight = maxHeight, maxScale = maxScale, onPlate = onSurface.Contains(parent) };
+            pixelTexts.Add(text);
             text.shadow = AddRawImage(parent, null, new Color(0f, 0f, 0f, 0.8f));
             text.face = AddRawImage(parent, null, DaggerfallYellow);
             foreach (RawImage image in new[] { text.shadow, text.face })
@@ -1008,7 +1022,78 @@ namespace DFUVR
             text.shadow.rectTransform.sizeDelta = size;
             Vector2 at = text.face.rectTransform.anchoredPosition;
             text.shadow.rectTransform.anchoredPosition = at + new Vector2(U * scale, -U * scale);
-            text.face.enabled = text.shadow.enabled = value.Length > 0;
+            Color32[] pixels = DFArt.TextPixels(texture);
+            text.voxels = BuildVoxels(text.voxels, text.face, pixels, texture.width, texture.height, TextHeight / Scale, DaggerfallYellow);
+            ShowText(text);
+        }
+
+        // Flat text without 3D menus, voxels with them
+        static void ShowText(PixelText text)
+        {
+            bool any = !string.IsNullOrEmpty(text.text);
+            if (text.face.enabled != any) text.face.enabled = text.shadow.enabled = any;
+            if (text.voxels != null)
+            {
+                MeshRenderer renderer = text.voxels.GetComponent<MeshRenderer>();
+                if (renderer.enabled != (any && voxelText)) renderer.enabled = any && voxelText;
+            }
+        }
+
+        // The sides of the text's opaque pixels as boxes height tall (canvas units) behind the picture's plane, over
+        // the picture's rect, lit from the top left and shaded on the bottom right; the picture itself is their top,
+        // drawn after them (queue 2995, before the canvas), so its smoothed edges blend over them
+        static MeshFilter BuildVoxels(MeshFilter filter, RawImage image, Color32[] pixels, int width, int height, float depth, Color colour)
+        {
+            if (pixels == null || pixels.Length < width * height) return filter;
+            if (filter == null)
+            {
+                GameObject go = new GameObject("Voxels", typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(image.transform, false);
+                go.layer = image.gameObject.layer;
+                filter = go.GetComponent<MeshFilter>();
+                filter.sharedMesh = new Mesh { name = "DFUVR Settings Text" };
+                MeshRenderer renderer = go.GetComponent<MeshRenderer>();
+                if (voxelMaterial == null)
+                    voxelMaterial = VRShaders.SolidMaterial("DFUVR Settings Text", 2995, 0f, "UI/Default");
+                renderer.sharedMaterial = voxelMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                renderer.enabled = false;
+            }
+            Rect r = image.rectTransform.rect;
+            // From the surface (depth behind the picture) to the picture's plane
+            float sx = r.width / width, sy = r.height / height, zb = depth, zf = 0f;
+            Color lit = colour * 0.8f, shaded = colour * 0.55f;
+            lit.a = shaded.a = 1f;
+            var vertices = new List<Vector3>();
+            var colours = new List<Color>();
+            var triangles = new List<int>();
+            Func<int, int, bool> on = (x, y) => x >= 0 && y >= 0 && x < width && y < height && pixels[y * width + x].a > 127;
+            Action<Vector3, Vector3, Vector3, Vector3, Color> face = (a, b, c, d, col) =>
+            {
+                int i = vertices.Count;
+                vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
+                for (int k = 0; k < 4; k++) colours.Add(col);
+                triangles.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+            };
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    if (!on(x, y)) continue;
+                    float x0 = r.xMin + x * sx, x1 = x0 + sx, y0 = r.yMin + y * sy, y1 = y0 + sy;
+                    if (!on(x, y + 1)) face(new Vector3(x0, y1, zb), new Vector3(x1, y1, zb), new Vector3(x1, y1, zf), new Vector3(x0, y1, zf), lit);
+                    if (!on(x - 1, y)) face(new Vector3(x0, y0, zb), new Vector3(x0, y1, zb), new Vector3(x0, y1, zf), new Vector3(x0, y0, zf), lit);
+                    if (!on(x + 1, y)) face(new Vector3(x1, y0, zb), new Vector3(x1, y1, zb), new Vector3(x1, y1, zf), new Vector3(x1, y0, zf), shaded);
+                    if (!on(x, y - 1)) face(new Vector3(x0, y0, zb), new Vector3(x1, y0, zb), new Vector3(x1, y0, zf), new Vector3(x0, y0, zf), shaded);
+                }
+            Mesh mesh = filter.sharedMesh;
+            mesh.Clear();
+            mesh.indexFormat = vertices.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+            mesh.SetVertices(vertices);
+            mesh.SetColors(colours);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return filter;
         }
 
         #endregion
@@ -1246,14 +1331,28 @@ namespace DFUVR
             float raise = UpdateSurface(block, Surface3D.SlabDepth, FlatDepth);
             foreach (GameObject bevel in bevels)
                 if (bevel.activeSelf == solid) bevel.SetActive(!solid);
-            float textZ = solid ? -raise - TextLift / Scale : 0f;
+            float textZ = solid ? -raise - TextLift / Scale : -FlatTextLift / Scale;
             foreach (RectTransform area in onSurface)
                 SetZ(area, textZ);
+            // Text: flat and lifted off the stone without 3D menus; voxels standing on the plate (their area's lift
+            // undone) or on their button with them
+            voxelText = solid;
+            foreach (PixelText text in pixelTexts)
+            {
+                // The surface the text stands on, in its area's space: the plate is TextLift behind a lifted area
+                float surface = text.onPlate ? TextLift / Scale : 0f;
+                // With 3D menus the picture is the letters' top, TextHeight off the surface (the voxels, its children,
+                // reach back to the surface), and the shadow stays on the surface (a lifted area's, or the button's face)
+                float faceZ = solid ? surface - TextHeight / Scale : text.onPlate ? 0f : -FlatTextLift / Scale;
+                SetZ(text.face.transform, faceZ);
+                SetZ(text.shadow.transform, solid || text.onPlate ? 0f : -FlatTextLift / Scale);
+                ShowText(text);
+            }
             // The scroll bar: its track at the bottom of its well (just off the face), its thumb a block as
             // high as the buttons
             float thumbHeight = solid ? Surface3D.ButtonHeight / Scale : 0f;
-            SetZ(track, solid ? -TextLift / Scale : 0f);
-            SetZ(thumb, -thumbHeight);
+            SetZ(track, solid ? -TextLift / Scale : -FlatLift / Scale);
+            SetZ(thumb, solid ? -thumbHeight : -2f * FlatLift / Scale);
             foreach (Block3D piece in thumbPieces)
                 piece.Depth = thumbHeight;
         }
