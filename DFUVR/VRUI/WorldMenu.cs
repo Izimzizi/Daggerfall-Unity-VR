@@ -496,7 +496,19 @@ namespace DFUVR
                     Rect r = entry.rect.rect;
                     entry.art.rectTransform.anchoredPosition = pressed && !solid ? new Vector2(r.width * 0.03f, -r.height * 0.1f) : Vector2.zero;
                     if (entry.block != null)
-                        Raise(entry, solid ? TileRaise(entry, current, offCurrent, pressed, metresPerUnit, MaxTileHeight) / metresPerUnit : 0f);
+                    {
+                        if (solid) Raise(entry, TileRaise(entry, current, offCurrent, pressed, metresPerUnit, MaxTileHeight) / metresPerUnit);
+                        else
+                        {
+                            // Flat: a picture laid exactly on the menu's face fights it for depth at an angle (the
+                            // pictures' depth offset is only a couple of steps), so it lies FlatLift in front of it
+                            Raise(entry, 0f);
+                            float lift = -FlatLift / metresPerUnit;
+                            SetZ(entry.block.rectTransform, lift);
+                            SetZ(entry.frame.transform, lift);
+                            SetZ(entry.pressedShade.transform, lift);
+                        }
+                    }
                 }
             }
 
@@ -597,6 +609,9 @@ namespace DFUVR
             SetZ(entry.frame.transform, -units);
             SetZ(entry.pressedShade.transform, -units);
         }
+
+        // Without 3D menus, how far (metres) a tile's picture lies in front of the menu's face
+        public const float FlatLift = 0.001f;
 
         readonly List<Rect> wells = new List<Rect>();
         readonly List<Rect> tightWells = new List<Rect>();
