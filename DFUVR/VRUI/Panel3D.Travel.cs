@@ -23,8 +23,8 @@ namespace DFUVR
     public partial class Panel3D
     {
         // Metres
-        const float TravelPlatformHeight = 0.003f;
-        const float TravelTextHeight = 0.0012f;
+        const float PlatformHeight = 0.003f;
+        const float TextHeight = 0.0012f;
 
         const int ArtWidth = 223, ArtHeight = 96;
         const string TravelImg = "TRAV0I04.IMG";
@@ -97,12 +97,11 @@ namespace DFUVR
         // Whether the travel window is being drawn in 3D: its keys stand as high as its platforms
         bool travel3D;
 
-        float TravelKeyLift { get { return travel3D ? TravelPlatformHeight : 0f; } }
+        float KeyLift { get { return travel3D || restPopup ? PlatformHeight : 0f; } }
 
         // Called each frame from LateUpdate with the top window when 3D menus are showing, null otherwise
         void UpdateTravel(UserInterfaceWindow window)
         {
-            raised.Clear();
             DaggerfallTravelPopUp popup = window as DaggerfallTravelPopUp;
             if (popup != travelWindow) RestoreTravel();
             travel3D = popup != null && PrepareTravelArt();
@@ -143,7 +142,7 @@ namespace DFUVR
             }
 
             // The picture's text, on the platforms
-            float top = back - TravelPlatformHeight;
+            float top = back - PlatformHeight;
             string signature = Signature(panel);
             if (travelArtText == null) travelArtText = NewVoxels("Travel Text", root);
             if (travelArtText.signature != signature)
@@ -164,7 +163,9 @@ namespace DFUVR
                 if (label == null) continue;
                 if (label.Enabled) { label.Enabled = false; travelHidden.Add(label); }
                 if (travelLabelText[i] == null) travelLabelText[i] = NewVoxels("Travel Label", root);
-                LabelVoxels(travelLabelText[i], label, top, signature, TravelStrips[TravelStrips.Length - 3 + i]);
+                Voxels voxels = travelLabelText[i];
+                RectInt strip = TravelStrips[TravelStrips.Length - 3 + i];
+                LabelVoxels(voxels, label, top, signature, h => LabelColours(voxels, strip, h));
             }
 
             // Begin's and Exit's letters ride on their keys
@@ -197,7 +198,10 @@ namespace DFUVR
         }
 
         // A label's text as voxels, from DFU's classic font (what the label draws without SDF fonts)
-        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, RectInt strip)
+        // colours: the glyph rows' colour texture (VoxelBuilder's bands) for the font's height. With a shadow
+        // (Voxels to draw it in), a label DFU draws with a drop shadow gets one: flat on the surface, offset by
+        // the label's ShadowPosition, in its ShadowColor
+        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null)
         {
             DaggerfallFont font = label.Font;
             string text = label.Text ?? string.Empty;
@@ -271,8 +275,30 @@ namespace DFUVR
                 vb.AddPixel(this, r.x + c.x * sx, r.y + c.y * sy, sx, sy, z,
                     ink.Contains(new Vector2Int(c.x - 1, c.y)), ink.Contains(new Vector2Int(c.x + 1, c.y)),
                     ink.Contains(new Vector2Int(c.x, c.y - 1)), ink.Contains(new Vector2Int(c.x, c.y + 1)), 0, height - 1 - c.y);
-            vb.Apply(voxels, LabelColours(voxels, strip, height));
+            vb.Apply(voxels, colours(height));
+
+            if (shadow == null) return;
+            int ox = Mathf.RoundToInt(label.ShadowPosition.x), oy = Mathf.RoundToInt(label.ShadowPosition.y);
+            VoxelBuilder sb = new VoxelBuilder(1, 1);
+            if (ox != 0 || oy != 0)
+            {
+                var dark = new HashSet<Vector2Int>();
+                foreach (Vector2Int c in ink)
+                {
+                    Vector2Int d = new Vector2Int(c.x + ox, c.y + oy);
+                    if (!ink.Contains(d)) dark.Add(d);
+                }
+                foreach (Vector2Int c in dark)
+                    sb.AddPixel(this, r.x + c.x * sx, r.y + c.y * sy, sx, sy, z, dark.Contains(new Vector2Int(c.x - 1, c.y)), dark.Contains(new Vector2Int(c.x + 1, c.y)),
+                        dark.Contains(new Vector2Int(c.x, c.y - 1)), dark.Contains(new Vector2Int(c.x, c.y + 1)), 0, 0, ShadowHeight);
+            }
+            Color32 sc = label.ShadowColor;
+            sc.a = 255;
+            sb.Apply(shadow, Banded(new[] { sc }, 1, 1, shadow.material.mainTexture as Texture2D));
         }
+
+        // A drawn shadow's thickness (metres): just off the surface it lies on
+        const float ShadowHeight = 0.0002f;
 
         // A glyph's pixel (gy down from its top; DFU keeps the bottom row first)
         static bool GlyphPixel(Color32[] colors, int width, int height, int gx, int gy)
@@ -357,7 +383,7 @@ namespace DFUVR
             // The bevel was a picture pixel wide
             Vector3 pixelEnd;
             ToRoot(outer.xMin + travelPanel.Rectangle.width / ArtWidth, outer.yMin, out pixelEnd, out uv);
-            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), TravelPlatformHeight * 0.8f);
+            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), PlatformHeight * 0.8f);
 
             Rect holeRoot = Rect.zero;
             if (hole.width > 0f)
@@ -367,7 +393,7 @@ namespace DFUVR
                 ToRoot(hole.xMax, hole.yMax, out hb, out uv);
                 holeRoot = Rect.MinMaxRect(Mathf.Min(ha.x, hb.x), Mathf.Min(ha.y, hb.y), Mathf.Max(ha.x, hb.x), Mathf.Max(ha.y, hb.y));
             }
-            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, TravelPlatformHeight, chamfer);
+            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, PlatformHeight, chamfer);
         }
 
         // A raised box with chamfered front edges and, optionally, a straight-sided hole: submesh 0 lit stone
@@ -497,14 +523,14 @@ namespace DFUVR
 
             // A pixel at layout (x, y), w by h layout pixels; which neighbours are pixels too; its texel (tx, ty
             // from the bottom of the first band)
-            public void AddPixel(Panel3D p, float x, float y, float w, float h, float z, bool left, bool right, bool up, bool down, int tx, int ty)
+            public void AddPixel(Panel3D p, float x, float y, float w, float h, float z, bool left, bool right, bool up, bool down, int tx, int ty, float height = TextHeight)
             {
                 Vector3 a, b;
                 Vector2 uv;
                 p.ToRoot(x, y, out a, out uv);
                 p.ToRoot(x + w, y + h, out b, out uv);
                 float x0 = Mathf.Min(a.x, b.x), x1 = Mathf.Max(a.x, b.x), y0 = Mathf.Min(a.y, b.y), y1 = Mathf.Max(a.y, b.y);
-                float zf = z - TravelTextHeight;
+                float zf = z - height;
                 Vector2 front = Texel(tx, ty, 0), lit = Texel(tx, ty, 1), shaded = Texel(tx, ty, 2);
                 Face(new Vector3(x0, y0, zf), new Vector3(x0, y1, zf), new Vector3(x1, y1, zf), new Vector3(x1, y0, zf), Vector3.back, front);
                 if (!up) Face(new Vector3(x0, y1, z), new Vector3(x1, y1, z), new Vector3(x1, y1, zf), new Vector3(x0, y1, zf), Vector3.up, lit);

@@ -1,0 +1,53 @@
+# 3D menus design guide
+
+How every menu looks and is built when 3D menus are on (`Panel3D.On`): DFU's game windows (`Panel3D`), the VR
+settings window, the keyboard and the wrist quick menu. Each one is a stone tablet. Every new window built in 3D
+follows these rules, so all tablets look like the same material and the same thickness. The sizes live in
+`Surface3D` (`VRUI/StoneBlock.cs`), in metres of the player's own size (they scale with the rig).
+
+## Tablet
+
+| Part | Size | Where |
+|---|---|---|
+| Stone block behind the face | `Surface3D.SlabDepth`, 10 mm | `StoneBlock`, every tablet (game windows, settings window, keyboard, quick menu's bar) |
+| Plate in front of the face | `Surface3D.PlateHeight`, 12 mm | `StoneBlock`'s plate |
+| Plate's outer edge | chamfered `Surface3D.EdgeChamfer`, 1.5 mm | |
+
+Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet a depth of its own; use
+`Surface3D.SlabDepth`.
+
+## Buttons and wells
+
+- A button sits in a well cut through the plate **exactly its own size**: no gap round it (`Surface3D.WellMargin`
+  is 0), and no chamfer at the well's top edge (`StoneBlock.TightWells`).
+- At rest a button stands **its chamfer above the surface it sits in** (`Surface3D.ButtonHeight` = plate +
+  `ButtonChamfer`): only its chamfered edge shows above the plate, its sides stay hidden in the well.
+- Pressing sinks it into the well; it clicks where it bottoms out.
+- Wells that hold no button (item slots, scroll tracks) keep a chamfer (`Surface3D.WellChamfer`), since nothing
+  fills them.
+
+## Raised pieces of a window's picture
+
+Where a window's picture draws stone pieces on a background (the fast travel window's strips, the rest window's
+slab), each piece is a platform `PlatformHeight` (3 mm) above the plate, with its painted bevel turned into a real
+chamfer. Buttons on a platform stand on it the same way (`KeyLift`): a chamfer above the platform's top. A hole in a
+platform (a button, a sunken box) has straight walls down to the plate.
+
+## Solid, never see-through
+
+- Anything made of stone is opaque and writes depth: from any angle nothing behind it shows through.
+- Faces that show a picture (key and platform tops, their chamfers, the world menus' raised blocks) use
+  `DFUVR/SolidUI` (`VRShaders.SolidUI`, in the `dfuvrshaders` bundle): unlit, opaque, depth-writing, tinted by
+  vertex colour. On the game panel it ignores the UI texture's alpha; on world menus it cuts out see-through
+  pixels (`_Cutoff` 0.5). Never use `UI/Default` or `Sprites/Default` for a raised part.
+- Plain stone (blocks, sides, floors) uses `Unlit/Texture` stone at `StoneBlock.OpaqueQueue`.
+
+## Painted shading and text
+
+- Take 2D shading that only fakes depth out of the picture: bevel rings and painted frames are covered with clean
+  stone from the same area, 4x4 blocks at a time (`FlatPicture`), never averaged (that streaks).
+- The picture's text stands out as voxels `TextHeight` (1.2 mm) high in the picture's own colours, the letters'
+  pixel drop shadows staying in the picture. A button's letters ride on its key.
+- DFU labels are hidden and drawn as voxels from DFU's classic font at their own glyph places, coloured like the
+  picture's text. A label DFU draws with a drop shadow gets one; one drawn without gets none.
+- Keep the original art's texture: no flat fills, no invented shadows.

@@ -27,7 +27,7 @@ namespace DFUVR
         public const float DefaultDistance = 0.6f;
         const float PanelHeight = 0.42f;
         // How far the panel's center sits below eye level
-        const float BelowEyes = 0.12f;
+        public const float BelowEyes = 0.12f;
         // A grip only grabs the panel with the hand on it: the controller within this distance of the
         // surface. Pointing at it with the laser, or poking with a fingertip (the controller is then
         // ~10 cm back), never grabs, so grip stays free for making a pointing hand.
@@ -103,13 +103,57 @@ namespace DFUVR
             int layerMask = ~LayerMask.GetMask("Automap");
             foreach (RaycastHit hit in Physics.RaycastAll(head.position, toTarget.normalized, placeDistance, layerMask, QueryTriggerInteraction.Ignore))
             {
-                if (hit.transform == panel || CanStandPatch.IsModObject(hit.transform)) continue;
+                if (Ignored(panel, hit)) continue;
                 placeDistance = Mathf.Min(placeDistance, Mathf.Max(0.3f * Var.worldScale, hit.distance - 0.05f * Var.worldScale));
+                LogPull(panel, hit);
             }
 
             panel.position = head.position + toTarget.normalized * placeDistance;
             // Facing the eyes: tilted back slightly, like a screen on a desk
             panel.rotation = Quaternion.LookRotation(panel.position - head.position, Vector3.up);
+        }
+
+        // The target pulled in front of walls or furniture between the eyes and it (not nearer than 30 cm)
+        public static Vector3 PullIn(Transform panel, Vector3 head, Vector3 target)
+        {
+            Vector3 toTarget = target - head;
+            float distance = toTarget.magnitude;
+            if (distance < 1e-4f) return target;
+            float placeDistance = distance;
+            int layerMask = ~LayerMask.GetMask("Automap");
+            foreach (RaycastHit hit in Physics.RaycastAll(head, toTarget / distance, distance, layerMask, QueryTriggerInteraction.Ignore))
+            {
+                if (Ignored(panel, hit)) continue;
+                placeDistance = Mathf.Min(placeDistance, Mathf.Max(0.3f * Var.worldScale, hit.distance - 0.05f * Var.worldScale));
+                LogPull(panel, hit);
+            }
+            return head + toTarget / distance * placeDistance;
+        }
+
+        // What placing a window doesn't pull it in front of: the window itself, the mod's objects, and the player's
+        // own body (its CharacterController follows the head a frame late, so right after a recentre the ray from
+        // the eyes could leave the body and hit it, pulling the window a little nearer each time)
+        static bool Ignored(Transform panel, RaycastHit hit)
+        {
+            Transform t = hit.transform;
+            if (t == panel || t.IsChildOf(panel) || CanStandPatch.IsModObject(t)) return true;
+            GameObject player = GameManager.Instance != null ? GameManager.Instance.PlayerObject : null;
+            if (player != null && t.IsChildOf(player.transform)) return true;
+            return hit.collider is CharacterController;
+        }
+
+        static void LogPull(Transform panel, RaycastHit hit)
+        {
+            Plugin.LoggerInstance.LogInfo("Menu placement: " + panel.name + " pulled in to " + hit.distance.ToString("0.00")
+                + " m by " + hit.collider.name + (hit.transform != hit.collider.transform ? " (" + hit.transform.name + ")" : ""));
+        }
+
+        // The panel's middle on its face and its facing (world); false while no window is shown
+        public bool ShownArea(out Vector3 centre, out Quaternion rotation)
+        {
+            centre = transform.TransformPoint(new Vector3(meshBounds.center.x, meshBounds.center.y, meshBounds.min.z));
+            rotation = transform.rotation;
+            return shown;
         }
 
         public void Recenter()

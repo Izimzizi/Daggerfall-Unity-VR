@@ -19,6 +19,7 @@ public static class BuildShaders
             "Assets/DFUVR/DFUVR_BillboardBatch.shader",
             "Assets/DFUVR/DFUVR_BillboardBatchNoShadows.shader",
             "Assets/DFUVR/DFUVR_UIDepth.shader",
+            "Assets/DFUVR/DFUVR_SolidUI.shader",
         };
         string temp = Path.Combine(Path.GetTempPath(), "DFUVRShaderBundle");
         Directory.CreateDirectory(temp);

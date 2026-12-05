@@ -4,20 +4,26 @@ using UnityEngine;
 namespace DFUVR
 {
     // The 3D surface shared by every panel with 3D menus on (the game's windows, the VR settings window,
-    // the keyboard): a plate this high in front of the panel's face, a well cut through it round each
-    // button, the buttons standing ButtonHeight out of the face, and chamfers on the wells', buttons' and
-    // panel's edges. All in metres.
+    // the keyboard, the quick menu's bar): a block SlabDepth deep behind the panel's face, a plate this high
+    // in front of it, a well cut through the plate round each button exactly as big as the button (no gap
+    // round it), the buttons standing their chamfer higher than the plate, and chamfers on the buttons' and
+    // panel's edges. All in metres. See docs/3d-menus.md.
     // TEMPORARY: static fields so the settings window's Surface section can change them live for testing.
     public static class Surface3D
     {
+        // Every tablet's stone block behind its face is this deep, so all of them are as thick
+        public static float SlabDepth = 0.010f;
         public static float PlateHeight = 0.012f;
-        public static float ButtonHeight = 0.012f;
+        // A button at rest stands its chamfer above the plate: the chamfer shows, its sides stay in the well
+        public static float ButtonHeight { get { return PlateHeight + ButtonChamfer; } }
+        // Wells that aren't a button's (item slots, scroll tracks) are chamfered at the plate; a button's
+        // well isn't (StoneBlock.TightWells), so nothing shows between it and its button
         public static float WellChamfer = 0.0015f;
         public static float ButtonChamfer = 0.0015f;
         public static float EdgeChamfer = 0.0015f;
-        // How much wider than its button a well is on each side, and the least flat stone left between
-        // two wells' chamfers
-        public const float WellMargin = 0.0012f;
+        // How much wider than its button a well is on each side (none: the button fills it), and the least
+        // flat stone left between two wells' chamfers
+        public const float WellMargin = 0f;
         public const float Land = 0.0005f;
         // Item slots' wells are this much smaller than the slot on each side, so the stone dividers
         // between neighbouring slots are thicker
@@ -85,6 +91,9 @@ namespace DFUVR
         public float RecessDepth;
         // A recess's edges slope down to its floor over this much (carved), showing the face material
         public float RecessChamfer;
+        // Wells (of those given to Set) that a button fills: no chamfer at the plate, so no gap shows round it
+        public List<Rect> TightWells;
+        readonly List<Rect> builtTight = new List<Rect>();
         readonly List<Rect> builtRecesses = new List<Rect>();
         float builtRecessDepth, builtRecessChamfer;
         readonly List<Rect> builtStone = new List<Rect>();
@@ -203,7 +212,13 @@ namespace DFUVR
                 Mathf.Approximately(RecessChamfer, builtRecessChamfer);
             for (int i = 0; same && i < recessCount; i++)
                 same = Recesses[i] == builtRecesses[i];
+            int tightCount = TightWells != null ? TightWells.Count : 0;
+            same &= tightCount == builtTight.Count;
+            for (int i = 0; same && i < tightCount; i++)
+                same = TightWells[i] == builtTight[i];
             if (same) return;
+            builtTight.Clear();
+            if (TightWells != null) builtTight.AddRange(TightWells);
             builtRecesses.Clear();
             if (Recesses != null) builtRecesses.AddRange(Recesses);
             builtRecessDepth = RecessDepth;
@@ -279,7 +294,7 @@ namespace DFUVR
             for (int i = 0; i < builtWells.Count; i++)
             {
                 Rect w = builtWells[i];
-                float open = Mathf.Min(wellChamfer, -z * 0.8f);
+                float open = builtTight.Contains(w) ? 0f : Mathf.Min(wellChamfer, -z * 0.8f);
                 open = Mathf.Min(open, w.xMin - x0 - land, x1 - w.xMax - land, w.yMin - y0 - land, y1 - w.yMax - land);
                 for (int j = 0; j < builtWells.Count; j++)
                 {

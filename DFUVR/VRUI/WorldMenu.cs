@@ -599,6 +599,7 @@ namespace DFUVR
         }
 
         readonly List<Rect> wells = new List<Rect>();
+        readonly List<Rect> tightWells = new List<Rect>();
         readonly Vector3[] corners = new Vector3[4];
 
         // The 3D surface (Surface3D) on a stone block filling the panel: with 3D menus a raised plate
@@ -617,8 +618,12 @@ namespace DFUVR
                     if (entry.art == null || !entry.rect.gameObject.activeInHierarchy) continue;
                     wells.Add(PanelRect(entry.rect, margin));
                 }
+                // The tiles fill their wells; other wells (a scroll track) keep their chamfer
+                tightWells.Clear();
+                tightWells.AddRange(wells);
                 AddWells(wells);
             }
+            block.TightWells = tightWells;
             block.SetSurface(solid, slabDepth, flatDepth, metresPerUnit, wells);
             SurfaceLift = solid ? Surface3D.PlateHeight : 0f;
             MaxTileHeight = Surface3D.ButtonHeight;
@@ -954,6 +959,12 @@ namespace DFUVR
                     SheathPlacer.Stop();
                     settings.Open();
                 }
+            }
+            else if (windowOpen && settingsChord && !Var.fStartMenu)
+            {
+                // With a game window open the settings window opens beside it
+                quick.Close();
+                settings.Toggle();
             }
             else if (!windowOpen)
             {

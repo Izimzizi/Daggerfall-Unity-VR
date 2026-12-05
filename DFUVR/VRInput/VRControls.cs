@@ -241,14 +241,14 @@ namespace DFUVR
             // Both down together and one let go before the hold opened the settings window: a click (recentre)
             if (!both && chordStart >= 0 && !chordFired && now - chordStart < ChordHoldSeconds)
                 click = true;
-            // The click works with a DFU window open too (the title menu in the cellar); the hold doesn't
+            // The click and the hold both work with a DFU window open too (the settings window opens over it)
             if (both)
             {
                 if (chordStart < 0) chordStart = now;
                 chordLatched = true;
                 if (!chordFired && now - chordStart >= ChordHoldSeconds)
                     chordFired = true;
-                fire = chordFired && !uiOpen;
+                fire = chordFired;
             }
             else
                 chordStart = -1;

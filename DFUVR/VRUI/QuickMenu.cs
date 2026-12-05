@@ -74,7 +74,6 @@ namespace DFUVR
         RawImage tooltipText;
         // The bar's picture: a slab with 3D menus on
         Block3D barPicture;
-        const float SlabDepth = 0.008f;
         Entry modeEntry;
         PlayerActivateModes shownMode = (PlayerActivateModes)(-1);
 
@@ -253,7 +252,7 @@ namespace DFUVR
             Place();
             Refresh();
             flyout.gameObject.SetActive(flyoutOpen);
-            barPicture.Depth = Panel3D.On ? SlabDepth / Scale : 0f;
+            barPicture.Depth = Panel3D.On ? Surface3D.SlabDepth / Scale : 0f;
             if (!UpdateButtons())
                 Close();
             UpdateTooltip();

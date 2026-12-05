@@ -22,6 +22,25 @@ namespace DFUVR
 
         float sideDepth;
 
+        // Raised, it's drawn solid (VRShaders.SolidUI: opaque and depth-writing, the picture's see-through
+        // pixels cut out), so no side or face shows through another at any angle; flat, the canvas's own material
+        static Material solid;
+
+        public override Material material
+        {
+            get
+            {
+                if (sideDepth > 0f)
+                {
+                    if (solid == null && VRShaders.SolidUI != null)
+                        solid = VRShaders.SolidMaterial("DFUVR Solid Block", 3000, 0.5f, "UI/Default");
+                    if (solid != null) return solid;
+                }
+                return base.material;
+            }
+            set { base.material = value; }
+        }
+
         // Solid sides show a band of the picture as deep as the side, like a block cut from it (for
         // plain stone); otherwise each side stretches the picture's edge pixels (for pictures with a
         // border or an icon, whose middle shouldn't show on the sides)
@@ -48,8 +67,10 @@ namespace DFUVR
             set
             {
                 if (Mathf.Approximately(value, sideDepth)) return;
+                bool wasRaised = sideDepth > 0f;
                 sideDepth = value;
                 SetVerticesDirty();
+                if (wasRaised != value > 0f) SetMaterialDirty();
             }
         }
 
@@ -111,7 +132,7 @@ namespace DFUVR
             }
 
             // Sides first (top, left, right, bottom; back edge, then front edge), the face last so it's
-            // drawn over them: the UI material doesn't write depth
+            // drawn over them without the solid shader (the UI material doesn't write depth)
             Side(vh, new Vector3(x0, y1, back), new Vector3(x1, y1, back), new Vector3(x1, y1, front), new Vector3(x0, y1, front),
                 new Vector2(u0, v1 - ev), new Vector2(u1, v1 - ev), tint * TopSide);
             Side(vh, new Vector3(x0, y0, back), new Vector3(x0, y1, back), new Vector3(x0, y1, front), new Vector3(x0, y0, front),
