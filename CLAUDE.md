@@ -70,7 +70,7 @@ msbuild DFUVR.sln /m /p:Configuration=Release   # or Debug → DFUVR/bin/Debug/D
 | Line | Meaning |
 |---|---|
 | 0 | Height offset (float, InvariantCulture) |
-| 1 | Refresh rate fallback: the fixed timestep follows the headset's display frequency from OpenVR (`HeadsetRate.cs`, rechecked each second; Unity's `XRDevice.refreshRate` reports 0 under OpenVR); this is used only when none is reported. `HeadsetRate` also keeps the tracking space at `RoomScale` (Unity can come up seated, origin at the eyes) |
+| 1 | Refresh rate fallback: the fixed timestep follows the headset's display frequency from OpenVR (`HeadsetRate.cs`, rechecked each second; Unity's `XRDevice.refreshRate` reports 0 under OpenVR), or, when the headset reports none (the Steam Frame gives 0 for its first second), the compositor's vsync rate measured from `GetTimeSinceLastVsync`'s frame counter; this is used only until one of those is known. `HeadsetRate` also keeps the tracking space at `RoomScale` (Unity can come up seated, origin at the eyes) |
 | 2 | Controller profile: `Oculus/Meta`, `HTC Vive Wands`, `Other` |
 | 3 | Sheath offset `x,y,z` |
 | 4 | Connected joystick count |
