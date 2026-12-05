@@ -97,7 +97,7 @@ namespace DFUVR
         // Whether the travel window is being drawn in 3D: its keys stand as high as its platforms
         bool travel3D;
 
-        float KeyLift { get { return travel3D || restPopup ? PlatformHeight : 0f; } }
+        float KeyLift { get { return travel3D || restPopup || pausePopup ? PlatformHeight : 0f; } }
 
         // Called each frame from LateUpdate with the top window when 3D menus are showing, null otherwise
         void UpdateTravel(UserInterfaceWindow window)

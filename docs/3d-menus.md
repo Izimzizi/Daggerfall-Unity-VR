@@ -31,7 +31,12 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 Where a window's picture draws stone pieces on a background (the fast travel window's strips, the rest window's
 slab), each piece is a platform `PlatformHeight` (3 mm) above the plate, with its painted bevel turned into a real
 chamfer. Buttons on a platform stand on it the same way (`KeyLift`): a chamfer above the platform's top. A hole in a
-platform (a button, a sunken box) has straight walls down to the plate.
+platform (a button, a sunken box) has straight walls down to the plate. The 3D window must look exactly like the
+2D picture apart from its painted shading (bevels, a raised piece's cast shadow lines): `FlatPicture` covers only
+that, with stone of the same piece, or of the slab (`sources`) where a piece has too little plain stone of its
+own (the pause menu's toggles, whose tick's black square otherwise ended up along their chamfers). A slider's track (the pause menu's
+bars) is sunk into the platform instead, only as deep as a key stands above it (`ButtonChamfer`), with its painted
+sunken bevel as a slope down to a floor showing the picture (`Panel3D.BuildRecesses`): no steep drop.
 
 ## Solid, never see-through
 

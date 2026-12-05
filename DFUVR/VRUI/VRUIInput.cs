@@ -642,6 +642,9 @@ namespace DFUVR
         static float ThumbSurface(Vector2 cursor)
         {
             if (Panel3D.SurfaceLift <= 0f) return 0f;
+            // A pause menu slider's trough: pressed as the finger touches its floor, and the bar follows it (Panel3D.Pause)
+            float trough = Panel3D.TrackSurfaceAt(cursor);
+            if (trough > 0f) return Mathf.Max(0f, trough - ThumbTouchDepth);
             bool onThumb;
             return TouchScroll.ScrollBarAt(cursor, out onThumb) != null && onThumb ? Mathf.Max(0f, Surface3D.ButtonHeight - ThumbTouchDepth) : 0f;
         }

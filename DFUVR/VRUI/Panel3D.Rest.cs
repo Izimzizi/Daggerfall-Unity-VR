@@ -26,13 +26,15 @@ namespace DFUVR
         // A window's picture with its 2D shading taken out: each area's ring of bevel pixels (ring wide) and its
         // yellow text are covered with stone copied from elsewhere inside the same area (not the text's drop
         // shadow, which stays), 4x4 blocks at a time, so the stone's grain carries on without streaks. A pixel
-        // belongs to the last area containing it.
+        // belongs to the last area containing it. An area can take its stone from another (sources: an area's
+        // index, or -1 for its own), such as a button's outer bevel line lying on the slab round it.
         class FlatPicture
         {
             public readonly string img;
             public readonly int width, height;
             readonly RectInt[] areas;
             readonly int[] rings;
+            readonly int[] sources;
             // The flattened picture, the original's colours in VoxelBuilder's bands, the original (bottom row
             // first), and which pixels are text (x + y * width, y down)
             public Texture2D flat, colours;
@@ -40,13 +42,19 @@ namespace DFUVR
             public bool[] text;
             bool failed;
 
-            public FlatPicture(string img, int width, int height, RectInt[] areas, int[] rings)
+            public FlatPicture(string img, int width, int height, RectInt[] areas, int[] rings, int[] sources = null)
             {
                 this.img = img;
                 this.width = width;
                 this.height = height;
                 this.areas = areas;
                 this.rings = rings;
+                this.sources = sources;
+            }
+
+            int SourceOf(int area)
+            {
+                return sources != null && area < sources.Length && sources[area] >= 0 ? sources[area] : area;
             }
 
             public bool IsText(int x, int y)
@@ -128,7 +136,8 @@ namespace DFUVR
                 var need = new List<int>();
                 for (int a = 0; a < areas.Length; a++)
                 {
-                    List<int> sources = cleanLists[a];
+                    int from_ = SourceOf(a);
+                    List<int> sources = cleanLists[from_];
                     for (int by = 0; by < height; by += Block)
                         for (int bx = 0; bx < width; bx += Block)
                         {
@@ -146,7 +155,7 @@ namespace DFUVR
                                 foreach (int i in need)
                                 {
                                     int sx = i % width + dx, sy = i / width + dy;
-                                    if (sx < 0 || sy < 0 || sx >= width || sy >= height || !clean[sx + sy * width] || owner[sx + sy * width] != a) { fits = false; break; }
+                                    if (sx < 0 || sy < 0 || sx >= width || sy >= height || !clean[sx + sy * width] || owner[sx + sy * width] != from_) { fits = false; break; }
                                 }
                                 if (!fits) continue;
                                 foreach (int i in need)
@@ -160,8 +169,8 @@ namespace DFUVR
                                 int y = i / width, from = -1;
                                 for (int attempt = 0; attempt < 200 && from < 0; attempt++)
                                 {
-                                    int x = random.Next(areas[a].xMin, areas[a].xMax);
-                                    if (x >= 0 && x < width && clean[x + y * width] && owner[x + y * width] == a) from = x + y * width;
+                                    int x = random.Next(areas[from_].xMin, areas[from_].xMax);
+                                    if (x >= 0 && x < width && clean[x + y * width] && owner[x + y * width] == from_) from = x + y * width;
                                 }
                                 if (from < 0 && sources.Count > 0) from = sources[random.Next(sources.Count)];
                                 pixels[at(i % width, y)] = from >= 0 ? original[at(from % width, from / width)] : new Color32(90, 90, 90, 255);
@@ -395,17 +404,22 @@ namespace DFUVR
             return false;
         }
 
-        // A button's letters from the picture, built on the panel's face and moved out with its key's top
         void RestKeyLetters(FieldInfo field, RectInt art, FlatPicture picture, Rect panel, float px, float py, string signature)
         {
             Button button = field != null ? field.GetValue(restWindow) as Button : null;
+            PictureKeyLetters(button, art, picture, panel, px, py, signature, restKeyText);
+        }
+
+        // A button's letters from a picture (its art rect), built on the panel's face and moved out with its key's top
+        void PictureKeyLetters(Button button, RectInt art, FlatPicture picture, Rect panel, float px, float py, string signature, Dictionary<Button, Voxels> store)
+        {
             Key key;
             if (button == null || !keys.TryGetValue(button, out key) || key.go == null) return;
             Voxels letters;
-            if (!restKeyText.TryGetValue(button, out letters) || letters.go == null)
+            if (!store.TryGetValue(button, out letters) || letters.go == null)
             {
                 letters = NewVoxels("Key Letters", key.go.transform);
-                restKeyText[button] = letters;
+                store[button] = letters;
             }
             letters.go.transform.localPosition = new Vector3(0f, 0f, -key.height);
             if (letters.signature == signature) return;

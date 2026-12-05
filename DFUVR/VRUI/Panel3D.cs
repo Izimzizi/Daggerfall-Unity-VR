@@ -103,6 +103,10 @@ namespace DFUVR
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
+            foreach (Rect r in p.trackBars)
+                if (r.Contains(at)) return (height + TrackBarTop) * Var.worldScale;
+            foreach (Rect r in p.trackRecesses)
+                if (r.Contains(at)) return (height + TrackFloor) * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return 0f;
             // Raised platforms (the travel and rest windows'), except in their holes, which go down to the plate
@@ -129,6 +133,11 @@ namespace DFUVR
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
+            // A pause menu slider's track: its bar's top, or its recess's floor
+            foreach (Rect r in p.trackBars)
+                if (r.Contains(at)) return (Surface3D.PlateHeight + TrackBarTop) * Var.worldScale;
+            foreach (Rect r in p.trackRecesses)
+                if (r.Contains(at)) return (Surface3D.PlateHeight + TrackFloor) * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.KeyLift) * Var.worldScale;
             bool inHole = false;
@@ -233,6 +242,7 @@ namespace DFUVR
             {
                 UpdateTravel(null);
                 UpdateRest(null);
+                UpdatePause(null);
                 return;
             }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
@@ -250,6 +260,7 @@ namespace DFUVR
                 window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallExteriorAutomapWindow;
             travelPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp;
             restPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallRestWindow && PrepareRestArt();
+            pausePopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallPauseOptionsWindow && PreparePauseArt() && PausePanel(window) != null;
             items.Begin(window);
             currentWindow = window;
             found.Clear();
@@ -260,6 +271,8 @@ namespace DFUVR
             thumbRects.Clear();
             stoneAreas.Clear();
             recesses.Clear();
+            trackRecesses.Clear();
+            trackBars.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Key key in thumbs.Values) key.used = false;
@@ -269,6 +282,7 @@ namespace DFUVR
             {
                 if (items.FlatButtons.Contains(button))
                     SlotWell(button);
+                else if (pausePopup && PauseTrackWell(button)) { }
                 else
                     UpdateKey(button, texture);
                 if (biography && BiographyAnswerPatch.IsAnswer(button))
@@ -286,6 +300,7 @@ namespace DFUVR
             foreach (Button button in stale) keys.Remove(button);
             UpdateTravel(travelPopup ? window : null);
             UpdateRest(restPopup ? window : null);
+            UpdatePause(pausePopup ? window : null);
             staleBars.Clear();
             foreach (KeyValuePair<VerticalScrollBar, Key> pair in thumbs)
             {
@@ -351,7 +366,7 @@ namespace DFUVR
             return new Rect(left, r.yMin + top * px, width * px, height * px);
         }
 
-        bool automap, biography, travelPopup, restPopup;
+        bool automap, biography, travelPopup, restPopup, pausePopup;
         // A switched-on choice's square in the fast travel window (TravelPopupPatch) rests this share of the way down
         const float ToggleOnDepth = 0.5f;
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
@@ -416,7 +431,7 @@ namespace DFUVR
             if (shrunk)
                 keyRect = Rect.MinMaxRect(Mathf.Max(r.xMin, channel.xMin), r.yMin + nativePixel, Mathf.Min(r.xMax, channel.xMax), r.yMax - nativePixel);
             // The fast travel window's Exit is fitted to its picture exactly (TravelPopupPatch), so it isn't shrunk
-            else if (!travelPopup && ExitButton(button))
+            else if (!travelPopup && !pausePopup && ExitButton(button))
             {
                 float inset = ExitInset * nativePixel;
                 if (r.width > 4f * inset && r.height > 4f * inset)
