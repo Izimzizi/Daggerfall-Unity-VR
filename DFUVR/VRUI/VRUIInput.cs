@@ -143,8 +143,8 @@ namespace DFUVR
         const float DoubleTapTime = 0.6f;
         const float DoubleTapDistance = 0.025f;
 
-        // Scroll bar thumbs: with 3D menus a thumb stands Surface3D.ButtonHeight out of the panel and doesn't
-        // sink, so a fingertip takes it as it touches its top (ThumbTouchDepth into it) rather than at the face,
+        // Scroll bar thumbs: with 3D menus a thumb stands Panel3D.ThumbHeight out of the panel on its raised
+        // track (Surface3D.ButtonHeight) and neither sinks, so a fingertip takes it as it touches its top (ThumbTouchDepth into it) rather than at the face,
         // and lets go PokeRelease back out of that. Any press on a scroll bar (finger or laser) ticks the
         // controller each time the bar's ScrollIndex changes.
         const float ThumbTouchDepth = 0.0015f;
@@ -530,10 +530,13 @@ namespace DFUVR
 
             Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
             float thumbHere = ThumbSurface(cursor);
-            float surface = pokePressed ? pokeSurface : thumbHere;
+            // The inventory's item slots, raised or sunken, are pressed at their surface, the cursor held still for
+            // the click
+            float slotHere = thumbHere > 0f ? 0f : Mathf.Max(0f, Panel3D.SlotSurfaceAt(cursor) - ThumbTouchDepth);
+            float surface = pokePressed ? pokeSurface : thumbHere > 0f ? thumbHere : slotHere;
             bool raised = Panel3D.SurfaceAt(bestPoint) > 0f;
             // A slide goes on while the finger stays near the surface: up to a key's top and a little more
-            if (bestDepth > Surface3D.ButtonHeight + PokeRelease)
+            if (bestDepth > Panel3D.ThumbHeight + PokeRelease)
             {
                 pokeLifted = false;
                 // Out in front: what's on top now is the window this finger works on
@@ -568,7 +571,7 @@ namespace DFUVR
                 pressCursor = cursor;
                 pressPoint = bestPoint;
                 // A thumb follows the finger at once; elsewhere the cursor holds still for the click
-                cursorFrozen = surface <= 0f;
+                cursorFrozen = surface <= 0f || slotHere > 0f;
                 VRControls.Haptic(best, 0.02f, 0.5f);
                 coasting = false;
                 pokeHeldBack = TouchScroll.TryFind(cursor, out scrollStep);
@@ -642,8 +645,13 @@ namespace DFUVR
         static float ThumbSurface(Vector2 cursor)
         {
             if (Panel3D.SurfaceLift <= 0f) return 0f;
+            // A pause menu slider's trough: pressed as the finger touches its floor, and the bar follows it (Panel3D.Pause)
+            float trough = Panel3D.TrackSurfaceAt(cursor);
+            if (trough > 0f) return Mathf.Max(0f, trough - ThumbTouchDepth);
             bool onThumb;
-            return TouchScroll.ScrollBarAt(cursor, out onThumb) != null && onThumb ? Mathf.Max(0f, Surface3D.ButtonHeight - ThumbTouchDepth) : 0f;
+            if (TouchScroll.ScrollBarAt(cursor, out onThumb) == null) return 0f;
+            // The thumb's top, or the raised track's round it
+            return Mathf.Max(0f, (onThumb ? Panel3D.ThumbHeight : Surface3D.ButtonHeight) - ThumbTouchDepth);
         }
 
         // A press that started on a DFU scroll bar ticks the controller as the bar moves (dragging the thumb)
@@ -713,9 +721,28 @@ namespace DFUVR
 
         public static Collider PanelCollider { get { return panelCollider; } }
 
-        public static bool OverShownWindow(Vector3 worldPoint, float margin)
+        // The open game panel as a solid box for the drawn hand (HandContact): the shown window's part of the face
+        // (PanelGrab.Content, which the 3D block covers too) and the block's depth behind it
+        public static bool TryGetSolidBox(out HandContact.SolidBox box)
         {
-            return panelCollider != null && InContent(HitToUV(worldPoint), margin);
+            box = default(HandContact.SolidBox);
+            Vector3 origin, normal;
+            if (!TryGetSolidFace(out origin, out normal)) return false;
+            Transform panel = panelCollider.transform;
+            Rect c = PanelGrab.Content;
+            float z = panelBounds.min.z;
+            Vector3 c00 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMin), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
+            Vector3 c10 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMax), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
+            Vector3 c01 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMin), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMax), z));
+            box.corner = c00;
+            box.width = (c10 - c00).magnitude;
+            box.height = (c01 - c00).magnitude;
+            if (box.width < 1e-5f || box.height < 1e-5f) return false;
+            box.right = (c10 - c00) / box.width;
+            box.up = (c01 - c00) / box.height;
+            box.normal = normal;
+            box.depth = (Panel3D.On ? Surface3D.SlabDepth : 0.002f) * Var.worldScale;
+            return true;
         }
 
         // The panel mesh is a flat board in its local XY plane with UVs spanning its bounds.

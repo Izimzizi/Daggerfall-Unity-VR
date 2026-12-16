@@ -25,6 +25,9 @@ namespace DFUVR
         // Metres
         const float PlatformHeight = 0.003f;
         const float TextHeight = 0.0012f;
+        // The 3D windows keep their pictures' painted bevels and shading (only the writing, redrawn as voxels,
+        // is covered): the 3D shapes follow the art, which still looks exactly as it does flat
+        const bool KeepShading = true;
 
         const int ArtWidth = 223, ArtHeight = 96;
         const string TravelImg = "TRAV0I04.IMG";
@@ -48,6 +51,43 @@ namespace DFUVR
         };
         const int CellSize = 10, CellSquareInset = 2, CellSquareSize = 6;
         static readonly RectInt TravelBeginArt = new RectInt(171, 66, 52, 14), TravelExitArt = new RectInt(171, 81, 52, 14);
+        // Begin and Exit are each painted as a button in a sunken well inside a raised frame: their keys are the
+        // whole frame (TravelKeyRect), built with the well and button (TravelFramed, Panel3D.ExitFrame)
+        static readonly RectInt[] TravelFrames = { new RectInt(171, 66, 52, 15), new RectInt(171, 81, 52, 15) };
+        static readonly RectInt[] TravelWells = { new RectInt(173, 68, 48, 11), new RectInt(173, 83, 48, 11) };
+        static readonly RectInt[] TravelButtons = { new RectInt(174, 69, 46, 9), new RectInt(174, 84, 46, 9) };
+
+        // 0 for Begin, 1 for Exit, else -1
+        int TravelFramedIndex(Button button)
+        {
+            if (travelWindow == null || travelPanel == null) return -1;
+            if (travelBeginField != null && ReferenceEquals(travelBeginField.GetValue(travelWindow), button)) return 0;
+            if (travelExitField != null && ReferenceEquals(travelExitField.GetValue(travelWindow), button)) return 1;
+            return -1;
+        }
+
+        Rect TravelArt(RectInt art)
+        {
+            Rect panel = travelPanel.Rectangle;
+            return ArtRect(panel, panel.width / ArtWidth, panel.height / ArtHeight, art);
+        }
+
+        // Begin's or Exit's key: its whole frame (layout pixels), else null
+        Rect? TravelKeyRect(Button button)
+        {
+            int i = TravelFramedIndex(button);
+            return i < 0 ? (Rect?)null : TravelArt(TravelFrames[i]);
+        }
+
+        bool TravelFramed(Button button, out Rect well, out Rect inner)
+        {
+            well = inner = new Rect();
+            int i = travelPopup ? TravelFramedIndex(button) : -1;
+            if (i < 0) return false;
+            well = TravelArt(TravelWells[i]);
+            inner = TravelArt(TravelButtons[i]);
+            return true;
+        }
         // The text's main yellow (palette 146)
         static readonly Color32 TravelYellow = new Color32(226, 220, 0, 255);
 
@@ -97,7 +137,17 @@ namespace DFUVR
         // Whether the travel window is being drawn in 3D: its keys stand as high as its platforms
         bool travel3D;
 
-        float KeyLift { get { return travel3D || restPopup ? PlatformHeight : 0f; } }
+        float KeyLift { get { return travel3D || restPopup || pausePopup ? PlatformHeight : 0f; } }
+        // The lift of the key in a well at a point (root space)
+        float WellLift(Vector2 at)
+        {
+            if (picturePopup) return picLiftArea.Contains(at) ? PicturePlatformHeight : 0f;
+            foreach (Rect r in unliftedWells)
+                if (r.Contains(at)) return 0f;
+            return KeyLift;
+        }
+        // Wells this frame whose keys aren't lifted although the window's are (travel's Begin and Exit)
+        readonly List<Rect> unliftedWells = new List<Rect>();
 
         // Called each frame from LateUpdate with the top window when 3D menus are showing, null otherwise
         void UpdateTravel(UserInterfaceWindow window)
@@ -201,12 +251,12 @@ namespace DFUVR
         // colours: the glyph rows' colour texture (VoxelBuilder's bands) for the font's height. With a shadow
         // (Voxels to draw it in), a label DFU draws with a drop shadow gets one: flat on the surface, offset by
         // the label's ShadowPosition, in its ShadowColor
-        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null)
+        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null, Rect? centreIn = null)
         {
             DaggerfallFont font = label.Font;
             string text = label.Text ?? string.Empty;
             Rect r = label.Rectangle;
-            string sig = signature + "|" + text + "|" + r + "|" + label.TextColor;
+            string sig = signature + "|" + text + "|" + r + "|" + label.TextColor + "|" + centreIn;
             if (voxels.signature == sig || font == null) return;
             voxels.signature = sig;
             float sx = label.LocalScale.x * label.TextScale, sy = label.LocalScale.y * label.TextScale;
@@ -268,6 +318,15 @@ namespace DFUVR
                     for (int gx = 0; gx < width; gx++)
                         if (GlyphPixel(colors, width, height, gx, gy))
                             ink.Add(new Vector2Int((int)pen + gx, gy));
+            }
+
+            // Centred across a rect: the inked columns' middle on its middle, in whole pixels
+            if (centreIn.HasValue && ink.Count > 0 && sx > 0f)
+            {
+                int minX = int.MaxValue, maxX = int.MinValue;
+                foreach (Vector2Int c in ink) { minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x); }
+                Rect c_ = centreIn.Value;
+                r.x = c_.x + Mathf.Round((c_.width / sx - (maxX - minX + 1)) / 2f) * sx - minX * sx;
             }
 
             // The letters (DFU draws these numbers without a shadow)
@@ -361,9 +420,11 @@ namespace DFUVR
         }
 
         // A platform (layout rect), raised off the plate with a chamfered edge a picture pixel wide; with a hole
-        // (the cells, round their toggle's square) its inner sides go down to the plate
-        void TravelPlatform(int index, Rect outer, Rect hole, float back)
+        // (the cells, round their toggle's square) its inner sides go down to the plate. Gives the hole in the
+        // root's space
+        Rect TravelPlatform(int index, Rect outer, Rect hole, float back)
         {
+            float height = PlatformHeight;
             while (travelPlatforms.Count <= index)
             {
                 Key added = new Key();
@@ -377,13 +438,13 @@ namespace DFUVR
             if (!ToRoot(outer.xMin, outer.yMin, out a, out uvA) | !ToRoot(outer.xMax, outer.yMax, out b, out uvB))
             {
                 key.mesh.Clear();
-                return;
+                return Rect.zero;
             }
             raised.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
             // The bevel was a picture pixel wide
             Vector3 pixelEnd;
             ToRoot(outer.xMin + travelPanel.Rectangle.width / ArtWidth, outer.yMin, out pixelEnd, out uv);
-            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), PlatformHeight * 0.8f);
+            float chamfer = Mathf.Min(Mathf.Abs(pixelEnd.x - a.x), height * 0.8f);
 
             Rect holeRoot = Rect.zero;
             if (hole.width > 0f)
@@ -393,7 +454,8 @@ namespace DFUVR
                 ToRoot(hole.xMax, hole.yMax, out hb, out uv);
                 holeRoot = Rect.MinMaxRect(Mathf.Min(ha.x, hb.x), Mathf.Min(ha.y, hb.y), Mathf.Max(ha.x, hb.x), Mathf.Max(ha.y, hb.y));
             }
-            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, PlatformHeight, chamfer);
+            BuildPlatform(key.mesh, a, b, uvA, uvB, holeRoot, back, height, chamfer);
+            return holeRoot;
         }
 
         // A raised box with chamfered front edges and, optionally, a straight-sided hole: submesh 0 lit stone
@@ -669,7 +731,7 @@ namespace DFUVR
                         Color32 c = original[at(x, y)];
                         interior[i] = !ring;
                         // The text's drop shadow stays, cast by the raised letters; it's no source of stone either
-                        fill[i] = ring || travelText[i];
+                        fill[i] = (ring && !KeepShading) || travelText[i];
                         shadowed[i] = NearText(x, y, 1) || (c.r + c.g + c.b < 200 && NearText(x, y, 2));
                     }
             }
@@ -719,7 +781,7 @@ namespace DFUVR
                         int ix = Mathf.Clamp(x, r.xMin + 1, r.xMax - 2), iy = Mathf.Clamp(y, r.yMin + 1, r.yMax - 2);
                         pixels[at(x, y)] = pixels[at(ix, iy)];
                     }
-                if (!isCell) continue;
+                if (!isCell || KeepShading) continue;
 
                 // The square's bevelled frame round its lamp, one colour (its average)
                 int qx = r.xMin + CellSquareInset, qy = r.yMin + CellSquareInset;

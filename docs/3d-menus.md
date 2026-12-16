@@ -23,15 +23,32 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 - At rest a button stands **its chamfer above the surface it sits in** (`Surface3D.ButtonHeight` = plate +
   `ButtonChamfer`): only its chamfered edge shows above the plate, its sides stay hidden in the well.
 - Pressing sinks it into the well; it clicks where it bottoms out.
-- Wells that hold no button (item slots, scroll tracks) keep a chamfer (`Surface3D.WellChamfer`), since nothing
-  fills them.
+- Wells that hold no button (item slots) keep a chamfer (`Surface3D.WellChamfer`), since nothing fills them.
+- In a window built from its picture (the inventory), an item slot is a tile instead of a well: raised a chamfer
+  (`ButtonChamfer`) above the plate as it's painted, every slot on its own, its painted bevel chamfered on all four
+  sides; or, being compared (Debug page, `Panel3D.RaisedSlots`), sunk as deep. A part painted as raised but built
+  sunken shows the opposite edge's bevel on each slope (`StoneBlock.RecessMirrored`), so it's lit as sunken.
+- A scroll bar is raised like its picture: its whole painted track, bevel included, is a key a button's height
+  tall (the bevel its chamfer), and the thumb stands a chamfer higher on it.
+- A button painted inside a groove in a raised frame (the gold Exit, the fast travel window's Begin and Exit) is
+  built that way: frame, groove and button are one key that sinks whole (`Panel3D.ExitFrame`).
+- Where a picture is see-through between its pieces (the spellbook), cut through the whole tablet and set glass in
+  the hole (`StoneBlock.Holes`), rather than a black face.
 
 ## Raised pieces of a window's picture
 
 Where a window's picture draws stone pieces on a background (the fast travel window's strips, the rest window's
 slab), each piece is a platform `PlatformHeight` (3 mm) above the plate, with its painted bevel turned into a real
-chamfer. Buttons on a platform stand on it the same way (`KeyLift`): a chamfer above the platform's top. A hole in a
-platform (a button, a sunken box) has straight walls down to the plate.
+chamfer. Buttons in a platform's holes stand on it the same way (`KeyLift`): a chamfer above the platform's top;
+buttons on the plate (the travel window's Begin and Exit) stand only their chamfer above it. A hole in a platform
+(a button, a sunken box) has straight walls down to the plate, unless its painted bevel is sunken (the character
+sheet's skills box, the portrait's frame), which then slopes down. The 3D window must look exactly like the 2D
+picture, painted shading included (`Panel3D.KeepShading`): the shapes follow the painting, and `FlatPicture` covers
+only the writing that stands out as voxels, with stone of the same piece, or of another (`sources`). Measure each
+piece's rect from the painted bevels' outer edges in the picture (DFU's button rects are usually smaller), or the
+edge of a bevel ends up on the stone beside it. A slider's track (the pause menu's
+bars) is sunk into the platform instead, only as deep as a key stands above it (`ButtonChamfer`), with its painted
+sunken bevel as a slope down to a floor showing the picture (`Panel3D.BuildRecesses`): no steep drop.
 
 ## Solid, never see-through
 
@@ -48,6 +65,8 @@ platform (a button, a sunken box) has straight walls down to the plate.
   stone from the same area, 4x4 blocks at a time (`FlatPicture`), never averaged (that streaks).
 - The picture's text stands out as voxels `TextHeight` (1.2 mm) high in the picture's own colours, the letters'
   pixel drop shadows staying in the picture. A button's letters ride on its key.
+- A button whose picture DFU swaps (gold when chosen, lit, greyed) keeps that picture, its writing covered and
+  drawn as voxels in that picture's colours (`Panel3D.PictureSkin`).
 - DFU labels are hidden and drawn as voxels from DFU's classic font at their own glyph places, coloured like the
   picture's text. A label DFU draws with a drop shadow gets one; one drawn without gets none.
 - The world menus' own labels (the VR settings window's title, tabs, names, values and button labels) are voxels too

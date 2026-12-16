@@ -309,9 +309,15 @@ namespace DFUVR
             Value(debug, () => HandSkeleton.SkinLabel, HandSkeleton.NextSkinPreview);
             Value(debug, () => "Material: " + DebugWeapons.Material, DebugWeapons.NextMaterial);
             Value(debug, () => DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands", DebugWeapons.ToggleHand);
+            Action(debug, "Give Random Spell", DebugWeapons.GiveRandomSpell);
+            Value(debug, () => DebugWeapons.CheapSpellsLabel, DebugWeapons.ToggleCheapSpells);
             Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
             Value(debug, () => Dlss.JitterName, Dlss.NextJitter);
             Value(debug, () => Dlss.MotionName, Dlss.ToggleMotion);
+            Value(debug, () => Panel3D.GlassStyleName, Panel3D.NextGlassStyle);
+            Value(debug, () => Panel3D.IconsName, Panel3D.ToggleIcons);
+            Value(debug, () => Panel3D.IconBoostName, Panel3D.NextIconBoost);
+            Value(debug, () => Panel3D.SlotStyleName, Panel3D.ToggleSlotStyle);
             Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);

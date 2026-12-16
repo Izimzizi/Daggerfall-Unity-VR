@@ -207,22 +207,37 @@ namespace DFUVR
             }
         }
 
-        // Solid menus: the drawn hand stops at the face of the game panel and of the world menus (VR settings
-        // window, quick menu, keyboard), where a poke clicks, while the tracked hand goes on (pokes read the tracked
-        // fingertip, HandSkeleton.TryGetFingertip, so they still press). A pointing hand is held by its fingertip,
-        // any other pose by its capsule. Only a hand that came in from the front over the menu is held: reaching
-        // round behind a menu, or past its edge, isn't.
-        public const float PanelMaxBehind = 0.25f;   // tracked hand this far behind a face: let go
-        const float PanelMargin = 0.02f;
-        // The surface height each point last stood on, per hand and menu, eased towards the height under it so
-        // sliding between a well and the plate rises and drops smoothly (SurfaceEase seconds)
-        static readonly System.Collections.Generic.Dictionary<Object, float[]>[] eased =
-            { new System.Collections.Generic.Dictionary<Object, float[]>(), new System.Collections.Generic.Dictionary<Object, float[]>() };
+        // Solid menus: each shown menu (the game panel, the VR settings window, quick menu, keyboard) is a solid box
+        // exactly its visible size: its front the 3D surface (the plate, a scroll thumb's top, 0 in a well), its
+        // sides and back the stone block's (SlabDepth deep). The drawn hand is held at the face each of its points
+        // came in through, while the tracked hand goes on (pokes read the tracked fingertip,
+        // HandSkeleton.TryGetFingertip, so they still press), up to PanelMaxBehind past it, then let through until
+        // it's out of the box again. A pointing hand is held by its fingertip, any other pose by its capsule.
+        public const float PanelMaxBehind = 0.25f;   // tracked hand this far past a face: let go
+        // The surface height each point last stood on eases towards the height under it, so sliding between a
+        // well and the plate rises and drops smoothly (SurfaceEase seconds)
         const float SurfaceEase = 0.06f;
-        static readonly System.Collections.Generic.Dictionary<Object, bool>[] inFront =
-            { new System.Collections.Generic.Dictionary<Object, bool>(), new System.Collections.Generic.Dictionary<Object, bool>() };
+        enum Side { None, Front, Back, Left, Right, Bottom, Top }
+        class BoxState
+        {
+            public readonly Side[] side = new Side[2];
+            public readonly bool[] passed = new bool[2];
+            public readonly bool[] hasLast = new bool[2];
+            public readonly Vector3[] last = new Vector3[2];
+            public readonly float[] height = { float.NaN, float.NaN };
+        }
+        static readonly System.Collections.Generic.Dictionary<Object, BoxState>[] boxes =
+            { new System.Collections.Generic.Dictionary<Object, BoxState>(), new System.Collections.Generic.Dictionary<Object, BoxState>() };
         static readonly System.Collections.Generic.List<Vector3> points = new System.Collections.Generic.List<Vector3>();
         static readonly System.Collections.Generic.List<float> radii = new System.Collections.Generic.List<float>();
+
+        // A menu's solid box: its face's corner (bottom left, on the face), the face's right and up axes and its
+        // outward normal, the face's width and height and the box's depth behind it (world metres)
+        public struct SolidBox
+        {
+            public Vector3 corner, right, up, normal;
+            public float width, height, depth;
+        }
 
         static void SolvePanels(VRHand hand)
         {
@@ -258,65 +273,107 @@ namespace DFUVR
             }
 
             Vector3 push = Vector3.zero;
-            Vector3 origin, normal;
-            if (VRUIInput.TryGetSolidFace(out origin, out normal))
-                push += HoldOut(h, VRUIInput.PanelCollider, origin, normal, push, p => VRUIInput.OverShownWindow(p, PanelMargin),
-                    Panel3D.SurfaceAt);
+            SolidBox box;
+            if (VRUIInput.TryGetSolidBox(out box))
+                push += HoldOut(h, VRUIInput.PanelCollider, box, push, Panel3D.SurfaceAt);
             foreach (WorldMenu menu in WorldMenu.Shown())
             {
-                menu.SolidFace(out origin, out normal);
-                push += HoldOut(h, menu, origin, normal, push, p => menu.Over(p, PanelMargin), menu.SurfaceAt);
+                menu.GetSolidBox(out box);
+                push += HoldOut(h, menu, box, push, menu.SurfaceAt);
             }
             anchor.position = tracked.position + push;
         }
 
-        // How far to push the hand's points back out in front of one menu's surface: its face, raised by surface
-        // (world metres in front of the face at a point on it: the 3D plate, a scroll thumb's top, 0 in a well)
-        static Vector3 HoldOut(int h, Object key, Vector3 origin, Vector3 normal, Vector3 push, System.Func<Vector3, bool> over,
-            System.Func<Vector3, float> surface)
+        // How far to push the hand's points back out of one menu's box, each out of the face it came in through
+        static Vector3 HoldOut(int h, Object key, SolidBox box, Vector3 push, System.Func<Vector3, float> surface)
         {
-            if (key == null) return Vector3.zero;
-            float deepest = float.MaxValue;
-            bool overAll = true;
-            float[] heights;
-            if (!eased[h].TryGetValue(key, out heights) || heights.Length < points.Count)
-            {
-                heights = new float[Mathf.Max(2, points.Count)];
-                for (int i = 0; i < heights.Length; i++) heights[i] = float.NaN;
-                eased[h][key] = heights;
-            }
+            if (key == null || box.width <= 0f || box.height <= 0f) return Vector3.zero;
+            BoxState st;
+            if (!boxes[h].TryGetValue(key, out st))
+                boxes[h][key] = st = new BoxState();
             float ease = 1f - Mathf.Exp(-Time.unscaledDeltaTime / SurfaceEase);
-            for (int i = 0; i < points.Count; i++)
+            float limit = PanelMaxBehind * Var.worldScale;
+            // The push along each axis (normal, right, up): the largest any point needs
+            float pn = 0f, pr = 0f, pu = 0f;
+            for (int i = 0; i < points.Count && i < 2; i++)
             {
+                float rad = radii[i];
                 Vector3 p = points[i] + push;
-                float above = Vector3.Dot(p - origin, normal);
-                Vector3 onFace = p - normal * above;
+                Vector3 d = p - box.corner;
+                float x = Vector3.Dot(d, box.right), y = Vector3.Dot(d, box.up), z = Vector3.Dot(d, box.normal);
+                Vector3 onFace = box.corner + box.right * x + box.up * y;
                 float target = surface(onFace);
-                float height = heights[i];
+                float height = st.height[i];
                 // Away from the surface (or new) it takes the height at once; touching it, it eases there
-                if (float.IsNaN(height) || above - radii[i] > Mathf.Max(height, target) + 0.02f * Var.worldScale)
+                if (float.IsNaN(height) || z - rad > Mathf.Max(height, target) + 0.02f * Var.worldScale)
                     height = target;
                 else
                     height += (target - height) * ease;
-                heights[i] = height;
-                float d = above - height - radii[i];
-                if (d < deepest) deepest = d;
-                if (d < 0f && !over(onFace))
-                    overAll = false;
+                st.height[i] = height;
+
+                float front = height + rad - z, back = z + box.depth + rad;
+                float left = x + rad, right = box.width + rad - x, bottom = y + rad, top = box.height + rad - y;
+                bool inFace = left > 0f && right > 0f && bottom > 0f && top > 0f;
+                bool inDepth = front > 0f && back > 0f;
+                bool inside = inFace && inDepth;
+                Side side = st.side[i];
+                if (side == Side.None && inside && !st.passed[i])
+                {
+                    // The face it came in through: the one last frame's point was outside of, else the nearest
+                    Vector3 last = st.last[i];
+                    if (st.hasLast[i] && last.z > height + rad) side = Side.Front;
+                    else if (st.hasLast[i] && last.z < -box.depth - rad) side = Side.Back;
+                    else if (st.hasLast[i] && last.x < -rad) side = Side.Left;
+                    else if (st.hasLast[i] && last.x > box.width + rad) side = Side.Right;
+                    else if (st.hasLast[i] && last.y < -rad) side = Side.Bottom;
+                    else if (st.hasLast[i] && last.y > box.height + rad) side = Side.Top;
+                    else
+                    {
+                        float least = Mathf.Min(front, back, Mathf.Min(left, right, Mathf.Min(bottom, top)));
+                        side = least == front ? Side.Front : least == back ? Side.Back : least == left ? Side.Left :
+                            least == right ? Side.Right : least == bottom ? Side.Bottom : Side.Top;
+                    }
+                }
+                if (!inside && side == Side.None) st.passed[i] = false;
+                st.last[i] = new Vector3(x, y, z);
+                st.hasLast[i] = true;
+
+                // Held while still over (or beside, for a side) the face it came through, up to limit past it
+                float pen = 0f;
+                bool held = false;
+                switch (side)
+                {
+                    case Side.Front: pen = front; held = inFace; break;
+                    case Side.Back: pen = back; held = inFace; break;
+                    case Side.Left: pen = left; held = bottom > 0f && top > 0f && inDepth; break;
+                    case Side.Right: pen = right; held = bottom > 0f && top > 0f && inDepth; break;
+                    case Side.Bottom: pen = bottom; held = left > 0f && right > 0f && inDepth; break;
+                    case Side.Top: pen = top; held = left > 0f && right > 0f && inDepth; break;
+                }
+                if (side == Side.None || pen <= 0f || !held)
+                {
+                    st.side[i] = Side.None;
+                    continue;
+                }
+                if (pen > limit)
+                {
+                    // Pushed through: let it go until it's out of the box
+                    st.side[i] = Side.None;
+                    st.passed[i] = true;
+                    continue;
+                }
+                st.side[i] = side;
+                switch (side)
+                {
+                    case Side.Front: pn = Mathf.Max(pn, pen); break;
+                    case Side.Back: pn = Mathf.Min(pn, -pen); break;
+                    case Side.Left: pr = Mathf.Min(pr, -pen); break;
+                    case Side.Right: pr = Mathf.Max(pr, pen); break;
+                    case Side.Bottom: pu = Mathf.Min(pu, -pen); break;
+                    case Side.Top: pu = Mathf.Max(pu, pen); break;
+                }
             }
-            bool wasFront;
-            inFront[h].TryGetValue(key, out wasFront);
-            if (deepest >= 0f)
-            {
-                inFront[h][key] = true;
-                return Vector3.zero;
-            }
-            if (!wasFront || !overAll || deepest < -PanelMaxBehind * Var.worldScale)
-            {
-                inFront[h][key] = false;
-                return Vector3.zero;
-            }
-            return normal * -deepest;
+            return box.normal * pn + box.right * pr + box.up * pu;
         }
 
         public static bool IsAnchor(Transform t)

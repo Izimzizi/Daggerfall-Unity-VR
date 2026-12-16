@@ -343,10 +343,26 @@ namespace DFUVR
                     yield return menu;
         }
 
-        public void SolidFace(out Vector3 origin, out Vector3 normal)
+        // The menu as a solid box for the drawn hand (HandContact): its panel's rect on the menu's plane, and its
+        // stone block's depth behind it
+        public void GetSolidBox(out HandContact.SolidBox box)
         {
-            origin = transform.position;
-            normal = -transform.forward;
+            box = default(HandContact.SolidBox);
+            Vector3 origin = transform.position, normal = -transform.forward;
+            Rect r = panel.rect;
+            Vector3 c00 = panel.TransformPoint(new Vector3(r.xMin, r.yMin, 0f));
+            Vector3 c10 = panel.TransformPoint(new Vector3(r.xMax, r.yMin, 0f));
+            Vector3 c01 = panel.TransformPoint(new Vector3(r.xMin, r.yMax, 0f));
+            c00 -= normal * Vector3.Dot(c00 - origin, normal);
+            box.corner = c00;
+            box.width = (c10 - c00).magnitude;
+            box.height = (c01 - c00).magnitude;
+            if (box.width < 1e-5f || box.height < 1e-5f) return;
+            box.right = (c10 - (c00 + normal * Vector3.Dot(c10 - c00, normal))).normalized;
+            box.up = Vector3.Cross(normal, box.right).normalized;
+            if (Vector3.Dot(box.up, c01 - c00) < 0f) box.up = -box.up;
+            box.normal = normal;
+            box.depth = (Panel3D.On ? Surface3D.SlabDepth : 0.002f) * Var.worldScale;
         }
 
         // How far in front of the menu's plane the surface a fingertip meets is at a point (world metres): the
@@ -359,14 +375,6 @@ namespace DFUVR
             foreach (Rect r in wells)
                 if (r.Contains(at)) return 0f;
             return SurfaceLift * Var.worldScale;
-        }
-
-        public bool Over(Vector3 worldPoint, float margin)
-        {
-            Vector3 local = panel.InverseTransformPoint(worldPoint);
-            float m = margin / Mathf.Max(1e-6f, unitScale);
-            Rect r = panel.rect;
-            return local.x >= r.xMin - m && local.x <= r.xMax + m && local.y >= r.yMin - m && local.y <= r.yMax + m;
         }
 
         // A pointing hand: grip held, or near a menu that points on its own
