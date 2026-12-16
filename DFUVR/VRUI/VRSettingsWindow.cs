@@ -44,23 +44,19 @@ namespace DFUVR
         static readonly Rect UpArrow = new Rect(0, 0, 9, 16), DownArrow = new Rect(0, 136, 9, 16);
         const float ArrowWidth = 24f, ArrowHeight = 14f, ValueWidth = 90f;
 
-        // Gripping the window by its edge carries it (the zone reaches EdgeInside in from the edge and
-        // EdgeOutside beyond it, and GrabReach in front of or behind it, in metres)
-        const float EdgeInside = 0.05f, EdgeOutside = 0.04f, GrabReach = 0.06f;
-        public static bool Grabbing { get { return Instance != null && Instance.grabHand >= 0; } }
+        // Gripping one of the window's sides carries it by that edge (PanelGrip)
+        PanelGrip grip;
+        bool Carried { get { return grip != null && grip.Held; } }
         // Open or being carried: grip then belongs to the window (no drawing, sheathing, body slots,
         // activating or climbing), like while a game window is open
-        public static bool Blocking { get { return Instance != null && (Instance.open || Instance.grabHand >= 0); } }
+        public static bool Blocking { get { return Instance != null && (Instance.open || Instance.Carried); } }
         // The first-start welcome is up (Settings.txt line 5): it opens by itself on the title menu and stays
         // over the game's windows, whose panel is put away meanwhile (PanelGrab, VRUIInput, SPC)
         public static bool Welcoming { get { return Var.fStartMenu && Instance != null && Instance.open; } }
 
         // Either fingertip presses its buttons
         protected override bool BothHands { get { return true; } }
-        int grabHand = -1;
         bool windowWasOpen;
-        Vector3 grabLocalPosition;
-        Quaternion grabLocalRotation;
 
         // Layout in Daggerfall pixels, bottom-left origin
         const float Width = 400f, Height = 250f;
@@ -312,6 +308,7 @@ namespace DFUVR
             Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
             Value(debug, () => Dlss.JitterName, Dlss.NextJitter);
             Value(debug, () => Dlss.MotionName, Dlss.ToggleMotion);
+            Value(debug, () => PanelGrip.SmoothingName, PanelGrip.ToggleSmoothing);
             Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
@@ -699,7 +696,7 @@ namespace DFUVR
             at = Vector2.zero;
             depth = float.MaxValue;
             Vector3 tip;
-            if (!VRControls.Grip(VRControls.Dominant) || !HandSkeleton.TryGetFingertip(VRControls.Dominant, out tip)) return false;
+            if (!VRUIInput.Pointing(VRControls.Dominant) || !HandSkeleton.TryGetPokePoint(VRControls.Dominant, -transform.forward, out tip)) return false;
             depth = Vector3.Dot(tip - transform.position, -transform.forward) / Var.worldScale;
             return PointerOnWindow(true, out at);
         }
@@ -712,7 +709,7 @@ namespace DFUVR
         protected override void EndSlide() { drag = Drag.None; }
 
         // The scroll thumb stands Surface3D.ButtonHeight out of its well: the drawn hand stops on its top
-        public override float SurfaceAt(Vector3 worldPoint)
+        public override float SurfaceAt(Vector3 worldPoint, bool keys = false)
         {
             if (SurfaceLift > 0f && thumb != null && thumb.gameObject.activeInHierarchy)
             {
@@ -720,7 +717,7 @@ namespace DFUVR
                 if (PanelRect(thumb, 0f).Contains(new Vector2(local.x, local.y)))
                     return Surface3D.ButtonHeight * Var.worldScale;
             }
-            return base.SurfaceAt(worldPoint);
+            return base.SurfaceAt(worldPoint, keys);
         }
 
         float BarSurface(Section section, Vector2 at)
@@ -1138,7 +1135,7 @@ namespace DFUVR
         public void Close()
         {
             FinishWelcome();
-            open = false; grabHand = -1; aside = hasMiddle = false; SetShown(false); Unparent();
+            open = false; if (grip != null) grip.Release(); aside = hasMiddle = false; SetShown(false); Unparent();
         }
         public void Toggle() { if (open) Close(); else Open(); }
 
@@ -1274,53 +1271,25 @@ namespace DFUVR
             aside = true;
         }
 
-        // Gripping the window by its edge carries it until grip is let go; the middle stays free for
+        // Gripping one of the window's sides carries it until grip is let go; in front of it the hand stays free for
         // pointing (grip is also the pointing gesture)
         void UpdateGrab()
         {
-            if (grabHand >= 0)
-            {
-                Transform hand = VRUIInput.Pointers[grabHand];
-                if (hand == null || !VRControls.Grip((VRHand)grabHand))
-                {
-                    grabHand = -1;
-                    return;
-                }
-                transform.position = hand.TransformPoint(grabLocalPosition);
-                transform.rotation = hand.rotation * grabLocalRotation;
-                return;
-            }
-            for (int h = 0; h < 2; h++)
-            {
-                Transform hand = VRUIInput.Pointers[h];
-                if (hand == null || !VRControls.GripDown((VRHand)h) || !OnEdge(hand)) continue;
-                if (PanelGrab.AimingAt(hand, panel.TransformPoint(panel.rect.center), transform,
-                    panel.rect.width * 0.5f * Mathf.Abs(panel.lossyScale.x), panel.rect.height * 0.5f * Mathf.Abs(panel.lossyScale.y))) continue;
-                grabHand = h;
-                // Carried: it stays where it's put, and doesn't go back to the middle by itself
-                aside = false;
-                hasMiddle = false;
-                grabLocalPosition = hand.InverseTransformPoint(transform.position);
-                grabLocalRotation = Quaternion.Inverse(hand.rotation) * transform.rotation;
-                VRControls.Haptic((VRHand)h, 0.03f, 0.6f);
-                return;
-            }
+            if (grip == null) grip = new PanelGrip(transform, TryGetBox);
+            if (!grip.Update()) return;
+            // Carried: it stays where it's put, and doesn't go back to the middle by itself
+            aside = false;
+            hasMiddle = false;
         }
 
-        // The controller (the pointer's parent) is in the grab zone round the window's edge
-        bool OnEdge(Transform pointer)
+        readonly List<HandContact.SolidBox> boxes = new List<HandContact.SolidBox>();
+
+        bool TryGetBox(out HandContact.SolidBox box)
         {
-            Vector3 point = pointer.parent != null ? pointer.parent.position : pointer.position;
-            Vector3 centre = panel.TransformPoint(panel.rect.center);
-            Vector3 offset = point - centre;
-            if (Mathf.Abs(Vector3.Dot(offset, transform.forward)) > GrabReach) return false;
-            float halfWidth = panel.rect.width * 0.5f * Mathf.Abs(panel.lossyScale.x);
-            float halfHeight = panel.rect.height * 0.5f * Mathf.Abs(panel.lossyScale.y);
-            float x = Mathf.Abs(Vector3.Dot(offset, transform.right));
-            float y = Mathf.Abs(Vector3.Dot(offset, transform.up));
-            bool withinOuter = x <= halfWidth + EdgeOutside && y <= halfHeight + EdgeOutside;
-            bool inMiddle = x < halfWidth - EdgeInside && y < halfHeight - EdgeInside;
-            return withinOuter && !inMiddle;
+            boxes.Clear();
+            AddSolidBoxes(boxes);
+            box = boxes[0];
+            return box.width > 0f && box.height > 0f;
         }
 
         // The stone block, and with 3D menus the raised plate with a well round each shown button; the
@@ -1379,20 +1348,20 @@ namespace DFUVR
             }
             // A game window opening while it's open moves it aside to the main hand's side (the game panel opens in
             // front, as usual); it stays open and both take the lasers and fingertips
-            if (windowOpen && !windowWasOpen && open && !Var.fStartMenu && grabHand < 0)
+            if (windowOpen && !windowWasOpen && open && !Var.fStartMenu && !Carried)
             {
                 MoveAside();
                 settleAt = Time.unscaledTime + SettleSeconds;
             }
             // ...and back to the middle when the game windows have all closed (unless it was carried since)
-            else if (!windowOpen && windowWasOpen && open && aside && grabHand < 0)
+            else if (!windowOpen && windowWasOpen && open && aside && !Carried)
                 MoveBack();
             windowWasOpen = windowOpen;
             // Beside a game window: again once the panel is in place (it's placed a moment after it opens)
             if (settleAt > 0f && Time.unscaledTime >= settleAt)
             {
                 settleAt = 0f;
-                if (open && aside && windowOpen && grabHand < 0) PlaceBeside(true);
+                if (open && aside && windowOpen && !Carried) PlaceBeside(true);
             }
             SetShown(open);
             if (!open)

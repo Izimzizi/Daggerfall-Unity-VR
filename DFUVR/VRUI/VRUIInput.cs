@@ -173,7 +173,7 @@ namespace DFUVR
 
             // Pulling the other hand's trigger hands the laser over (not in the middle of a drag)
             VRHand other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
-            if (!wasButton && Pointers[(int)other] != null && VRControls.TriggerDown(other) && IsUIOpen())
+            if (!wasButton && Pointers[(int)other] != null && VRControls.TriggerDown(other) && !PanelGrip.Holding(other) && IsUIOpen())
             {
                 activeHand = other;
                 activeHandChosen = true;
@@ -189,7 +189,8 @@ namespace DFUVR
             else
                 ResetPoke();
 
-            if (!PokeActive && panelUsable && Aim != null)
+            bool carrying = PanelGrip.Holding(ActiveHand);   // a hand carrying a menu has no laser
+            if (!PokeActive && panelUsable && Aim != null && !carrying)
             {
                 Vector3 point, normal;
                 if (LaserHit(col, Aim, out point, out normal))
@@ -202,7 +203,7 @@ namespace DFUVR
             }
 
             bool pokeButton = PokeActive && ((pokePressed && !pokeHeldBack) || tapNow);
-            bool pressed = pokeButton || VRControls.TriggerHeld(ActiveHand) || VRControls.Get(VRAction.MenuSelect);
+            bool pressed = pokeButton || (VRControls.TriggerHeld(ActiveHand) && !carrying) || VRControls.Get(VRAction.MenuSelect);
             bool pressed1 = VRControls.Get(VRAction.MenuInfo);
 
             // A press only starts while pointing at the panel, but a held press
@@ -335,6 +336,7 @@ namespace DFUVR
         internal static bool TryLaser(VRHand hand, out Vector2 cursor)
         {
             cursor = Vector2.zero;
+            if (PanelGrip.Holding(hand)) return false;   // a hand carrying a menu has no laser
             Collider col = PanelIfUsable();
             Transform pointer = AimOf(hand);
             Vector3 point, normal;
@@ -352,10 +354,12 @@ namespace DFUVR
             depth = 0f;
             Collider col = PanelIfUsable();
             Vector3 tip;
-            if (col == null || !VRControls.Grip(hand) || !HandSkeleton.TryGetFingertip(hand, out tip))
+            if (col == null)
                 return false;
             Transform panel = col.transform;
             Vector3 normal = -panel.forward;
+            if (!Pointing(hand) || !HandSkeleton.TryGetPokePoint(hand, normal, out tip))
+                return false;
             Vector3 origin = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
             float worldDepth = Vector3.Dot(tip - origin, normal);
             depth = worldDepth / Var.worldScale;
@@ -367,6 +371,9 @@ namespace DFUVR
             cursor = ToCursor(uv);
             return true;
         }
+
+        // Grip held, and not to carry a menu
+        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand); }
 
         static Collider PanelIfUsable()
         {
@@ -485,8 +492,8 @@ namespace DFUVR
             {
                 Vector3 tip;
                 // Only a pointing hand (grip held) pokes; an open hand on the panel does nothing
-                if (!VRControls.Grip((VRHand)h)) continue;
-                if (!HandSkeleton.TryGetFingertip((VRHand)h, out tip)) continue;
+                if (!Pointing((VRHand)h)) continue;
+                if (!HandSkeleton.TryGetPokePoint((VRHand)h, normal, out tip)) continue;
                 bool continuing = wasPoking && PokeHand == (VRHand)h;
                 // In the player's own metres (the rig's scale divided out), like Panel3D's key heights
                 float worldDepth = Vector3.Dot(tip - origin, normal);
@@ -713,9 +720,30 @@ namespace DFUVR
 
         public static Collider PanelCollider { get { return panelCollider; } }
 
-        public static bool OverShownWindow(Vector3 worldPoint, float margin)
+        // The open game panel as a solid box for the drawn hand (HandContact): the shown window's part of the face
+        // (PanelGrab.Content, which the 3D block covers too) and the block's depth behind it
+        public static bool TryGetSolidBox(out HandContact.SolidBox box)
         {
-            return panelCollider != null && InContent(HitToUV(worldPoint), margin);
+            box = default(HandContact.SolidBox);
+            Vector3 origin, normal;
+            if (!TryGetSolidFace(out origin, out normal)) return false;
+            Transform panel = panelCollider.transform;
+            Rect c = PanelGrab.Content;
+            float z = panelBounds.min.z;
+            Vector3 c00 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMin), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
+            Vector3 c10 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMax), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
+            Vector3 c01 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMin), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMax), z));
+            box.corner = c00;
+            box.width = (c10 - c00).magnitude;
+            box.height = (c01 - c00).magnitude;
+            if (box.width < 1e-5f || box.height < 1e-5f) return false;
+            box.right = (c10 - c00) / box.width;
+            box.up = (c01 - c00) / box.height;
+            box.normal = normal;
+            box.depth = (Panel3D.On ? Surface3D.SlabDepth : 0.002f) * Var.worldScale;
+            box.rim = Panel3D.SurfaceLift * Var.worldScale;
+            box.highest = Panel3D.SurfaceLift > 0f ? Surface3D.Highest * Var.worldScale : 0f;
+            return true;
         }
 
         // The panel mesh is a flat board in its local XY plane with UVs spanning its bounds.

@@ -227,6 +227,26 @@ namespace DFUVR
             return GameManager.Instance.PlayerActivate != null ? GameManager.Instance.PlayerActivate.CurrentMode : PlayerActivateModes.Steal;
         }
 
+        // It floats over the off hand's wrist and goes with it
+        public override bool RidesOn(VRHand hand) { return hand == VRControls.OffHand; }
+
+        // Only what's drawn: the bar's slab, the strip's buttons and, when it's out, the mode buttons (tiles with
+        // nothing behind them), not the empty panel round them
+        public override void AddSolidBoxes(System.Collections.Generic.List<HandContact.SolidBox> boxes)
+        {
+            float slab = Panel3D.On ? Surface3D.SlabDepth : 0.002f, tile = Panel3D.On ? TileHeight : 0f, small = Panel3D.On ? SmallTileHeight : 0f;
+            boxes.Add(SolidBoxOf(BarPixels(0f, BarY, BarWidth, BarHeight), slab, 0f, tile));
+            boxes.Add(SolidBoxOf(BarPixels(0f, 0f, BarWidth, StripHeight), 0.001f, small, small));
+            if (flyoutOpen)
+                boxes.Add(SolidBoxOf(BarPixels(FlyoutX, BarY, FlyoutWidth, BarHeight), 0.001f, tile, tile));
+        }
+
+        // Daggerfall pixels from the panel's bottom left, in panel units
+        Rect BarPixels(float x, float y, float width, float height)
+        {
+            return new Rect(panel.rect.xMin + x * U, panel.rect.yMin + y * U, width * U, height * U);
+        }
+
         protected override bool HitArea(Vector2 local)
         {
             // Panel-local coordinates are around the pivot; make them Daggerfall pixels from the bottom-left

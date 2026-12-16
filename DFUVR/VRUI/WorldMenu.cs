@@ -76,8 +76,8 @@ namespace DFUVR
         static Sprite ringSprite;
 
         // 3D tiles, in metres (like Panel3D's keys)
-        const float TileHeight = 0.006f;
-        const float SmallTileHeight = 0.004f;
+        protected const float TileHeight = 0.006f;
+        protected const float SmallTileHeight = 0.004f;
         const float SmallTileSize = 0.015f;
         const float TileMinHeight = 0.0012f;
         // Seconds for a laser press or release to travel
@@ -343,37 +343,93 @@ namespace DFUVR
                     yield return menu;
         }
 
-        public void SolidFace(out Vector3 origin, out Vector3 normal)
+        // The menu as solid boxes for the drawn hand (HandContact), exactly what's drawn: its panel's rect on the
+        // menu's plane, its plate in front and its stone block behind
+        public virtual void AddSolidBoxes(List<HandContact.SolidBox> boxes)
         {
-            origin = transform.position;
-            normal = -transform.forward;
+            float highest = SurfaceLift > 0f ? Surface3D.Highest : Panel3D.On ? TileHeight : 0f;
+            boxes.Add(SolidBoxOf(panel.rect, Panel3D.On ? Surface3D.SlabDepth : 0.002f, SurfaceLift, highest));
+        }
+
+        // It's carried on this hand, so the hand can't run into it (the quick menu, over the off hand's wrist)
+        public virtual bool RidesOn(VRHand hand) { return false; }
+
+        // A rect of the panel (panel units) as a solid box: depth behind the menu's plane, rim: how far its sides
+        // reach in front of it, highest: the most anything on it stands out (the player's metres)
+        protected HandContact.SolidBox SolidBoxOf(Rect r, float depth, float rim, float highest)
+        {
+            HandContact.SolidBox box = default(HandContact.SolidBox);
+            Vector3 origin = transform.position, normal = -transform.forward;
+            Vector3 c00 = panel.TransformPoint(new Vector3(r.xMin, r.yMin, 0f));
+            Vector3 c10 = panel.TransformPoint(new Vector3(r.xMax, r.yMin, 0f));
+            Vector3 c01 = panel.TransformPoint(new Vector3(r.xMin, r.yMax, 0f));
+            c00 -= normal * Vector3.Dot(c00 - origin, normal);
+            box.corner = c00;
+            box.width = (c10 - c00).magnitude;
+            box.height = (c01 - c00).magnitude;
+            if (box.width < 1e-5f || box.height < 1e-5f) return box;
+            box.right = (c10 - (c00 + normal * Vector3.Dot(c10 - c00, normal))).normalized;
+            box.up = Vector3.Cross(normal, box.right).normalized;
+            if (Vector3.Dot(box.up, c01 - c00) < 0f) box.up = -box.up;
+            box.normal = normal;
+            box.depth = depth * Var.worldScale;
+            box.rim = rim * Var.worldScale;
+            box.highest = Mathf.Max(rim, highest) * Var.worldScale;
+            return box;
+        }
+
+        // The shown picture tiles' rects (panel units) and entries, worked out once a frame
+        readonly List<Rect> tileRects = new List<Rect>();
+        readonly List<Entry> tileEntries = new List<Entry>();
+        int tilesFrame = -1;
+
+        void FindTiles()
+        {
+            if (tilesFrame == Time.frameCount) return;
+            tilesFrame = Time.frameCount;
+            tileRects.Clear();
+            tileEntries.Clear();
+            foreach (Entry entry in entries)
+            {
+                if (entry.art == null || !entry.rect.gameObject.activeInHierarchy) continue;
+                tileRects.Add(PanelRect(entry.rect, 0f));
+                tileEntries.Add(entry);
+            }
         }
 
         // How far in front of the menu's plane the surface a fingertip meets is at a point (world metres): the
-        // plate, or the plane inside a button's well (the button sinks to it). 0 without the 3D plate.
-        public virtual float SurfaceAt(Vector3 worldPoint)
+        // plate, or the plane inside a button's well (the button sinks to it). 0 without the 3D plate. With keys a
+        // button's tile counts too, as high as it stands now (Panel3D.SurfaceAt).
+        public virtual float SurfaceAt(Vector3 worldPoint, bool keys = false)
         {
-            if (SurfaceLift <= 0f) return 0f;
+            if (!Panel3D.On || (SurfaceLift <= 0f && !keys)) return 0f;
             Vector3 local = panel.InverseTransformPoint(worldPoint);
             Vector2 at = new Vector2(local.x, local.y);
+            if (keys)
+            {
+                FindTiles();
+                for (int i = 0; i < tileRects.Count; i++)
+                    if (tileRects[i].Contains(at)) return tileEntries[i].height * Var.worldScale;
+            }
             foreach (Rect r in wells)
                 if (r.Contains(at)) return 0f;
             return SurfaceLift * Var.worldScale;
         }
 
-        public bool Over(Vector3 worldPoint, float margin)
-        {
-            Vector3 local = panel.InverseTransformPoint(worldPoint);
-            float m = margin / Mathf.Max(1e-6f, unitScale);
-            Rect r = panel.rect;
-            return local.x >= r.xMin - m && local.x <= r.xMax + m && local.y >= r.yMin - m && local.y <= r.yMax + m;
-        }
-
         // A pointing hand: grip held, or near a menu that points on its own
         static bool Pointing(VRHand hand, out Vector3 tip)
         {
+            tip = Vector3.zero;
+            if (PanelGrip.Holding(hand)) return false;   // carrying a menu
             if (!HandSkeleton.TryGetFingertip(hand, out tip)) return false;
             return VRControls.Grip(hand) || AutoPointing(hand, tip);
+        }
+
+        // A pointing hand's fingertip over this menu, as deep as its lowest point
+        Vector3 TipOn(VRHand hand, Vector3 tip)
+        {
+            Vector3 point;
+            return HandSkeleton.TryGetPokePoint(hand, -transform.forward, out point) ? point : tip;
         }
 
         // Daggerfall's yellow pixel font with a shadow, centred and shrunk to fit (maxWidth and maxHeight
@@ -736,7 +792,7 @@ namespace DFUVR
             hovered = null;
             pokeClicked = false;
 
-            Transform pointer = VRUIInput.AimOf(VRControls.Dominant);
+            Transform pointer = PanelGrip.Holding(VRControls.Dominant) ? null : VRUIInput.AimOf(VRControls.Dominant);
             Vector3 tip = Vector3.zero;
             // Only a pointing hand (grip held) pokes
             bool haveTip = Pointing(VRControls.Dominant, out tip);
@@ -748,9 +804,9 @@ namespace DFUVR
                 foreach (WorldMenu menu in all)
                 {
                     if (menu == null || !menu.gameObject.activeSelf) continue;
-                    Vector3 front = -menu.transform.forward;
-                    float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
-                    Vector3 point = tip - front * worldDepth;
+                    Vector3 front = -menu.transform.forward, at = menu.TipOn(VRControls.Dominant, tip);
+                    float worldDepth = Vector3.Dot(at - menu.transform.position, front);
+                    Vector3 point = at - front * worldDepth;
                     float depth = worldDepth / Var.worldScale;
                     if (depth > PokeReach || depth < -Behind(lastPokeDepth) || !menu.Contains(point)) continue;
                     pokeClicked = slide.Step(lastPokeDepth > 0f && depth <= 0f, depth, menu, point);
@@ -809,9 +865,9 @@ namespace DFUVR
                 foreach (WorldMenu menu in all)
                 {
                     if (menu == null || !menu.gameObject.activeSelf || !menu.BothHands) continue;
-                    Vector3 front = -menu.transform.forward;
-                    float worldDepth = Vector3.Dot(tip - menu.transform.position, front);
-                    Vector3 point = tip - front * worldDepth;
+                    Vector3 front = -menu.transform.forward, at = menu.TipOn(off, tip);
+                    float worldDepth = Vector3.Dot(at - menu.transform.position, front);
+                    Vector3 point = at - front * worldDepth;
                     float depth = worldDepth / Var.worldScale;
                     if (depth > PokeReach || depth < -Behind(lastOffDepth) || !menu.Contains(point)) continue;
                     offClicked = offSlide.Step(lastOffDepth > 0f && depth <= 0f, depth, menu, point);

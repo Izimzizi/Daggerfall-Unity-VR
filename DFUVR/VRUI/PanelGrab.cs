@@ -14,9 +14,9 @@ namespace DFUVR
     //   While a window is open the panel shows only the native panel's area, at its aspect.
     // - Transparency: DFU clears the UI texture to transparent, but the panel's own shader is opaque,
     //   so gaps in windows (spellbook) showed black. While shown the panel uses an alpha-blended material.
-    // - Grab: grip with the hand on one of the panel's edges carries it until release; the middle is
-    //   left for pointing and poking.
-    //   A bar above the panel has a Recenter button.
+    // - Grab: gripping with the palm on one of the panel's sides carries it by that edge until release
+    //   (PanelGrip); in front of it the hand is left for pointing and poking.
+    //   A bar above the panel has a Recenter button (hidden while it's carried: the hand may be there).
     // - The drawn weapon is hidden, and the stone keyboard (StoneKeyboard) goes below the panel (KeyboardPose).
     // When no menu is open the panel is hidden, and its original scale, mesh, material are
     // restored.
@@ -28,14 +28,6 @@ namespace DFUVR
         const float PanelHeight = 0.42f;
         // How far the panel's center sits below eye level
         public const float BelowEyes = 0.12f;
-        // A grip only grabs the panel with the hand on it: the controller within this distance of the
-        // surface. Pointing at it with the laser, or poking with a fingertip (the controller is then
-        // ~10 cm back), never grabs, so grip stays free for making a pointing hand.
-        const float GrabReach = 0.06f;
-        // The edge zone: from EdgeInside within the panel's border to EdgeOutside beyond it (meters)
-        const float EdgeInside = 0.05f;
-        const float EdgeOutside = 0.04f;
-
         // The panel of the game's UI (the game scene's VRUI); StoneKeyboard places itself by it
         public static PanelGrab Instance { get; private set; }
 
@@ -62,9 +54,7 @@ namespace DFUVR
         public static Rect Content = new Rect(0, 0, 1, 1);
         Rect appliedContent = new Rect(0, 0, 1, 1);
 
-        int grabHand = -1;
-        Vector3 grabLocalPosition;
-        Quaternion grabLocalRotation;
+        PanelGrip grip;
 
         Transform bar;
         // Canvas units: 1 unit = BarScale meters
@@ -75,6 +65,7 @@ namespace DFUVR
         void Start()
         {
             Instance = this;
+            grip = new PanelGrip(transform, VRUIInput.TryGetSolidBox);
             panelCollider = GetComponent<Collider>();
             meshFilter = GetComponent<MeshFilter>();
             meshBounds = meshFilter != null && meshFilter.sharedMesh != null ? meshFilter.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one);
@@ -160,50 +151,21 @@ namespace DFUVR
         {
             Transform head = Head();
             if (head == null) return;
-            grabHand = -1;
+            if (grip != null) grip.Release();
             PlaceInFront(transform, head, DefaultDistance);
         }
 
         void Update()
         {
             bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null && !VRSettingsWindow.Welcoming;
-            if (bar != null && bar.gameObject.activeSelf != uiOpen)
-                bar.gameObject.SetActive(uiOpen);
             HideWeaponWhile((uiOpen || VRSettingsWindow.Blocking) && Var.VRCamera != null);
             if (uiOpen) Show();
             else Hide();
-            if (!uiOpen)
-            {
-                grabHand = -1;
-                return;
-            }
-
-            if (grabHand >= 0)
-            {
-                Transform hand = VRUIInput.Pointers[grabHand];
-                if (hand == null || !VRControls.Grip((VRHand)grabHand))
-                {
-                    grabHand = -1;
-                }
-                else
-                {
-                    transform.position = hand.TransformPoint(grabLocalPosition);
-                    transform.rotation = hand.rotation * grabLocalRotation;
-                }
-            }
-            else
-            {
-                for (int h = 0; h < 2; h++)
-                {
-                    Transform hand = VRUIInput.Pointers[h];
-                    if (hand == null || !VRControls.GripDown((VRHand)h) || !CanGrab((VRHand)h, hand)) continue;
-                    grabHand = h;
-                    grabLocalPosition = hand.InverseTransformPoint(transform.position);
-                    grabLocalRotation = Quaternion.Inverse(hand.rotation) * transform.rotation;
-                    VRControls.Haptic((VRHand)h, 0.03f, 0.6f);
-                    break;
-                }
-            }
+            if (uiOpen) grip.Update();
+            else grip.Release();
+            bool showBar = uiOpen && !grip.Held;
+            if (bar != null && bar.gameObject.activeSelf != showBar)
+                bar.gameObject.SetActive(showBar);
         }
 
         #region Size and crop
@@ -486,41 +448,6 @@ namespace DFUVR
             return hand != null && t.IsChildOf(hand.transform);   // under the hand's anchor (HandContact)
         }
 
-        // True when the tracked controller (the pointer's parent, not the fingertip or the laser) is
-        // on one of the panel's edges: near its plane, and within the band around its border.
-        bool CanGrab(VRHand hand, Transform pointer)
-        {
-            Vector3 point = pointer.parent != null ? pointer.parent.position : pointer.position;
-            // Edges of what is shown (Content), not of the window's whole native panel
-            Rect area = ContentLocal();
-            Vector3 center = transform.TransformPoint(new Vector3(area.center.x, area.center.y, meshBounds.min.z));
-            Vector3 offset = point - center;
-            if (Mathf.Abs(Vector3.Dot(offset, transform.forward)) > GrabReach) return false;
-
-            Vector3 scale = transform.lossyScale;
-            float halfWidth = area.width * 0.5f * Mathf.Abs(scale.x);
-            float halfHeight = area.height * 0.5f * Mathf.Abs(scale.y);
-            float x = Mathf.Abs(Vector3.Dot(offset, transform.right));
-            float y = Mathf.Abs(Vector3.Dot(offset, transform.up));
-            bool withinOuter = x <= halfWidth + EdgeOutside && y <= halfHeight + EdgeOutside;
-            bool inMiddle = x < halfWidth - EdgeInside && y < halfHeight - EdgeInside;
-            return withinOuter && !inMiddle && !AimingAt(pointer, center, transform, halfWidth, halfHeight);
-        }
-
-        // The hand's laser hits the panel (centre, facing frame, half sizes in metres) further away than
-        // a hand holding its edge could: it is pointing at the panel from near its edge, not holding it
-        public static bool AimingAt(Transform pointer, Vector3 centre, Transform frame, float halfWidth, float halfHeight)
-        {
-            const float HoldingReach = 0.12f;
-            Plane plane = new Plane(frame.forward, centre);
-            Ray ray = new Ray(pointer.position, pointer.forward);
-            float distance;
-            if (!plane.Raycast(ray, out distance) || distance <= HoldingReach) return false;
-            Vector3 offset = ray.GetPoint(distance) - centre;
-            return Mathf.Abs(Vector3.Dot(offset, frame.right)) <= halfWidth && Mathf.Abs(Vector3.Dot(offset, frame.up)) <= halfHeight;
-        }
-
-
         void LateUpdate()
         {
             if (bar == null || !bar.gameObject.activeSelf) return;
@@ -544,7 +471,7 @@ namespace DFUVR
             rect.localScale = Vector3.one * BarScale;
             barObject.AddComponent<Image>().color = new Color(0.06f, 0.05f, 0.04f, 0.85f);
 
-            Text label = NewText(rect, font, "Grip an edge to move the panel", 34);
+            Text label = NewText(rect, font, "Grip a side to move the panel", 34);
             label.alignment = TextAnchor.MiddleLeft;
             Place(label.rectTransform, 20f, 0f, BarWidth - 260f, BarHeight);
 
@@ -590,6 +517,8 @@ namespace DFUVR
             rect.anchoredPosition = new Vector2(x, y);
             rect.sizeDelta = new Vector2(width, height);
         }
+
+        void OnDisable() { if (grip != null) grip.Release(); }
 
         void OnDestroy()
         {

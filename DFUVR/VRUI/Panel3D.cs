@@ -78,6 +78,8 @@ namespace DFUVR
         readonly List<Rect> thumbRects = new List<Rect>();
         // Each well's button (wells without their margin), same order as wells
         readonly List<Rect> wellButtons = new List<Rect>();
+        // Each well's key, or null (an item slot's, a scroll track's), same order as wells
+        readonly List<Key> wellKeys = new List<Key>();
 
         // Whether a point on the panel is on the button of the well WellAt gave (not just in the well's margin
         // round it, where DFU's press would land on nothing)
@@ -92,8 +94,9 @@ namespace DFUVR
 
         // How far in front of the panel's face the surface a fingertip meets is at a point (world metres): the
         // plate's stone, the face inside a button's or slot's well (buttons sink to it), or a scroll thumb's top.
-        // 0 with 3D menus off. The drawn hand stops there (HandContact).
-        public static float SurfaceAt(Vector3 worldPoint)
+        // 0 with 3D menus off. With keys a button's key counts too, as high as it stands now: the drawn hand stops
+        // there (HandContact), all but the finger pushing the key down.
+        public static float SurfaceAt(Vector3 worldPoint, bool keys = false)
         {
             Panel3D p = instance;
             if (p == null || SurfaceLift <= 0f || p.root == null || !p.root.gameObject.activeInHierarchy)
@@ -103,8 +106,9 @@ namespace DFUVR
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return Surface3D.ButtonHeight * Var.worldScale;
-            foreach (Rect r in p.wells)
-                if (r.Contains(at)) return 0f;
+            for (int i = 0; i < p.wells.Count; i++)
+                if (p.wells[i].Contains(at))
+                    return keys && p.wellKeys[i] != null ? p.wellKeys[i].height * Var.worldScale : 0f;
             // Raised platforms (the travel and rest windows'), except in their holes, which go down to the plate
             bool inHole = false;
             foreach (Rect r in p.platformHoles)
@@ -257,6 +261,7 @@ namespace DFUVR
             wells.Clear();
             tightWells.Clear();
             wellButtons.Clear();
+            wellKeys.Clear();
             thumbRects.Clear();
             stoneAreas.Clear();
             recesses.Clear();
@@ -450,6 +455,7 @@ namespace DFUVR
             bool toggle = travelPopup && TravelPopupPatch.IsToggle(button);
             // The key fills its well exactly: no gap round it, and no chamfer at the plate (TightWells)
             AddWell(topLeft, bottomRight, 0f, true, true);
+            wellKeys[wellKeys.Count - 1] = key;
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
             // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
             float rest = toggle && TravelPopupPatch.IsOn(button) ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;
@@ -741,6 +747,7 @@ namespace DFUVR
             Rect well = Rect.MinMaxRect(Mathf.Min(topLeft.x, bottomRight.x) - margin, Mathf.Min(topLeft.y, bottomRight.y) - margin,
                 Mathf.Max(topLeft.x, bottomRight.x) + margin, Mathf.Max(topLeft.y, bottomRight.y) + margin);
             wells.Add(well);
+            wellKeys.Add(null);
             if (tight) tightWells.Add(well);
         }
 

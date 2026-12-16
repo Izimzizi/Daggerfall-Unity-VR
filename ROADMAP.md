@@ -30,7 +30,9 @@ Release `v1.0.0` (or whatever number you prefer) with the steps in `CONTRIBUTING
   - Info mode on a building's wall, pickpocketing an enemy in Steal mode, and lockpicking a locked door by touch;
   - a readied touch spell with an enemy touched;
   - grip reach (8 cm) and the push (5 cm within 0.4 s at 0.6 m/s, body-relative) beyond doors;
-  - held weapons and shields against walls for each type (bows aren't pushed out; the fist relies on the hand's capsule), and the flail;
+  - held weapons and shields against walls for each type (bows aren't pushed out; the fist relies on the hand's shape), and the flail;
+  - carrying a menu by its side (`VRUI/PanelGrip.cs`; works on a Steam Frame, these cases not each tried): each side with either hand and with both, palm forward and back, near the corners, how the fingers and thumb close round the edge at different wrist angles, letting go, whether the smoothing hides trembling without lag (Debug page's Panel Smoothing, temporary: remove it before release), two menus side by side, and flat menus;
+  - the hand's own shape against menus and walls (`HandShape.cs`, `PanelContact.cs`; works on a Steam Frame, these cases not each tried): every pose at any angle on a panel's front, buttons, sides, edges and back, two menus side by side, the quick menu with the main hand, pressing and sliding over buttons with the finger tilted, flat menus, and the frame rate in crowded places;
   - the left-handed setting, and Index, Touch and Vive controllers.
   Mod-registered custom doors and custom model activations (`PlayerActivate.RegisterCustomActivation`) aren't recognised by touch; they still work with the view-centre grip.
 - **First-start welcome: headset test** (open, `VRSettingsWindow.BuildWelcome`): the welcome page opening by itself on the title menu over the title window (startup window on and off), the laser and fingertips on it, the main hand switching live (laser, activating, sheath and body slots), World Scale and Auto Height on the title menu, More opening the Player page, and Done/Close bringing the title menu back in front.

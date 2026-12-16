@@ -66,10 +66,10 @@ The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, usin
 ### Menus
 - **Laser**: point at a menu and pull the trigger to click. Pull the trigger on your other hand to switch the laser to it.
 - **Finger poke**: hold grip to point, then press buttons with your fingertip. Near the keyboard your hand points on its own.
-- **Moving the panel**: grip the menu panel by one of its edges and carry it. The **Recenter** button above the panel puts it back in front of you.
+- **Moving the panel**: hold a hand beside one of the menu panel's sides (not in front of it), palm towards it and at least your fingertips past its front, and grip to carry it; your hand closes round its edge until you let go. You can use both hands. The **Recenter** button above the panel puts it back in front of you.
 - **Keyboard**: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.
 - **Quick menu**: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.
-- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip its edge to move it.
+- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip one of its sides to move it, like the menu panel.
 - **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.
 
 ## Height, laser and sheath
