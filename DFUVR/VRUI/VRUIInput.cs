@@ -530,7 +530,10 @@ namespace DFUVR
 
             Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
             float thumbHere = ThumbSurface(cursor);
-            float surface = pokePressed ? pokeSurface : thumbHere;
+            // The inventory's item slots, raised or sunken, are pressed at their surface, the cursor held still for
+            // the click
+            float slotHere = thumbHere > 0f ? 0f : Mathf.Max(0f, Panel3D.SlotSurfaceAt(cursor) - ThumbTouchDepth);
+            float surface = pokePressed ? pokeSurface : thumbHere > 0f ? thumbHere : slotHere;
             bool raised = Panel3D.SurfaceAt(bestPoint) > 0f;
             // A slide goes on while the finger stays near the surface: up to a key's top and a little more
             if (bestDepth > Panel3D.ThumbHeight + PokeRelease)
@@ -568,7 +571,7 @@ namespace DFUVR
                 pressCursor = cursor;
                 pressPoint = bestPoint;
                 // A thumb follows the finger at once; elsewhere the cursor holds still for the click
-                cursorFrozen = surface <= 0f;
+                cursorFrozen = surface <= 0f || slotHere > 0f;
                 VRControls.Haptic(best, 0.02f, 0.5f);
                 coasting = false;
                 pokeHeldBack = TouchScroll.TryFind(cursor, out scrollStep);

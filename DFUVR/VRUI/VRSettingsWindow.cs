@@ -317,6 +317,7 @@ namespace DFUVR
             Value(debug, () => Panel3D.GlassStyleName, Panel3D.NextGlassStyle);
             Value(debug, () => Panel3D.IconsName, Panel3D.ToggleIcons);
             Value(debug, () => Panel3D.IconBoostName, Panel3D.NextIconBoost);
+            Value(debug, () => Panel3D.SlotStyleName, Panel3D.ToggleSlotStyle);
             Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
             Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);

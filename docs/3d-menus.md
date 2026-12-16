@@ -24,6 +24,10 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
   `ButtonChamfer`): only its chamfered edge shows above the plate, its sides stay hidden in the well.
 - Pressing sinks it into the well; it clicks where it bottoms out.
 - Wells that hold no button (item slots) keep a chamfer (`Surface3D.WellChamfer`), since nothing fills them.
+- In a window built from its picture (the inventory), an item slot is a tile instead of a well: raised a chamfer
+  (`ButtonChamfer`) above the plate as it's painted, every slot on its own, its painted bevel chamfered on all four
+  sides; or, being compared (Debug page, `Panel3D.RaisedSlots`), sunk as deep. A part painted as raised but built
+  sunken shows the opposite edge's bevel on each slope (`StoneBlock.RecessMirrored`), so it's lit as sunken.
 - A scroll bar is raised like its picture: its whole painted track, bevel included, is a key a button's height
   tall (the bevel its chamfer), and the thumb stands a chamfer higher on it.
 - A button painted inside a groove in a raised frame (the gold Exit, the fast travel window's Begin and Exit) is
@@ -61,6 +65,8 @@ sunken bevel as a slope down to a floor showing the picture (`Panel3D.BuildReces
   stone from the same area, 4x4 blocks at a time (`FlatPicture`), never averaged (that streaks).
 - The picture's text stands out as voxels `TextHeight` (1.2 mm) high in the picture's own colours, the letters'
   pixel drop shadows staying in the picture. A button's letters ride on its key.
+- A button whose picture DFU swaps (gold when chosen, lit, greyed) keeps that picture, its writing covered and
+  drawn as voxels in that picture's colours (`Panel3D.PictureSkin`).
 - DFU labels are hidden and drawn as voxels from DFU's classic font at their own glyph places, coloured like the
   picture's text. A label DFU draws with a drop shadow gets one; one drawn without gets none.
 - The world menus' own labels (the VR settings window's title, tabs, names, values and button labels) are voxels too

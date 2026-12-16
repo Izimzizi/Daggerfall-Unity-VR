@@ -9,7 +9,7 @@ using UnityEngine;
 namespace DFUVR
 {
     // Game windows built as the 3D object their picture draws (3D menus on), from a description of the picture's
-    // pieces (PictureWindow, PictureLayout): the character sheet and the spellbook.
+    // pieces (PictureWindow, PictureLayout): the character sheet, the spellbook, the inventory and the talk window.
     //
     // A layout lists the picture's pieces by their painted bevels' outer edges (art pixels, measured from the
     // picture: DFU's button rects are usually smaller). A platform stands PicturePlatformHeight (a key's
@@ -38,6 +38,25 @@ namespace DFUVR
             public bool liftKeys;
             // Its holes slope down over their painted sunken bevel (else straight walls)
             public bool sloped;
+            // An item slot's tile: a platform while the slots are raised (RaisedSlots), else sunk in the plate
+            public bool slot;
+            // Per hole, when its holes differ (else sloped for all)
+            public bool[] holeSloped;
+
+            public bool Sloped(int hole)
+            {
+                return holeSloped != null ? holeSloped[hole] : sloped;
+            }
+
+            // A platform with straight holes (keys, slots) and sloped ones (painted sunken areas)
+            public static PicturePiece Platform(RectInt art, int ring, RectInt[] straight, RectInt[] slopedHoles)
+            {
+                var all = new List<RectInt>(straight);
+                all.AddRange(slopedHoles);
+                var flags = new bool[all.Count];
+                for (int i = straight.Length; i < flags.Length; i++) flags[i] = true;
+                return new PicturePiece { art = art, ring = ring, holes = all.ToArray(), holeSloped = flags };
+            }
             // Its slope's width (art pixels), when not the layout's
             public int slope;
 
@@ -77,6 +96,8 @@ namespace DFUVR
             // (FlatPicture.gaps); specks too small for that, and any inside a key, are filled with stone (the
             // biggest piece's)
             public bool fillGaps;
+            // Its item slots are raised or sunken tiles (Panel3D.RaisedSlots), not wells
+            public bool surfaceSlots;
             FlatPicture made;
 
             public FlatPicture Art { get { return made ?? (made = Make()); } }
@@ -318,10 +339,151 @@ namespace DFUVR
             };
         }
 
+        // ---- The inventory (INVE00I0.IMG, 320x200, the whole screen) ----
+        // A mosaic of stone tiles lit from the top right, each a platform: the accessory cells (each a slot; the
+        // names between them lie on the plate), the paper doll's tile round its sunken picture, the
+        // two target tiles and the action column (Wagon to Gold, a groove round each button, the button level with
+        // it). The four tabs are keys; Exit is a red button in its groove inside its frame. The tabs' and action
+        // buttons' pictures are DFU's (a gold copy when chosen): shown with their writing covered (PictureSkin),
+        // the writing as voxels on the key. Item lists and scroll bars are built as in any window. Only the
+        // inventory itself: the trade window (a subclass) has its own picture
+
+        static readonly RectInt InventoryExit = new RectInt(222, 178, 39, 22);
+        static readonly RectInt DollHole = new RectInt(48, 12, 113, 186);
+        static readonly RectInt[] InventoryTabs =
+        {
+            new RectInt(0, 0, 92, 10), new RectInt(93, 0, 69, 10), new RectInt(163, 0, 91, 10), new RectInt(255, 0, 65, 10),
+        };
+        // Wagon, Info, Equip, Remove, Use, Gold
+        static readonly int[] InventoryActionRows = { 14, 36, 58, 80, 103, 126 };
+
+        // The item slots are tiles, raised as painted or sunken as deep (RaisedSlots): the accessory cells, and
+        // each item list slot where DFU shows it (PictureSlotTiles)
+        static PictureLayout MakeInventoryLayout()
+        {
+            var none = new RectInt[0];
+            var pieces = new List<PicturePiece>();
+            foreach (RectInt tab in InventoryTabs)
+                pieces.Add(PicturePiece.Key(tab, 1, tab));
+            for (int k = 0; k < 6; k++)
+                foreach (int x in new[] { 0, 23 })
+                {
+                    PicturePiece cell = PicturePiece.Platform(new RectInt(x, 10 + 31 * k, 23, 22), 1, none, none);
+                    cell.slot = true;
+                    pieces.Add(cell);
+                }
+            pieces.Add(PicturePiece.Platform(new RectInt(46, 10, 117, 190), 1, none, new[] { DollHole }));
+            pieces.Add(PicturePiece.Platform(new RectInt(163, 10, 59, 38), 1, none, none));
+            pieces.Add(PicturePiece.Platform(new RectInt(261, 10, 59, 38), 1, none, none));
+            var grooves = new RectInt[InventoryActionRows.Length];
+            for (int i = 0; i < grooves.Length; i++)
+            {
+                var button = new RectInt(226, InventoryActionRows[i], 31, 14);
+                grooves[i] = new RectInt(button.x - 1, button.y - 1, button.width + 2, button.height + 2);
+                pieces.Add(PicturePiece.Key(button, 1, button));
+            }
+            pieces.Add(PicturePiece.Platform(new RectInt(222, 10, 39, 134), 1, grooves, none));
+            pieces.Add(PicturePiece.Framed(InventoryExit, new RectInt(225, 181, 33, 16), new RectInt(226, 182, 31, 14), InventoryExit));
+            return new PictureLayout
+            {
+                img = "INVE00I0.IMG", width = 320, height = 200, pieces = pieces.ToArray(),
+                plain = new[] { InventoryExit, DollHole }, slope = 1, surfaceSlots = true,
+            };
+        }
+
+        static PictureWindow MakeInventoryWindow()
+        {
+            System.Type t = typeof(DaggerfallInventoryWindow);
+            var fields = new List<FieldInfo> { AccessTools.Field(t, "localTargetIconLabel"), AccessTools.Field(t, "remoteTargetIconLabel") };
+            PictureLayout layout = MakeInventoryLayout();
+            return new PictureWindow
+            {
+                type = t,
+                panel = w => ((DaggerfallInventoryWindow)w).NativePanel,
+                layout = w => w.GetType() == t ? layout : null,
+                labels = w =>
+                {
+                    var labels = new List<TextLabel>();
+                    foreach (FieldInfo f in fields)
+                    {
+                        TextLabel label = LabelField(f, w);
+                        if (label != null) labels.Add(label);
+                    }
+                    return labels;
+                },
+                centred = (w, label) => false,
+            };
+        }
+
+        // ---- The talk window (TALK01I0.IMG, 320x200, the whole screen) ----
+        // Three stone tiles lit from the top right, each a platform with its sunken areas cut in: the left one
+        // with the six buttons in it and the topic list (Okay standing in it), the top right with what you say
+        // and the tone box, the bottom right with the portrait, the conversation, Copy To Logbook and the red
+        // Goodbye. Tell Me About, Where Is and the four categories are keys whose pictures DFU swaps (lit, gold or
+        // greyed): shown with their writing covered (PictureSkin), the writing as voxels on the key. The tone
+        // squares, arrows and scroll bars are on DFU's native panel, built as in any window
+
+        static readonly RectInt TalkPortrait = new RectInt(118, 64, 66, 66);
+        static readonly RectInt TalkGoodbye = new RectInt(118, 183, 67, 10);
+        static readonly RectInt TalkCopy = new RectInt(118, 158, 67, 18);
+        static readonly RectInt TalkOkay = new RectInt(4, 186, 107, 10);
+        static readonly RectInt[] TalkButtons =
+        {
+            new RectInt(4, 4, 107, 10), new RectInt(4, 14, 107, 10), new RectInt(4, 26, 107, 10),
+            new RectInt(4, 36, 107, 10), new RectInt(4, 46, 107, 10), new RectInt(4, 56, 107, 10),
+        };
+
+        static PictureLayout MakeTalkLayout()
+        {
+            var none = new RectInt[0];
+            var pieces = new List<PicturePiece>
+            {
+                PicturePiece.Platform(new RectInt(0, 0, 115, 200), 1, TalkButtons, new[] { new RectInt(3, 68, 109, 129) }),
+                PicturePiece.Platform(new RectInt(115, 0, 205, 50), 1, none, new[] { new RectInt(122, 7, 126, 40), new RectInt(254, 15, 59, 32) }),
+                PicturePiece.Platform(new RectInt(115, 50, 205, 150), 1, new[] { TalkCopy, TalkGoodbye },
+                    new[] { TalkPortrait, new RectInt(187, 63, 126, 130) }),
+            };
+            foreach (RectInt r in TalkButtons)
+                pieces.Add(PicturePiece.Key(r, 1, r));
+            pieces.Add(PicturePiece.Key(TalkCopy, 1, TalkCopy));
+            pieces.Add(PicturePiece.Key(TalkGoodbye, 1, TalkGoodbye));
+            pieces.Add(PicturePiece.Key(TalkOkay, 1, TalkOkay));
+            return new PictureLayout
+            {
+                img = "TALK01I0.IMG", width = 320, height = 200, pieces = pieces.ToArray(),
+                plain = new[] { TalkPortrait, TalkGoodbye }, slope = 1,
+            };
+        }
+
+        static PictureWindow MakeTalkWindow()
+        {
+            System.Type t = typeof(DaggerfallTalkWindow);
+            FieldInfo panelField = AccessTools.Field(t, "mainPanel");
+            var fields = new List<FieldInfo> { AccessTools.Field(t, "labelNameNPC"), AccessTools.Field(t, "textlabelPlayerSays") };
+            PictureLayout layout = MakeTalkLayout();
+            return new PictureWindow
+            {
+                type = t,
+                panel = w => panelField != null ? panelField.GetValue(w) as Panel : null,
+                layout = w => layout,
+                labels = w =>
+                {
+                    var labels = new List<TextLabel>();
+                    foreach (FieldInfo f in fields)
+                    {
+                        TextLabel label = LabelField(f, w);
+                        if (label != null) labels.Add(label);
+                    }
+                    return labels;
+                },
+                centred = (w, label) => false,
+            };
+        }
+
         static PictureWindow[] pictureWindowsMade;
         static PictureWindow[] PictureWindows
         {
-            get { return pictureWindowsMade ?? (pictureWindowsMade = new[] { MakeSheetWindow(), MakeSpellbookWindow() }); }
+            get { return pictureWindowsMade ?? (pictureWindowsMade = new[] { MakeSheetWindow(), MakeSpellbookWindow(), MakeInventoryWindow(), MakeTalkWindow() }); }
         }
 
         // ---- Building them ----
@@ -896,6 +1058,327 @@ namespace DFUVR
             return true;
         }
 
+        // ---- Keys' own pictures (PictureSkin) ----
+        // DFU swaps some buttons' pictures (an inventory tab or action, gold when chosen; the talk window's lit,
+        // gold or greyed buttons). A key with one shows a copy with its writing covered with stone from the same
+        // picture, and the writing stands out as voxels in the picture's colours. The writing is the picture's
+        // own where the skin has yellow there too (one cut from the picture), else its bright yellows and the
+        // golds touching them (the talk window's gold buttons have their letters elsewhere); greyed writing isn't
+        // found, so it stays painted
+        class PictureSkin
+        {
+            public Texture2D original, flat, colours;
+            public bool[] text;
+            public int width, height;
+
+            public bool IsText(int x, int y)
+            {
+                return x >= 0 && y >= 0 && x < width && y < height && text[x + y * width];
+            }
+        }
+
+        static readonly Dictionary<Texture2D, PictureSkin> skins = new Dictionary<Texture2D, PictureSkin>();
+        static readonly Dictionary<Texture2D, PictureSkin> skinFlats = new Dictionary<Texture2D, PictureSkin>();
+        // Buttons showing a skin, to put DFU's picture back
+        readonly HashSet<Button> picSkinned = new HashSet<Button>();
+
+        // The key's skin, swapped in for DFU's picture; null when the button has no picture of its own
+        PictureSkin SkinOf(Button button, RectInt art, FlatPicture picture)
+        {
+            Texture2D t = button.BackgroundTexture;
+            if (t == null) return null;
+            PictureSkin skin;
+            if (skinFlats.TryGetValue(t, out skin)) return skin;
+            if (!skins.TryGetValue(t, out skin))
+            {
+                if (skins.Count > 256)
+                {
+                    skins.Clear();
+                    skinFlats.Clear();
+                }
+                skin = MakeSkin(t, art, picture);
+                skins[t] = skin;
+                if (skin != null) skinFlats[skin.flat] = skin;
+            }
+            if (skin == null) return null;
+            picSkinned.Add(button);
+            button.BackgroundTexture = skin.flat;
+            return skin;
+        }
+
+        static Color32[] ReadPixels(Texture2D t)
+        {
+            if (t.isReadable)
+                try { return t.GetPixels32(); }
+                catch (System.Exception) { }
+            int w = t.width, h = t.height;
+            RenderTexture rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            RenderTexture previous = RenderTexture.active;
+            Graphics.Blit(t, rt);
+            RenderTexture.active = rt;
+            Texture2D copy = new Texture2D(w, h, TextureFormat.ARGB32, false);
+            copy.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+            Color32[] pixels = copy.GetPixels32();
+            Destroy(copy);
+            return pixels;
+        }
+
+        static bool Bright(Color32 c) { return c.r >= 200 && c.g >= 180 && c.b <= 140; }
+        static bool Golden(Color32 c) { return c.r >= 160 && c.g >= 140 && c.b <= 60; }
+
+        static PictureSkin MakeSkin(Texture2D t, RectInt art, FlatPicture picture)
+        {
+            int w = t.width, h = t.height;
+            if (w < 4 || h < 4) return null;
+            Color32[] original;
+            try { original = ReadPixels(t); }
+            catch (System.Exception e)
+            {
+                Plugin.LoggerInstance.LogWarning("3D window: can't read a button's picture: " + e.Message);
+                return null;
+            }
+            System.Func<int, int, int> at = (x, y) => x + (h - 1 - y) * w;
+            var text = new bool[w * h];
+
+            // The picture's own writing, where the skin is yellow there too
+            int total = 0, hits = 0;
+            if (w == art.width && h == art.height)
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        if (picture.IsText(art.x + x, art.y + y))
+                        {
+                            total++;
+                            Color32 c = original[at(x, y)];
+                            if (c.r >= 160 && c.g >= 140 && c.b <= 110) hits++;
+                        }
+            if (total > 0 && hits >= total * 0.9f)
+            {
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        text[x + y * w] = picture.IsText(art.x + x, art.y + y);
+            }
+            else
+            {
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        text[x + y * w] = original[at(x, y)].a > 0 && Bright(original[at(x, y)]);
+                // Letters shade from bright to gold down their strokes
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    var grown = (bool[])text.Clone();
+                    for (int y = 0; y < h; y++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            if (text[x + y * w] || !Golden(original[at(x, y)])) continue;
+                            if ((y > 0 && text[x + (y - 1) * w]) || (y < h - 1 && text[x + (y + 1) * w]) ||
+                                (x > 0 && text[x - 1 + y * w]) || (x < w - 1 && text[x + 1 + y * w]))
+                                grown[x + y * w] = true;
+                        }
+                    text = grown;
+                }
+            }
+
+            var skin = new PictureSkin { original = t, text = text, width = w, height = h };
+            // Stone to cover the writing with: not the writing, its shadow or the picture's edge
+            System.Func<int, int, int, bool> near = (x, y, reach) =>
+            {
+                for (int dy = -reach; dy <= reach; dy++)
+                    for (int dx = -reach; dx <= reach; dx++)
+                        if ((dx != 0 || dy != 0) && skin.IsText(x + dx, y + dy)) return true;
+                return false;
+            };
+            var clean = new bool[w * h];
+            for (int y = 1; y < h - 1; y++)
+                for (int x = 1; x < w - 1; x++)
+                {
+                    Color32 c = original[at(x, y)];
+                    clean[x + y * w] = !text[x + y * w] && c.a > 0 && !near(x, y, 1) && !(c.r + c.g + c.b < 200 && near(x, y, 2));
+                }
+            Color32[] pixels = (Color32[])original.Clone();
+            System.Random random = new System.Random(11);
+            const int Block = 4;
+            var need = new List<int>();
+            for (int by = 0; by < h; by += Block)
+                for (int bx = 0; bx < w; bx += Block)
+                {
+                    need.Clear();
+                    for (int y = by; y < by + Block && y < h; y++)
+                        for (int x = bx; x < bx + Block && x < w; x++)
+                            if (text[x + y * w]) need.Add(x + y * w);
+                    if (need.Count == 0) continue;
+                    bool copied = false;
+                    for (int attempt = 0; attempt < 2000 && !copied; attempt++)
+                    {
+                        int dx = random.Next(-w, w), dy = random.Next(-Block, Block + 1);
+                        bool fits = true;
+                        foreach (int i in need)
+                        {
+                            int sx = i % w + dx, sy = i / w + dy;
+                            if (sx < 0 || sy < 0 || sx >= w || sy >= h || !clean[sx + sy * w]) { fits = false; break; }
+                        }
+                        if (!fits) continue;
+                        foreach (int i in need)
+                            pixels[at(i % w, i / w)] = original[at(i % w + dx, i / w + dy)];
+                        copied = true;
+                    }
+                    if (copied) continue;
+                    foreach (int i in need)
+                    {
+                        int y = i / w, from = -1;
+                        for (int attempt = 0; attempt < 400 && from < 0; attempt++)
+                        {
+                            int x = random.Next(w), sy = Mathf.Clamp(y + random.Next(-1, 2), 0, h - 1);
+                            if (clean[x + sy * w]) from = x + sy * w;
+                        }
+                        if (from >= 0) pixels[at(i % w, y)] = original[at(from % w, from / w)];
+                    }
+                }
+            skin.flat = new Texture2D(w, h, TextureFormat.ARGB32, false) { name = "DFUVR skin " + t.name, filterMode = t.filterMode, wrapMode = TextureWrapMode.Clamp };
+            skin.flat.SetPixels32(pixels);
+            skin.flat.Apply(false, false);
+            skin.colours = Banded(original, w, h, null);
+            return skin;
+        }
+
+        // A skinned key's writing, built on the panel's face and moved out with its key's top
+        void SkinKeyLetters(Button button, PictureSkin skin, string signature)
+        {
+            Key key;
+            if (!keys.TryGetValue(button, out key) || key.go == null) return;
+            Voxels letters;
+            if (!picKeyText.TryGetValue(button, out letters) || letters.go == null)
+            {
+                letters = NewVoxels("Key Letters", key.go.transform);
+                picKeyText[button] = letters;
+            }
+            letters.go.transform.localPosition = new Vector3(0f, 0f, -key.height);
+            signature += "|skin" + skin.flat.GetInstanceID();
+            if (letters.signature == signature) return;
+            letters.signature = signature;
+            Rect r = button.Rectangle;
+            float sx = r.width / skin.width, sy = r.height / skin.height, face = FaceZ();
+            VoxelBuilder vb = new VoxelBuilder(skin.width, skin.height);
+            for (int y = 0; y < skin.height; y++)
+                for (int x = 0; x < skin.width; x++)
+                    if (skin.IsText(x, y))
+                        vb.AddPixel(this, r.x + x * sx, r.y + y * sy, sx, sy, face,
+                            skin.IsText(x - 1, y), skin.IsText(x + 1, y), skin.IsText(x, y - 1), skin.IsText(x, y + 1), x, skin.height - 1 - y);
+            vb.Apply(letters, skin.colours);
+        }
+
+        void RestoreSkins()
+        {
+            foreach (Button button in picSkinned)
+            {
+                PictureSkin skin;
+                if (button != null && button.BackgroundTexture != null && skinFlats.TryGetValue(button.BackgroundTexture, out skin))
+                    button.BackgroundTexture = skin.original;
+            }
+            picSkinned.Clear();
+        }
+
+        // ---- Raised and sunken slots ----
+        // A temporary Debug switch: the inventory's item slots raised off the plate as painted, or sunk into it,
+        // by the same PicturePlatformHeight. Their items stand on them, and they're pressed at their surface
+        public static bool RaisedSlots = true;
+        public static string SlotStyleName { get { return RaisedSlots ? "Item Slots: Raised" : "Item Slots: Sunken"; } }
+        public static void ToggleSlotStyle() { RaisedSlots = !RaisedSlots; }
+        // How far such a slot's surface is in front of the panel's face
+        static float SlotSurface { get { return Surface3D.PlateHeight + (RaisedSlots ? PicturePlatformHeight : -PicturePlatformHeight); } }
+        // This frame's slots (layout pixels), and an item list's raised ones, each a tile of its own
+        readonly List<Rect> surfaceSlotRects = new List<Rect>();
+        readonly List<Rect> raisedListRects = new List<Rect>();
+
+        // A slot of the shown picture window is a raised or sunken tile (else it's a well)
+        bool SurfaceSlot(Button button)
+        {
+            if (!picturePopup || picLayout == null || !picLayout.surfaceSlots) return false;
+            surfaceSlotRects.Add(button.Rectangle);
+            bool list = items.ListButtons.Contains(button);
+            if (!RaisedSlots) SunkenSlot(button.Rectangle, list);
+            else if (list) raisedListRects.Add(button.Rectangle);
+            return true;
+        }
+
+        // A slot sunk into the plate: its painted bevelled frame slopes down to its floor on every side, showing
+        // the opposite side's bevel (StoneBlock.RecessMirrored), since it's painted as raised. A list slot's
+        // button covers its frame (a pixel of its 23x22 picture); an accessory slot's sits inside it, an art
+        // pixel wide
+        void SunkenSlot(Rect r, bool list)
+        {
+            float dx, dy;
+            if (list)
+            {
+                dx = r.width * FrameWidth;
+                dy = r.height * FrameHeight;
+            }
+            else
+            {
+                dx = picPanel.Rectangle.width / picLayout.width;
+                dy = picPanel.Rectangle.height / picLayout.height;
+                r = Rect.MinMaxRect(r.xMin - dx, r.yMin - dy, r.xMax + dx, r.yMax + dy);
+            }
+            Vector3 a, b, c, d;
+            Vector2 uv;
+            if (!ToRoot(r.xMin, r.yMin, out a, out uv) | !ToRoot(r.xMax, r.yMax, out b, out uv) |
+                !ToRoot(r.xMin + dx, r.yMin + dy, out c, out uv) | !ToRoot(r.xMax - dx, r.yMax - dy, out d, out uv)) return;
+            recesses.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
+            recessFloors.Add(Rect.MinMaxRect(Mathf.Min(c.x, d.x), Mathf.Min(c.y, d.y), Mathf.Max(c.x, d.x), Mathf.Max(c.y, d.y)));
+        }
+
+        static readonly List<Rect> noHoles = new List<Rect>();
+
+        // An item list's raised slots as tiles: each slot's whole picture raised, its bevelled frame (a slot pixel, the
+        // picture is 23 wide) the chamfer on every side. Returns the next free platform
+        int PictureSlotTiles(int k, float back, float height)
+        {
+            foreach (Rect r in raisedListRects)
+            {
+                if (k >= picPlatforms.Count)
+                {
+                    Key key = new Key();
+                    key.go = NewMeshObject("Picture Platform", keyMaterial, out key.mesh);
+                    key.go.GetComponent<MeshRenderer>().sharedMaterials = new[] { keyLightSides, keyDarkSides, keyMaterial };
+                    picPlatforms.Add(key);
+                }
+                Key tile = picPlatforms[k++];
+                if (!tile.go.activeSelf) tile.go.SetActive(true);
+                Vector3 a, b;
+                Vector2 uvA, uvB;
+                if (!ToRoot(r.xMin, r.yMin, out a, out uvA) | !ToRoot(r.xMax, r.yMax, out b, out uvB))
+                {
+                    tile.mesh.Clear();
+                    continue;
+                }
+                raised.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
+                float chamfer = Mathf.Min(Mathf.Abs(b.x - a.x) * FrameWidth, height * 0.8f);
+                BuildPlatformWithHoles(tile.mesh, a, b, uvA, uvB, noHoles, back, height, chamfer);
+            }
+            return k;
+        }
+
+        // How far a raised or sunken slot's surface is in front of the panel's face at a cursor (layout pixels),
+        // or 0 where there's none
+        public static float SlotSurfaceAt(Vector2 cursor)
+        {
+            Panel3D p = instance;
+            if (p == null || SurfaceLift <= 0f) return 0f;
+            foreach (Rect r in p.surfaceSlotRects)
+                if (r.Contains(cursor)) return SlotSurface;
+            return 0f;
+        }
+
+        // How far an item picture stands out from the face: on a raised or sunken slot, its surface
+        float ItemLift(Panel picture)
+        {
+            Vector2 centre = picture.Rectangle.center;
+            foreach (Rect r in surfaceSlotRects)
+                if (r.Contains(centre)) return SlotSurface;
+            return 0f;
+        }
+
         // A button that's no key in the shown picture window stays flat
         bool PictureFlat(Button button)
         {
@@ -958,7 +1441,7 @@ namespace DFUVR
             var platformRects = new List<RectInt>();
             foreach (PicturePiece p in picLayout.pieces)
             {
-                if (p.key) continue;
+                if (p.key || (p.slot && !RaisedSlots)) continue;
                 platformRects.Add(p.art);
                 if (k >= picPlatforms.Count)
                 {
@@ -979,8 +1462,9 @@ namespace DFUVR
                 }
                 var holes = new List<Rect>();
                 if (p.holes != null)
-                    foreach (RectInt h in p.holes)
+                    for (int hi = 0; hi < p.holes.Length; hi++)
                     {
+                        RectInt h = p.holes[hi];
                         Rect hr = ArtRect(panel, px, py, h);
                         Vector3 ha, hb;
                         ToRoot(hr.xMin, hr.yMin, out ha, out uv);
@@ -988,7 +1472,7 @@ namespace DFUVR
                         Rect hole = Rect.MinMaxRect(Mathf.Min(ha.x, hb.x), Mathf.Min(ha.y, hb.y), Mathf.Max(ha.x, hb.x), Mathf.Max(ha.y, hb.y));
                         holes.Add(hole);
                         platformHoles.Add(hole);
-                        if (p.sloped)
+                        if (p.Sloped(hi))
                         {
                             int width = p.slope > 0 ? p.slope : picLayout.slope;
                             List<Rect> list;
@@ -1002,6 +1486,7 @@ namespace DFUVR
                 float chamfer = Mathf.Min(p.ring * pixel, height * 0.8f);
                 BuildPlatformWithHoles(platform.mesh, a, b, uvA, uvB, holes, back, height, chamfer);
             }
+            k = PictureSlotTiles(k, back, height);
             for (int i = k; i < picPlatforms.Count; i++)
                 if (picPlatforms[i].go.activeSelf) picPlatforms[i].go.SetActive(false);
 
@@ -1050,7 +1535,10 @@ namespace DFUVR
             foreach (Button button in found)
             {
                 PicturePiece p;
-                if (picPieces.TryGetValue(button, out p)) PictureKeyLetters(button, p.art, art, panel, px, py, signature, picKeyText);
+                if (!picPieces.TryGetValue(button, out p)) continue;
+                PictureSkin skin = p.well.HasValue ? null : SkinOf(button, p.art, art);
+                if (skin != null) SkinKeyLetters(button, skin, signature);
+                else PictureKeyLetters(button, p.art, art, panel, px, py, signature, picKeyText);
             }
             var seen = new HashSet<TextLabel>();
             foreach (TextLabel label in picDef.labels(window))
@@ -1146,6 +1634,7 @@ namespace DFUVR
                 (picPanel.BackgroundTexture == picLayout.Art.flat || picPanel.BackgroundTexture == picLayout.Art.glass))
                 picPanel.BackgroundTexture = picOriginal;
             pictureHidden.Clear();
+            RestoreSkins();
             foreach (KeyValuePair<Button, Rect> pair in picMoved)
                 if (pair.Key != null)
                 {

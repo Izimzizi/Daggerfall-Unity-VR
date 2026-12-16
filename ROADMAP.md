@@ -17,6 +17,8 @@ Release `v1.0.0` (or whatever number you prefer) with the steps in `CONTRIBUTING
   - laser tip pose
   - the lookout gesture
 - **HUD popup text not shown in VR** (open): DFU's scrolling messages at the top of the screen (`DaggerfallUI.AddHUDText`, e.g. "You see …", info mode results) only reach the UI texture. The old notification camera was never displayed either. They could go on the message banner (`VRToast`) like the mid-screen text.
+- **3D windows still to build** (open, `Panel3D.Picture.cs`): the automap, quest log and spell maker, the smaller windows (potion maker, bank, controls, save and load), the trade window, character creation, and the travel map's location pins still use the plain raised buttons and wells.
+- **Inventory and talk window in 3D: headset test** (open): the talk window's tiles, sunken areas and raised letters (gold, lit and greyed buttons), the inventory's tabs and action buttons when chosen, and the item slots raised and sunken (Debug page, Item Slots), with the laser and fingertips. Then pick a slot style, the spellbook's glass style and icon settings, and remove their Debug switches.
 - **Small windows sit high** (open): the panel centres DFU's whole 320x200 window frame in front of you. Small windows drawn near the top of that frame, like the pause menu, end up above eye level. The fix would be to centre on the shown part (`PanelGrab.Content`) when placing.
 - **Log errors to look into** (open):
   - `Failed to run Initializer of Patcher: NullReferenceException` at startup, from a BepInEx preloader patcher (probably VRPatcher). The game still runs.

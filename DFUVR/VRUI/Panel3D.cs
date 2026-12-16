@@ -126,7 +126,7 @@ namespace DFUVR
                 foreach (Rect r in p.raised)
                     if (r.Contains(at)) return (height + p.RaisedHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
-                if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
+                if (r.Contains(at)) { height -= p.RecessDepth; break; }
             return height * Var.worldScale;
         }
 
@@ -158,7 +158,7 @@ namespace DFUVR
                 foreach (Rect r in p.raised)
                     if (r.Contains(at)) return (height + p.RaisedHeight) * Var.worldScale;
             foreach (Rect r in p.recesses)
-                if (r.Contains(at)) { height -= BiographyRecessDepth; break; }
+                if (r.Contains(at)) { height -= p.RecessDepth; break; }
             return height * Var.worldScale;
         }
 
@@ -220,6 +220,7 @@ namespace DFUVR
             block = StoneBlock.Create(root, StonePixel, Surface3D.Land);
             root.gameObject.SetActive(false);
             items = new ItemVoxels(root);
+            items.Lift = ItemLift;
         }
 
         GameObject NewMeshObject(string name, Material material, out Mesh mesh)
@@ -288,8 +289,11 @@ namespace DFUVR
             thumbRects.Clear();
             trackRects.Clear();
             recesses.Clear();
+            recessFloors.Clear();
             trackRecesses.Clear();
             trackBars.Clear();
+            surfaceSlotRects.Clear();
+            raisedListRects.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Key key in thumbs.Values) key.used = false;
@@ -299,7 +303,9 @@ namespace DFUVR
             foreach (Button button in found)
             {
                 if (items.FlatButtons.Contains(button))
-                    SlotWell(button);
+                {
+                    if (!SurfaceSlot(button)) SlotWell(button);
+                }
                 else if (pausePopup && PauseTrackWell(button)) { }
                 else if (PictureFlat(button)) { }
                 else
@@ -407,7 +413,10 @@ namespace DFUVR
         // The biography's answer text boxes are sunk this far into the plate (metres), so the square beside
         // each stands proud of them like a button
         const float BiographyRecessDepth = 0.003f;
-        readonly List<Rect> recesses = new List<Rect>();
+        // The plate's sunken areas this frame (root space): the biography's text boxes, or a picture window's
+        // sunken item slots, as deep as its platforms are high, with their floors (SunkenSlot)
+        readonly List<Rect> recesses = new List<Rect>(), recessFloors = new List<Rect>();
+        float RecessDepth { get { return picturePopup ? PicturePlatformHeight : BiographyRecessDepth; } }
 
         // A biography answer's text box (BIOG00I0.IMG): from the square's light edge to the dark edge before the
         // next square (or the window's frame), its dark top and light bottom rows included; those edge pixels are
@@ -793,8 +802,10 @@ namespace DFUVR
             faceMaterial.mainTexture = texture;
             block.FaceMaterial = faceMaterial;
             block.Recesses = recesses;
-            block.RecessDepth = BiographyRecessDepth;
+            block.RecessDepth = RecessDepth;
             block.RecessChamfer = recessChamfer;
+            block.RecessFloors = recessFloors;
+            block.RecessMirrored = picturePopup;
             Vector3 position = block.transform.localPosition;
             if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
             block.TightWells = tightWells;
