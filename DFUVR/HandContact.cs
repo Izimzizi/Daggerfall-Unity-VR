@@ -1,6 +1,7 @@
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Entity;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DFUVR
@@ -9,26 +10,28 @@ namespace DFUVR
     // the tracked controller goes on. Nothing physical is added: each hand has an anchor (a child of the tracked
     // controller) that everything drawn on the hand hangs from (the hand model, the controller model, held
     // weapons and shields, the watch), and each frame the anchor is moved back out of the world.
-    //   - the hand: a capsule round the pose it shows (HandSkeleton.TryGetPoseCapsule; a sphere round the palm
-    //     without the hand model) is swept from where the drawn hand was last frame (its offset from the tracked
-    //     hand, kept in VRParent's space, so walking and turning carry it) to the tracked hand, sliding along what
-    //     it hits. If it starts inside something (the hand turned into a wall, or a door swung into it) it is
-    //     swept from the head instead, so it can't stay on the far side.
+    //   - the hand: the shape of the pose it shows (HandShape: capsules filling its palm and fingers; a ball round
+    //     the palm without the hand model) is swept from where the drawn hand was last frame (its offset from the
+    //     tracked hand, kept in VRParent's space, so walking and turning carry it) to the tracked hand, sliding
+    //     along what it hits. If it starts inside something (the hand turned into a wall, or a door swung into
+    //     it) it's first backed out of that, or swept from the head instead, so it can't stay on the far side.
     //   - what it holds: a ray from the drawn palm to each corner of the weapon's or shield's collider; a corner
     //     past a surface pushes the hand back out along that surface's normal. Rays from the palm catch thin doors
     //     a blade is pushed through, which pushing out by overlap wouldn't.
     // Everything that reads the tracked controller (climbing, the laser, weapon fitting, body slots) still gets
     // the controller, because the controller transforms themselves never move. Enemies, people, loose objects
     // and triggers (other than open doors) aren't solid, so weapons still reach enemies.
-    // Off while a menu, world menu or the VR settings window is open (the panel may sit inside a wall) and while
-    // adjusting weapon fit.
+    // While a menu, world menu or the VR settings window is open the world isn't solid (the panel may sit inside a
+    // wall) but the menus are (SolvePanels), and a hand carrying one is drawn closed round its edge (HoldPanel), the
+    // only time the anchor is turned as well as moved. Off while adjusting weapon fit.
     //
     // The contact is also what the touch-to-activate push reads (HandTouch): how far the tracked hand has gone
     // past the drawn one into the surface.
     public class HandContact : MonoBehaviour
     {
         const float Radius = 0.04f;          // the hand's sphere without the hand model
-        const float Skin = 0.004f;
+        const float Skin = 0.004f;           // the swept shape stops this far off a surface...
+        const float Inset = 0.003f;          // ...and is this much thinner than the hand: the drawn skin meets it
         const float ResetDistance = 0.6f;     // drawn hand this far from the tracked one: start again from the head
         const float MaxHeldPush = 0.6f;
         const float TouchSpeed = 0.4f;        // m/s into a surface for a haptic tick
@@ -44,6 +47,28 @@ namespace DFUVR
         static readonly RaycastHit[] castBuffer = new RaycastHit[32];
         static readonly Collider[] overlapBuffer = new Collider[32];
         static readonly Vector3[] corners = new Vector3[8];
+        // The hand's shape in the world, at the tracked hand
+        static HandShape ball;
+        static int capsules;
+        static Vector3[] capsuleA = new Vector3[0], capsuleB = new Vector3[0];
+        static float[] capsuleRadius = new float[0];
+        // Whether a collider is solid, as found this frame
+        static readonly Dictionary<Collider, bool> solidity = new Dictionary<Collider, bool>();
+        // The drawn hand's offset last frame, whatever held it (VRParent space)
+        static readonly Vector3[] drawn = new Vector3[2];
+        // What holds the drawn hand back this frame, for the newer tracked pose before rendering (OnBeforeRender):
+        // each surface's normal and how far back it holds it, the offset, and where the tracked hand was (VRParent
+        // space: the player moving in between isn't the hand moving)
+        static readonly List<KeyValuePair<Vector3, float>>[] holds = { new List<KeyValuePair<Vector3, float>>(), new List<KeyValuePair<Vector3, float>>() };
+        static readonly Vector3[] heldOffset = new Vector3[2], heldFrom = new Vector3[2];
+        // The anchor's turn from the tracked hand: to a carried menu's edge, and back once it's let go
+        static readonly Quaternion[] turns = { Quaternion.identity, Quaternion.identity };
+        const float TurnBack = 540f;         // degrees a second
+        // Carrying a menu: where it's drawn (world), and the hand as it was drawn when it took it (its offset in
+        // VRParent's space, and its turn)
+        static readonly bool[] carrying = new bool[2];
+        static readonly Vector3[] carriedAt = new Vector3[2], takenOffset = new Vector3[2];
+        static readonly Quaternion[] carriedTurn = new Quaternion[2], takenTurn = new Quaternion[2];
 
         // The hand's anchor: parent of everything drawn on it. The controller's transform when there is none.
         public static Transform Holder(VRHand hand)
@@ -86,15 +111,84 @@ namespace DFUVR
             if (instance == this) instance = null;
         }
 
+        void OnEnable() { Application.onBeforeRender += OnBeforeRender; }
+        void OnDisable() { Application.onBeforeRender -= OnBeforeRender; }
+
+        // The controllers take a newer pose just before rendering, and the drawn hands with them: a held one is kept
+        // on its surface, so it neither dips into it nor lifts off while the real hand moves
+        static void OnBeforeRender()
+        {
+            if (Var.VRParent == null) return;
+            Transform space = Var.VRParent.transform;
+            for (int h = 0; h < 2; h++)
+            {
+                if (anchors[h] == null) continue;
+                if (carrying[h])
+                {
+                    // With the menu, which was placed for the hand's earlier pose
+                    anchors[h].SetPositionAndRotation(carriedAt[h], carriedTurn[h]);
+                    continue;
+                }
+                if (holds[h].Count == 0) continue;
+                Vector3 tracked = anchors[h].parent.position, offset = heldOffset[h];
+                Vector3 moved = space.TransformVector(space.InverseTransformPoint(tracked) - heldFrom[h]);
+                foreach (KeyValuePair<Vector3, float> hold in holds[h])
+                    offset += hold.Key * (Mathf.Max(0f, hold.Value - Vector3.Dot(moved, hold.Key)) - hold.Value);
+                anchors[h].position = tracked + offset;
+            }
+        }
+
+        // Draws the hand at an offset from the tracked hand
+        static void Draw(int h, Transform tracked, Transform space, Vector3 offset)
+        {
+            anchors[h].localRotation = turns[h];
+            anchors[h].position = tracked.position + offset;
+            drawn[h] = space.InverseTransformVector(offset);
+            heldOffset[h] = offset;
+            heldFrom[h] = space.InverseTransformPoint(tracked.position);
+        }
+
+        // The shape of the pose the hand shows, and where it is in the world (the axes carry its scale). Without
+        // the hand model, a ball round the palm.
+        static HandShape ShapeOf(VRHand hand, Transform tracked, out PanelPose pose)
+        {
+            Vector3 position;
+            Quaternion rotation;
+            HandShape shape;
+            if (HandSkeleton.TryGetShape(hand, out position, out rotation, out shape))
+            {
+                position = turns[(int)hand] * position;
+                rotation = turns[(int)hand] * rotation;
+                pose.origin = tracked.TransformPoint(position);
+                pose.x = tracked.TransformVector(rotation * Vector3.right);
+                pose.y = tracked.TransformVector(rotation * Vector3.up);
+                pose.z = tracked.TransformVector(rotation * Vector3.forward);
+                return shape;
+            }
+            if (ball == null) ball = HandShape.Ball(Radius);
+            float scale = tracked.lossyScale.x;
+            pose.origin = PhysicalClimbing.PalmPoint(hand);
+            pose.x = Vector3.right * scale;
+            pose.y = Vector3.up * scale;
+            pose.z = Vector3.forward * scale;
+            return ball;
+        }
+
         void LateUpdate()
         {
             bool off = Var.VRCamera == null || Var.VRParent == null || WeaponFit.Adjusting;
             // With a menu up the world isn't solid (the panel may sit inside a wall), but the menus are
             bool menus = VRUIInput.IsUIOpen() || WorldMenu.AnyOpen || VRSettingsWindow.Blocking;
+            solidity.Clear();
+            if (!off && menus) FindMenus();
             for (int h = 0; h < 2; h++)
             {
+                holds[h].Clear();
                 try
                 {
+                    if (!off && menus && HoldPanel((VRHand)h)) continue;
+                    carrying[h] = false;
+                    turns[h] = Quaternion.RotateTowards(turns[h], Quaternion.identity, TurnBack * Time.unscaledDeltaTime);
                     if (!off && menus) SolvePanels((VRHand)h);
                     else Solve((VRHand)h, off);
                 }
@@ -108,10 +202,18 @@ namespace DFUVR
 
         static void Clear(int h)
         {
-            if (anchors[h] != null) anchors[h].localPosition = Vector3.zero;
+            if (anchors[h] != null)
+            {
+                anchors[h].localPosition = Vector3.zero;
+                anchors[h].localRotation = Quaternion.identity;
+            }
+            turns[h] = Quaternion.identity;
+            carrying[h] = false;
             blocked[h] = false;
             hasLast[h] = false;
             depth[h] = 0f;
+            drawn[h] = Vector3.zero;
+            holds[h].Clear();
         }
 
         static void Solve(VRHand hand, bool off)
@@ -125,62 +227,63 @@ namespace DFUVR
                 return;
             }
 
-            // The tracked hand's capsule
+            // The tracked hand's shape
             Transform tracked = handObject.transform;
-            Vector3 a, b;
-            float radius;
-            Vector3 localA, localB;
-            if (HandSkeleton.TryGetPoseCapsule(hand, out localA, out localB, out radius))
-            {
-                a = tracked.TransformPoint(localA);
-                b = tracked.TransformPoint(localB);
-                radius *= tracked.lossyScale.x;
-            }
-            else
-            {
-                a = b = PhysicalClimbing.PalmPoint(hand);
-                radius = Radius;
-            }
-            Vector3 centre = (a + b) * 0.5f;
+            PanelPose pose;
+            HandShape shape = ShapeOf(hand, tracked, out pose);
+            float scale = pose.x.magnitude;
+            Vector3 centre = pose.Point(shape.centre);
 
             Transform space = Var.VRParent.transform;
-            Vector3 head = Var.VRCamera.transform.position;
-            Vector3 fromHead = head - centre;
             Vector3 offset = hasLast[h] ? space.TransformVector(lastOffset[h]) : Vector3.zero;
-            bool clear = hasLast[h] && offset.sqrMagnitude <= ResetDistance * ResetDistance && !Overlapping(a + offset, b + offset, radius);
-            if (!clear)
-                clear = FromHead(a, b, radius, centre, head, out offset);
             Vector3 start = centre + offset;
-
-            // Sweep the hand from where it was towards the tracked hand, sliding along what it meets
+            bool near = hasLast[h] && offset.sqrMagnitude <= ResetDistance * ResetDistance;
             bool hitSomething = false;
             RaycastHit contact = default(RaycastHit);
-            for (int i = 0; i < 3; i++)
+            if (near && !AnySolid(centre + offset * 0.5f, shape.radius * scale + offset.magnitude * 0.5f + Skin * 2f))
+                offset = Vector3.zero;   // nothing round the hand, from where it was drawn to where it is
+            else
             {
-                Vector3 move = -offset;
-                if (hitSomething)
-                    move = Vector3.ProjectOnPlane(move, contact.normal);
-                float distance = move.magnitude;
-                if (distance < 1e-5f) break;
-                Vector3 dir = move / distance;
-                RaycastHit hit;
-                bool touching;
-                if (!Cast(a + offset, b + offset, radius, dir, distance, clear, out hit, out touching))
+                PlaceCapsules(shape, pose, scale);
+                Vector3 head = Var.VRCamera.transform.position;
+                bool clear = near && !Overlapping(offset);
+                // Turned into what it was touching: back out of it a little
+                if (!clear && near)
+                    clear = BackOut(blocked[h] ? contacts[h].normal : Vector3.zero, (head - centre).normalized, ref offset);
+                if (!clear)
+                    clear = FromHead(centre, head, out offset);
+                start = centre + offset;
+
+                // Sweep the hand from where it was towards the tracked hand, sliding along what it meets
+                for (int i = 0; i < 4; i++)
                 {
-                    offset += move;
-                    break;
+                    Vector3 move = -offset;
+                    if (hitSomething)
+                        move = Vector3.ProjectOnPlane(move, contact.normal);
+                    float distance = move.magnitude;
+                    if (distance < 1e-5f) break;
+                    Vector3 dir = move / distance;
+                    RaycastHit hit;
+                    bool touching;
+                    if (!Cast(offset, dir, distance, clear, out hit, out touching))
+                    {
+                        offset += move;
+                        break;
+                    }
+                    if (touching)
+                    {
+                        // Started touching it (no usable normal): stay put rather than slip through
+                        if (!hitSomething) { contact = hit; contact.normal = -dir; hitSomething = true; }
+                        break;
+                    }
+                    // Up to it, then back off along its normal, so however slanting the approach there's a gap the
+                    // next frame's sweep can see
+                    float along = Mathf.Min(hit.distance, distance);
+                    float gap = (hit.distance - along) * -Vector3.Dot(dir, hit.normal);
+                    offset += dir * along + hit.normal * Mathf.Max(0f, Skin - gap);
+                    contact = hit;
+                    hitSomething = true;
                 }
-                if (touching)
-                {
-                    // Started touching it (no usable normal): stay put rather than slip through
-                    if (!hitSomething) { contact = hit; contact.normal = -dir; hitSomething = true; }
-                    break;
-                }
-                // Back off along the surface's normal too, so a slanting approach still leaves a gap the next
-                // frame's sweep can see
-                offset += dir * Mathf.Max(0f, hit.distance - Skin) + hit.normal * Skin;
-                contact = hit;
-                hitSomething = true;
             }
 
             bool wasBlocked = blocked[h];
@@ -188,11 +291,15 @@ namespace DFUVR
             contacts[h] = contact;
             depth[h] = blocked[h] ? Mathf.Max(0f, Vector3.Dot(offset, contact.normal)) : 0f;
 
-            // What the hand holds stays out of the world too, carrying the hand with it
-            offset += HeldPush(anchor, tracked, offset, centre + offset);
+            if (blocked[h]) holds[h].Add(new KeyValuePair<Vector3, float>(contact.normal, depth[h]));
 
-            anchor.position = tracked.position + offset;
-            lastOffset[h] = space.InverseTransformVector(offset);
+            // What the hand holds stays out of the world too, carrying the hand with it
+            Vector3 held = HeldPush(anchor, tracked, offset, centre + offset);
+            offset += held;
+            if (held.sqrMagnitude > 1e-8f) holds[h].Add(new KeyValuePair<Vector3, float>(held.normalized, held.magnitude));
+
+            Draw(h, tracked, space, offset);
+            lastOffset[h] = drawn[h];
             hasLast[h] = true;
 
             // A light tick when the hand meets a surface with some speed
@@ -207,22 +314,78 @@ namespace DFUVR
             }
         }
 
-        // Solid menus: the drawn hand stops at the face of the game panel and of the world menus (VR settings
-        // window, quick menu, keyboard), where a poke clicks, while the tracked hand goes on (pokes read the tracked
-        // fingertip, HandSkeleton.TryGetFingertip, so they still press). A pointing hand is held by its fingertip,
-        // any other pose by its capsule. Only a hand that came in from the front over the menu is held: reaching
-        // round behind a menu, or past its edge, isn't.
-        public const float PanelMaxBehind = 0.25f;   // tracked hand this far behind a face: let go
-        const float PanelMargin = 0.02f;
-        // The surface height each point last stood on, per hand and menu, eased towards the height under it so
-        // sliding between a well and the plate rises and drops smoothly (SurfaceEase seconds)
-        static readonly System.Collections.Generic.Dictionary<Object, float[]>[] eased =
-            { new System.Collections.Generic.Dictionary<Object, float[]>(), new System.Collections.Generic.Dictionary<Object, float[]>() };
-        const float SurfaceEase = 0.06f;
-        static readonly System.Collections.Generic.Dictionary<Object, bool>[] inFront =
-            { new System.Collections.Generic.Dictionary<Object, bool>(), new System.Collections.Generic.Dictionary<Object, bool>() };
-        static readonly System.Collections.Generic.List<Vector3> points = new System.Collections.Generic.List<Vector3>();
-        static readonly System.Collections.Generic.List<float> radii = new System.Collections.Generic.List<float>();
+        // Solid menus: each shown menu (the game panel, the VR settings window, quick menu, keyboard) is a solid box
+        // exactly its visible size: its front the 3D surface (the plate, a key, a scroll thumb's top, the floor of a
+        // well), its sides and back the stone block's. The drawn hand, in its own shape at whatever angle it's
+        // held, stops where its skin meets one (PanelContact), while the tracked hand goes on (pokes read the
+        // tracked fingertip, HandSkeleton.TryGetPokePoint, so they still press), up to PanelMaxBehind past it; then
+        // it's let through until it's out of the box again. A pointing finger goes down into a key's well with the
+        // key, and the rest of the hand follows it as far.
+        public const float PanelMaxBehind = 0.25f;   // tracked hand this far past a face: let go
+        // A hand that slips off a menu, or is let through, goes back to the tracked one this fast (m/s)
+        const float CatchUp = 3f;
+
+        // A menu's solid box: its face's corner (bottom left, on the face), the face's right and up axes and its
+        // outward normal, the face's width and height, the box's depth behind it, how far its sides reach in front of
+        // it (rim) and the most anything on the face stands out (world metres)
+        public struct SolidBox
+        {
+            public Vector3 corner, right, up, normal;
+            public float width, height, depth, rim, highest;
+
+            public Vector3 Axes(Vector3 v) { return new Vector3(Vector3.Dot(v, right), Vector3.Dot(v, up), Vector3.Dot(v, normal)); }
+            public Vector3 World(Vector3 v) { return right * v.x + up * v.y + normal * v.z; }
+        }
+
+        // One of a menu's boxes, with each hand's contact with it
+        class MenuBox : IPanelSurface
+        {
+            public WorldMenu menu;   // null: the game panel
+            public SolidBox box;
+            public readonly PanelContact[] hands = { new PanelContact(), new PanelContact() };
+
+            public float Surface(Vector3 world, bool keys)
+            {
+                return menu != null ? menu.SurfaceAt(world, keys) : Panel3D.SurfaceAt(world, keys);
+            }
+
+            public float HeightAt(float x, float y) { return Surface(box.corner + box.right * x + box.up * y, true); }
+        }
+
+        static readonly Dictionary<Object, List<MenuBox>> menuBoxes = new Dictionary<Object, List<MenuBox>>();
+        static readonly List<MenuBox> shown = new List<MenuBox>();
+        static readonly List<SolidBox> parts = new List<SolidBox>();
+
+        // This frame's shown menus
+        static void FindMenus()
+        {
+            shown.Clear();
+            SolidBox box;
+            parts.Clear();
+            if (VRUIInput.TryGetSolidBox(out box))
+            {
+                parts.Add(box);
+                Show(VRUIInput.PanelCollider, null);
+            }
+            foreach (WorldMenu menu in WorldMenu.Shown())
+            {
+                parts.Clear();
+                menu.AddSolidBoxes(parts);
+                Show(menu, menu);
+            }
+        }
+
+        static void Show(Object key, WorldMenu menu)
+        {
+            List<MenuBox> boxes;
+            if (!menuBoxes.TryGetValue(key, out boxes)) menuBoxes[key] = boxes = new List<MenuBox>();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (i == boxes.Count) boxes.Add(new MenuBox { menu = menu });
+                boxes[i].box = parts[i];
+                shown.Add(boxes[i]);
+            }
+        }
 
         static void SolvePanels(VRHand hand)
         {
@@ -234,89 +397,127 @@ namespace DFUVR
             GameObject handObject = hand == VRHand.Left ? Var.leftHand : Var.rightHand;
             if (anchor == null || handObject == null)
                 return;
-            Transform tracked = handObject.transform;
+            Transform tracked = handObject.transform, space = Var.VRParent.transform;
+            PanelPose pose;
+            HandShape shape = ShapeOf(hand, tracked, out pose);
+            float scale = Mathf.Max(0.01f, Var.worldScale), dt = Time.unscaledDeltaTime;
+            bool pointing = HandSkeleton.ShowsPointing(hand);
 
-            points.Clear();
-            radii.Clear();
-            Vector3 tip, la, lb;
-            float r;
-            if (HandSkeleton.ShowsPointing(hand) && HandSkeleton.TryGetFingertip(hand, out tip))
+            // From last frame's offset, back towards the tracked hand
+            Vector3 offset = Vector3.MoveTowards(space.TransformVector(drawn[h]), Vector3.zero, CatchUp * scale * dt);
+            // Twice round when there are several: a menu can push the hand into the one beside it
+            for (int round = 0; round < 2; round++)
             {
-                points.Add(tip);
-                radii.Add(0f);
+                bool moved = false;
+                foreach (MenuBox m in shown)
+                {
+                    if (m.menu != null && m.menu.RidesOn(hand)) continue;
+                    float fingerLimit = float.PositiveInfinity, sink = 0f;
+                    if (pointing) Finger(hand, m, scale, out fingerLimit, out sink);
+                    PanelContact.Box box = new PanelContact.Box
+                    {
+                        width = m.box.width, height = m.box.height, depth = m.box.depth, rim = m.box.rim, highest = m.box.highest, surface = m,
+                    };
+                    Vector3 wanted = m.box.Axes(offset);
+                    Vector3 found = m.hands[h].Solve(shape, InBox(pose, m.box), wanted, box, fingerLimit, sink, dt, scale,
+                        PanelMaxBehind * scale, Time.frameCount, round > 0);
+                    if ((found - wanted).sqrMagnitude < 1e-10f) continue;
+                    offset = m.box.World(found);
+                    moved = true;
+                }
+                if (!moved || shown.Count < 2) break;
             }
-            else if (HandSkeleton.TryGetPoseCapsule(hand, out la, out lb, out r))
+            foreach (MenuBox m in shown)
             {
-                r *= tracked.lossyScale.x;
-                points.Add(tracked.TransformPoint(la)); radii.Add(r);
-                points.Add(tracked.TransformPoint(lb)); radii.Add(r);
+                if (m.menu != null && m.menu.RidesOn(hand)) continue;
+                PanelContact contact = m.hands[h];
+                Vector3 inBox = m.box.Axes(offset);
+                contact.Commit(shape, InBox(pose, m.box), inBox, Time.frameCount);
+                // The surfaces holding it, one along each of the box's axes
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    float back = contact.Normal[axis] * inBox[axis];
+                    if (back <= 0f) continue;
+                    Vector3 normal = Vector3.zero;
+                    normal[axis] = contact.Normal[axis];
+                    holds[h].Add(new KeyValuePair<Vector3, float>(m.box.World(normal), back));
+                }
+            }
+            Draw(h, tracked, space, offset);
+        }
+
+        // A hand carrying a menu by its edge (PanelGrip) is drawn closed round that edge, wherever the menu is, and
+        // nothing is solid to it. False when it isn't carrying one.
+        static bool HoldPanel(VRHand hand)
+        {
+            int h = (int)hand;
+            Vector3 point, at, outward, local;
+            Quaternion rotation, localRotation;
+            float settled;
+            WorldMenu menu;
+            bool right;
+            GameObject handObject = hand == VRHand.Left ? Var.leftHand : Var.rightHand;
+            if (anchors[h] == null || handObject == null || !PanelGrip.TryGetHand(hand, out point, out at, out rotation, out settled, out outward, out menu))
+                return false;
+            Transform tracked = handObject.transform, space = Var.VRParent.transform;
+            if (!carrying[h])
+            {
+                takenOffset[h] = drawn[h];
+                takenTurn[h] = turns[h];
+            }
+            blocked[h] = false;
+            hasLast[h] = false;
+            depth[h] = 0f;
+            carrying[h] = true;
+            if (HandSkeleton.TryGetGlove(hand, out local, out localRotation, out right))
+            {
+                local = (local + localRotation * at) * tracked.lossyScale.x;
+                // From where it was drawn, over the moment the menu takes to come into the palm
+                Quaternion wasTurn = tracked.rotation * takenTurn[h];
+                Vector3 was = tracked.position + space.TransformVector(takenOffset[h]) + wasTurn * local;
+                Quaternion turn = Quaternion.Slerp(wasTurn, rotation * Quaternion.Inverse(localRotation), settled);
+                turns[h] = Quaternion.Inverse(tracked.rotation) * turn;
+                Draw(h, tracked, space, Vector3.Lerp(was, point, settled) - turn * local - tracked.position);
             }
             else
             {
-                points.Add(PhysicalClimbing.PalmPoint(hand));
-                radii.Add(Radius * tracked.lossyScale.x);
+                // No hand model: the controller, with the menu's edge at it
+                turns[h] = Quaternion.identity;
+                Draw(h, tracked, space, Vector3.zero);
             }
+            carriedAt[h] = anchors[h].position;
+            carriedTurn[h] = anchors[h].rotation;
 
-            Vector3 push = Vector3.zero;
-            Vector3 origin, normal;
-            if (VRUIInput.TryGetSolidFace(out origin, out normal))
-                push += HoldOut(h, VRUIInput.PanelCollider, origin, normal, push, p => VRUIInput.OverShownWindow(p, PanelMargin),
-                    Panel3D.SurfaceAt);
-            foreach (WorldMenu menu in WorldMenu.Shown())
-            {
-                menu.SolidFace(out origin, out normal);
-                push += HoldOut(h, menu, origin, normal, push, p => menu.Over(p, PanelMargin), menu.SurfaceAt);
-            }
-            anchor.position = tracked.position + push;
+            // For when it lets go: it's outside the side it holds
+            PanelPose pose;
+            HandShape shape = ShapeOf(hand, tracked, out pose);
+            pose.origin += anchors[h].position - tracked.position;
+            foreach (MenuBox m in shown)
+                if (m.menu == menu)
+                    m.hands[h].Carry(shape, InBox(pose, m.box), m.box.Axes(point + outward * 0.03f * Var.worldScale - m.box.corner), Time.frameCount);
+            return true;
         }
 
-        // How far to push the hand's points back out in front of one menu's surface: its face, raised by surface
-        // (world metres in front of the face at a point on it: the 3D plate, a scroll thumb's top, 0 in a well)
-        static Vector3 HoldOut(int h, Object key, Vector3 origin, Vector3 normal, Vector3 push, System.Func<Vector3, bool> over,
-            System.Func<Vector3, float> surface)
+        static PanelPose InBox(PanelPose pose, SolidBox box)
         {
-            if (key == null) return Vector3.zero;
-            float deepest = float.MaxValue;
-            bool overAll = true;
-            float[] heights;
-            if (!eased[h].TryGetValue(key, out heights) || heights.Length < points.Count)
-            {
-                heights = new float[Mathf.Max(2, points.Count)];
-                for (int i = 0; i < heights.Length; i++) heights[i] = float.NaN;
-                eased[h][key] = heights;
-            }
-            float ease = 1f - Mathf.Exp(-Time.unscaledDeltaTime / SurfaceEase);
-            for (int i = 0; i < points.Count; i++)
-            {
-                Vector3 p = points[i] + push;
-                float above = Vector3.Dot(p - origin, normal);
-                Vector3 onFace = p - normal * above;
-                float target = surface(onFace);
-                float height = heights[i];
-                // Away from the surface (or new) it takes the height at once; touching it, it eases there
-                if (float.IsNaN(height) || above - radii[i] > Mathf.Max(height, target) + 0.02f * Var.worldScale)
-                    height = target;
-                else
-                    height += (target - height) * ease;
-                heights[i] = height;
-                float d = above - height - radii[i];
-                if (d < deepest) deepest = d;
-                if (d < 0f && !over(onFace))
-                    overAll = false;
-            }
-            bool wasFront;
-            inFront[h].TryGetValue(key, out wasFront);
-            if (deepest >= 0f)
-            {
-                inFront[h][key] = true;
-                return Vector3.zero;
-            }
-            if (!wasFront || !overAll || deepest < -PanelMaxBehind * Var.worldScale)
-            {
-                inFront[h][key] = false;
-                return Vector3.zero;
-            }
-            return normal * -deepest;
+            return new PanelPose { origin = box.Axes(pose.origin - box.corner), x = box.Axes(pose.x), y = box.Axes(pose.y), z = box.Axes(pose.z) };
+        }
+
+        // A pointing finger over a key (or an item slot's well): it goes into the well, not held by the stone round it,
+        // and the curled fingers beside it may sink into the plate as far as it pushes the key down
+        static void Finger(VRHand hand, MenuBox m, float scale, out float limit, out float sink)
+        {
+            limit = float.PositiveInfinity;
+            sink = 0f;
+            Vector3 tip;
+            if (!HandSkeleton.TryGetPokePoint(hand, m.box.normal, out tip)) return;
+            Vector3 at = m.box.Axes(tip - m.box.corner);
+            if (at.x < 0f || at.x > m.box.width || at.y < 0f || at.y > m.box.height) return;
+            Vector3 onFace = tip - m.box.normal * at.z;
+            if (m.Surface(onFace, false) > 0f) return;
+            limit = 0f;
+            float top = Mathf.Min(Surface3D.ButtonHeight * scale, m.box.highest);   // the quick menu's are lower
+            sink = Mathf.Clamp(top - at.z, 0f, top);
         }
 
         public static bool IsAnchor(Transform t)
@@ -410,51 +611,117 @@ namespace DFUVR
             for (int i = 0; i < count; i++)
             {
                 RaycastHit hit = castBuffer[i];
-                if (hit.distance >= best || !Solid(hit.collider)) continue;
+                if (hit.distance >= best || !IsSolid(hit.collider)) continue;
                 best = hit.distance;
                 nearest = hit;
             }
             return best < float.MaxValue;
         }
 
-        static bool Overlapping(Vector3 a, Vector3 b, float radius)
+        // Solid, remembered for the frame
+        static bool IsSolid(Collider c)
         {
-            int count = Physics.OverlapCapsuleNonAlloc(a, b, radius, overlapBuffer, ~0, QueryTriggerInteraction.Collide);
+            if (c == null) return false;
+            bool solid;
+            if (!solidity.TryGetValue(c, out solid)) solidity[c] = solid = Solid(c);
+            return solid;
+        }
+
+        // Anything solid within a ball (or too much there to tell)
+        static bool AnySolid(Vector3 centre, float radius)
+        {
+            int count = Physics.OverlapSphereNonAlloc(centre, radius, overlapBuffer, ~0, QueryTriggerInteraction.Collide);
+            if (count >= overlapBuffer.Length) return true;
             for (int i = 0; i < count; i++)
-                if (Solid(overlapBuffer[i]))
-                    return true;
+                if (IsSolid(overlapBuffer[i])) return true;
             return false;
         }
 
-        // Nearest solid hit of the capsule moving along dir. A hit at distance 0 means it starts touching or inside
-        // something: when the start is known to be clear (only touching) that blocks (touching = true); when it
-        // isn't (it starts inside) it's ignored, or the hand could never leave.
-        static bool Cast(Vector3 a, Vector3 b, float radius, Vector3 dir, float distance, bool startClear, out RaycastHit nearest, out bool touching)
+        // The hand's capsules at the tracked hand, for Overlapping and Cast
+        static void PlaceCapsules(HandShape shape, PanelPose pose, float scale)
+        {
+            HandShape.Capsule[] all = shape.capsules;
+            capsules = all.Length;
+            if (capsuleA.Length < capsules)
+            {
+                capsuleA = new Vector3[capsules];
+                capsuleB = new Vector3[capsules];
+                capsuleRadius = new float[capsules];
+            }
+            for (int i = 0; i < capsules; i++)
+            {
+                capsuleA[i] = pose.Point(all[i].a);
+                capsuleB[i] = pose.Point(all[i].b);
+                capsuleRadius[i] = Mathf.Max(0.001f, (all[i].radius - Inset) * scale);
+            }
+        }
+
+        // The hand's shape, offset from the tracked hand, touches something solid
+        static bool Overlapping(Vector3 offset)
+        {
+            for (int k = 0; k < capsules; k++)
+            {
+                int count = Physics.OverlapCapsuleNonAlloc(capsuleA[k] + offset, capsuleB[k] + offset, capsuleRadius[k], overlapBuffer, ~0, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < count; i++)
+                    if (IsSolid(overlapBuffer[i]))
+                        return true;
+            }
+            return false;
+        }
+
+        // Nearest solid hit of the hand's shape moving along dir from offset. A hit at distance 0 means it starts
+        // touching or inside something: when the start is known to be clear (only touching) that blocks (touching =
+        // true); when it isn't (it starts inside) it's ignored, or the hand could never leave.
+        static bool Cast(Vector3 offset, Vector3 dir, float distance, bool startClear, out RaycastHit nearest, out bool touching)
         {
             nearest = default(RaycastHit);
             touching = false;
-            int count = Physics.CapsuleCastNonAlloc(a, b, radius, dir, castBuffer, distance + Skin, ~0, QueryTriggerInteraction.Collide);
-            float best = float.MaxValue;
-            for (int i = 0; i < count; i++)
+            float reach = distance + Skin, best = float.MaxValue;
+            for (int k = 0; k < capsules; k++)
             {
-                RaycastHit hit = castBuffer[i];
-                if (hit.distance >= best || !Solid(hit.collider)) continue;
-                if (hit.distance <= 0f)
+                int count = Physics.CapsuleCastNonAlloc(capsuleA[k] + offset, capsuleB[k] + offset, capsuleRadius[k], dir, castBuffer,
+                    Mathf.Min(reach, best), ~0, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < count; i++)
                 {
-                    if (!startClear) continue;
-                    touching = true;
+                    RaycastHit hit = castBuffer[i];
+                    if (hit.distance >= best || !IsSolid(hit.collider)) continue;
+                    if (hit.distance <= 0f)
+                    {
+                        if (!startClear) continue;
+                        touching = true;
+                    }
+                    best = hit.distance;
+                    nearest = hit;
                 }
-                best = hit.distance;
-                nearest = hit;
+                if (best <= 0f) break;
             }
-            if (best > 0f) touching = false;
             return best < float.MaxValue;
+        }
+
+        // Backs the hand's shape out of what it has turned into, a little way: off what it was touching, else towards
+        // the head. The sweep then brings it up to the surface again.
+        static bool BackOut(Vector3 normal, Vector3 toHead, ref Vector3 offset)
+        {
+            for (float distance = 0.005f; distance < 0.1f; distance *= 2f)
+            {
+                if (normal != Vector3.zero && !Overlapping(offset + normal * distance))
+                {
+                    offset += normal * distance;
+                    return true;
+                }
+                if (!Overlapping(offset + toHead * distance))
+                {
+                    offset += toHead * distance;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // A clear place to start the sweep from when the last one is lost or inside something: along the line from
         // the head to the tracked hand, as far out as a small sphere gets, then back towards the head until the
-        // hand's capsule fits. False (start inside) if it fits nowhere.
-        static bool FromHead(Vector3 a, Vector3 b, float radius, Vector3 centre, Vector3 head, out Vector3 offset)
+        // hand's shape fits. False (start inside) if it fits nowhere.
+        static bool FromHead(Vector3 centre, Vector3 head, out Vector3 offset)
         {
             Vector3 dir = centre - head;
             float distance = dir.magnitude;
@@ -467,7 +734,7 @@ namespace DFUVR
                 for (int i = 0; i < count; i++)
                 {
                     RaycastHit hit = castBuffer[i];
-                    if (hit.distance > 0f && hit.distance < best && Solid(hit.collider))
+                    if (hit.distance > 0f && hit.distance < best && IsSolid(hit.collider))
                         best = hit.distance;
                 }
                 free = head + dir * Mathf.Max(0f, best - Skin);
@@ -476,7 +743,7 @@ namespace DFUVR
             {
                 Vector3 p = Vector3.Lerp(free, head, k / 5f);
                 offset = p - centre;
-                if (!Overlapping(a + offset, b + offset, radius))
+                if (!Overlapping(offset))
                     return true;
             }
             offset = free - centre;
