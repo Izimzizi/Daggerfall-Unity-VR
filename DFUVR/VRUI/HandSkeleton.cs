@@ -7,6 +7,7 @@ namespace DFUVR
 {
     // The player's hand: a low-poly hand in one of its premade poses (HandModel), placed on the wrist SteamVR
     // tracks for the controller. The pose follows the controller's buttons, not finger tracking:
+    //   carrying a menu by its edge (PanelGrip)    hold, closed round it (HandGrasp), until it lets go
     //   holding a weapon                          grab
     //   grip held, index finger off the trigger    point
     //   grip held, thumb off the controller        thumbs up
@@ -78,6 +79,25 @@ namespace DFUVR
             return pointer != null;
         }
 
+        // The fingertip as deep into a surface facing normal as its lowest point: a finger poking at an angle touches
+        // with its pad's edge, not the middle of its tip, so a key goes down, and clicks, as the drawn finger
+        // meets it. Its place on the surface stays the tip's middle.
+        public static bool TryGetPokePoint(VRHand hand, Vector3 normal, out Vector3 position)
+        {
+            if (!TryGetFingertip(hand, out position))
+                return false;
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton == null || !skeleton.valid || skeleton.model.pointing == null)
+                return true;
+            Transform space = skeleton.TrackedSpace(), glove = skeleton.glove.transform;
+            Vector3 local = Quaternion.Inverse(space.rotation * glove.localRotation) * normal;
+            float lowest = 0f;
+            foreach (Vector3 p in skeleton.model.pointing.tipPoints)
+                lowest = Mathf.Min(lowest, Vector3.Dot(p - skeleton.model.tip, local));
+            position += normal * (lowest * space.lossyScale.x);
+            return true;
+        }
+
         // The placed hand's frame relative to its controller (the tracked transform this lives under). False
         // without the hand model or SteamVR's wrist.
         public static bool TryGetHandFrame(VRHand hand, out Vector3 position, out Quaternion rotation)
@@ -128,27 +148,63 @@ namespace DFUVR
             return true;
         }
 
-        // A capsule round the pose the hand shows now (its mesh's bounds, along their longest side), relative to
-        // the hand's controller like TryGetPoseCentre. False without the hand model or SteamVR's wrist.
-        public static bool TryGetPoseCapsule(VRHand hand, out Vector3 a, out Vector3 b, out float radius)
+        // The shape of the pose the hand shows now, and where the hand is relative to its controller like
+        // TryGetPoseCentre. False without the hand model or SteamVR's wrist.
+        public static bool TryGetShape(VRHand hand, out Vector3 position, out Quaternion rotation, out HandShape shape)
         {
-            a = b = Vector3.zero;
-            radius = 0f;
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            shape = null;
             Refresh();
             HandSkeleton skeleton = instances[(int)hand];
-            if (skeleton == null || !skeleton.valid || skeleton.glove == null || skeleton.gloveFilter.sharedMesh == null)
+            if (skeleton == null || !skeleton.valid || skeleton.glove == null || skeleton.shownPose < 0)
                 return false;
-            Bounds bounds = skeleton.gloveFilter.sharedMesh.bounds;
-            Vector3 extents = bounds.extents;
-            int longest = extents.x >= extents.y && extents.x >= extents.z ? 0 : extents.y >= extents.z ? 1 : 2;
-            float other1 = extents[(longest + 1) % 3], other2 = extents[(longest + 2) % 3];
-            radius = Mathf.Clamp(Mathf.Max(other1, other2), 0.025f, 0.05f);
-            Vector3 axis = Vector3.zero;
-            axis[longest] = Mathf.Max(0f, extents[longest] - radius);
             Transform glove = skeleton.glove.transform;
-            a = glove.localPosition + glove.localRotation * (bounds.center - axis);
-            b = glove.localPosition + glove.localRotation * (bounds.center + axis);
+            position = glove.localPosition;
+            rotation = glove.localRotation;
+            shape = skeleton.model.shapes[skeleton.shownPose];
             return true;
+        }
+
+        // Where the hand model is relative to its controller, whatever the pose, and whether it's a right hand. False
+        // (and at the controller) without the hand model or SteamVR's wrist.
+        public static bool TryGetGlove(VRHand hand, out Vector3 position, out Quaternion rotation, out bool right)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            right = hand == VRHand.Right;
+            Refresh();
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton == null || !skeleton.valid || skeleton.glove == null)
+                return false;
+            position = skeleton.glove.transform.localPosition;
+            rotation = skeleton.glove.transform.localRotation;
+            right = skeleton.model.right;
+            return true;
+        }
+
+        // Shapes the hand's pose for carrying a menu to one this thick (the player's metres). hand: its rotation from
+        // square to the side it holds, brought within what it can hold; at: where the menu's edge is in the model.
+        public static void CloseRound(VRHand which, ref Quaternion hand, float thickness, out Vector3 at)
+        {
+            at = Vector3.zero;
+            HandSkeleton skeleton = instances[(int)which];
+            if (skeleton != null && skeleton.model != null) skeleton.model.CloseRound(ref hand, thickness, out at);
+        }
+
+        // The tracked controller, and what the hand is drawn under (moved from it by HandContact)
+        public static Transform Tracked(VRHand hand)
+        {
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton != null) return skeleton.TrackedSpace();
+            Transform pointer = VRUIInput.Pointers[(int)hand];
+            return pointer != null ? pointer.parent : null;
+        }
+
+        public static Transform Drawn(VRHand hand)
+        {
+            HandSkeleton skeleton = instances[(int)hand];
+            return skeleton != null ? skeleton.transform : Tracked(hand);
         }
 
         // Frame-guarded so pokes read this frame's hand whichever script asks first
@@ -174,12 +230,7 @@ namespace DFUVR
             if (!valid)
                 return;
 
-            int pose = model.Pose(PoseName());
-            if (pose != shownPose)
-            {
-                shownPose = pose;
-                gloveFilter.sharedMesh = model.poses[pose];
-            }
+            UpdatePose();
 
             // The model's anchor (its pose of SteamVR's wrist bone) goes on the tracked wrist, moved and
             // turned by the hand's placement
@@ -195,6 +246,21 @@ namespace DFUVR
             // The tracked fingertip: in the controller's space, not the solid hand's anchor's (HandContact), so
             // pokes follow the real finger while the drawn one rests on a panel
             indexTipWorld = TrackedSpace().TransformPoint(offset + toWrist * model.tip);
+        }
+
+        void UpdatePose()
+        {
+            int pose = model.Pose(PoseName());
+            if (pose == shownPose) return;
+            shownPose = pose;
+            gloveFilter.sharedMesh = model.poses[pose];
+        }
+
+        // The pose again, this frame: a hand has just taken or let go of a menu
+        public static void RefreshPose(VRHand hand)
+        {
+            HandSkeleton skeleton = instances[(int)hand];
+            if (skeleton != null && skeleton.valid && skeleton.model != null) skeleton.UpdatePose();
         }
 
         // The tracked controller this hand is drawn for (past the solid hand's anchor)
@@ -214,6 +280,9 @@ namespace DFUVR
 
         string PoseName()
         {
+            // Closed round a menu's edge whatever the fingers do
+            if (PanelGrip.Holding(hand))
+                return "hold";
             // Holding a bow's string while drawing
             if (BowDraw.Held != null && BowDraw.Held.DrawingWith(hand))
                 return "fist";

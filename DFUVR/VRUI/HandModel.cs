@@ -21,6 +21,11 @@ namespace DFUVR
         public const string Style = "LowPoly";
 
         public Mesh[] poses;
+        // What each pose collides as (HandContact)
+        public HandShape[] shapes;
+        public HandShape pointing;
+        // Closes the "hold" pose round a carried menu's edge (null when this model's fingers weren't found)
+        HandGrasp grasp;
         public string[] poseNames;
         public bool right;
         // The model's pose of SteamVR's wrist bone: where it meets the tracked wrist
@@ -201,6 +206,7 @@ namespace DFUVR
             model.poses = new Mesh[names.Count];
             for (int k = 0; k < names.Count; k++)
                 model.poses[k] = ReadMesh(floats, Dict(List(Dict(meshes[k])["primitives"])[0]), name + " " + model.poseNames[k]);
+            AddHoldPose(model, name);
             var anchor = Dict(roles["anchor"]);
             List<object> t = List(anchor["translation"]), r = List(anchor["rotation"]);
             model.anchorPosition = new Vector3((float)(double)t[0], (float)(double)t[1], -(float)(double)t[2]);
@@ -208,7 +214,50 @@ namespace DFUVR
             List<object> tip = List(roles["tip"]);
             model.tip = new Vector3((float)(double)tip[0], (float)(double)tip[1], -(float)(double)tip[2]);
             model.tip = CentredTip(model);
+            model.shapes = new HandShape[model.poses.Length];
+            for (int k = 0; k < model.poses.Length; k++)
+            {
+                bool points = model.poseNames[k] == "point";
+                model.shapes[k] = HandShape.FromTriangles(model.poses[k].vertices, points ? model.tip : (Vector3?)null, true);
+                if (points) model.pointing = model.shapes[k];
+            }
             return model;
+        }
+
+        // The pose for carrying a menu by its edge (PanelGrip), "hold": the grab pose, closed round the menu each time
+        // one is taken (CloseRound)
+        static void AddHoldPose(HandModel model, string name)
+        {
+            Mesh grab = model.poses[model.Pose("grab")], hold = new Mesh { name = name + " hold" };
+            hold.MarkDynamic();
+            hold.vertices = grab.vertices;
+            hold.uv = grab.uv;
+            hold.triangles = grab.triangles;   // (no shared vertices, so it stays flat shaded like the others)
+            Array.Resize(ref model.poses, model.poses.Length + 1);
+            Array.Resize(ref model.poseNames, model.poseNames.Length + 1);
+            model.poses[model.poses.Length - 1] = hold;
+            model.poseNames[model.poseNames.Length - 1] = "hold";
+            model.grasp = HandGrasp.Create(hold.vertices, model.right);
+            if (model.grasp == null)
+                Plugin.LoggerInstance.LogWarning(name + ": its fingers weren't found, so it carries menus in its grab pose");
+            Quaternion square = Quaternion.identity;
+            Vector3 at;
+            model.CloseRound(ref square, Surface3D.SlabDepth + Surface3D.PlateHeight, out at);
+        }
+
+        // Closes the hold pose round a menu's edge (HandGrasp.Fit)
+        public void CloseRound(ref Quaternion hand, float thickness, out Vector3 at)
+        {
+            Mesh hold = poses[Pose("hold")];
+            if (grasp != null)
+                hold.vertices = grasp.Fit(ref hand, thickness, out at);
+            else
+            {
+                hand = Quaternion.identity;   // the grab pose only has room for it held square
+                at = PanelGrip.Palm(right);
+            }
+            hold.RecalculateNormals();
+            hold.RecalculateBounds();
         }
 
         // The baked tip is the pointing finger's furthest vertex, a corner of its low-poly end, off to one

@@ -120,12 +120,12 @@ namespace DFUVR
         const float MaxLag = 4f;
         float hitDistance = DefaultDistance;
 
-        static float Alpha(float cutoff, float dt)
+        internal static float Alpha(float cutoff, float dt)
         {
             return 1f - Mathf.Exp(-dt * 2f * Mathf.PI * cutoff);
         }
 
-        static Vector3 RotationVector(Quaternion q)
+        internal static Vector3 RotationVector(Quaternion q)
         {
             float angle;
             Vector3 axis;
@@ -280,6 +280,8 @@ namespace DFUVR
             VRHand hand = quickMenu || keyboard ? VRControls.Dominant : VRUIInput.ActiveHand;
             Transform pointer = aims[(int)hand] != null ? aims[(int)hand] : tips[(int)hand];
 
+            bool carrying = PanelGrip.Holding(hand);   // a hand carrying a menu has no laser
+
             // Press edges only, so held buttons don't repeat every frame
             bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);
             bool pressed = VRControls.TriggerHeld(hand);
@@ -315,7 +317,7 @@ namespace DFUVR
                     direction = VRUIInput.PokeNormal;
                 }
             }
-            else if (Var.isCalibrated)
+            else if (Var.isCalibrated && !carrying)
             {
                 hit = RaycastUGUI(origin, direction, out hitPoint, out hitNormal);
                 if (clicked)
@@ -325,8 +327,8 @@ namespace DFUVR
             bool visible = !Var.isCalibrated || VRUIInput.IsUIOpen() || quickMenu;
             if (visible)
                 PokeUGUIButtons();
-            lineRenderer.enabled = visible && !poking;
-            drawn = visible && !poking;
+            drawn = visible && !poking && !carrying;
+            lineRenderer.enabled = drawn;
             if (!drawn)
             {
                 // Hidden, or a finger poke: no beam and no dot
@@ -418,7 +420,7 @@ namespace DFUVR
                 Vector3 tip;
                 Collider touching = null;
                 // Only a pointing hand (grip held) pokes
-                if (VRControls.Grip((VRHand)h) && HandSkeleton.TryGetFingertip((VRHand)h, out tip))
+                if (VRUIInput.Pointing((VRHand)h) && HandSkeleton.TryGetFingertip((VRHand)h, out tip))
                 {
                     int count = Physics.OverlapSphereNonAlloc(tip, PokeRadius, pokeOverlap, ~0, QueryTriggerInteraction.Collide);
                     for (int i = 0; i < count && touching == null; i++)

@@ -122,6 +122,10 @@
     <Compile Include="FileReader.cs" />
     <Compile Include="FlailChain.cs" />
     <Compile Include="HandContact.cs" />
+    <Compile Include="HandShape.cs" />
+    <Compile Include="PanelContact.cs" />
+    <Compile Include="VRUI\PanelGrip.cs" />
+    <Compile Include="VRUI\HandGrasp.cs" />
     <Compile Include="HandLabel.cs" />
     <Compile Include="HandTouch.cs" />
     <Compile Include="HandObject.cs" />

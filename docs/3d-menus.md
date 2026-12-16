@@ -50,6 +50,15 @@ edge of a bevel ends up on the stone beside it. A slider's track (the pause menu
 bars) is sunk into the platform instead, only as deep as a key stands above it (`ButtonChamfer`), with its painted
 sunken bevel as a slope down to a floor showing the picture (`Panel3D.BuildRecesses`): no steep drop.
 
+## Solid to the hand
+
+- The drawn hand rests on what `Panel3D.SurfaceAt` says is under it, so every new raised or sunken part has to be in
+  it (`raised`, `platformHoles`, `recesses`, `wells`, or a list of its own).
+- Nothing on a face may stand higher than `Surface3D.Highest` (18 mm): the hand doesn't meet anything above it. A key
+  on a 3 mm platform is the highest now, 16.5 mm.
+- Something sunk that a fingertip presses, narrower than a hand, goes in `Panel3D.InTrough` too, or the finger stops
+  on the stone round it.
+
 ## Solid, never see-through
 
 - Anything made of stone is opaque and writes depth: from any angle nothing behind it shows through.

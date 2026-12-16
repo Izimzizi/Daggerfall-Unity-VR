@@ -16,6 +16,8 @@ namespace DFUVR
         public static float PlateHeight = 0.012f;
         // A button at rest stands its chamfer above the plate: the chamfer shows, its sides stay in the well
         public static float ButtonHeight { get { return PlateHeight + ButtonChamfer; } }
+        // Nothing on a panel stands higher than this in front of its face (a scroll thumb, a key on a platform)
+        public static float Highest { get { return PlateHeight + 0.006f; } }
         // Wells that aren't a button's (item slots, scroll tracks) are chamfered at the plate; a button's
         // well isn't (StoneBlock.TightWells), so nothing shows between it and its button
         public static float WellChamfer = 0.0015f;
