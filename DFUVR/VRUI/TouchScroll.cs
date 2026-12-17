@@ -115,6 +115,23 @@ namespace DFUVR
             return null;
         }
 
+        // Whether a list's rows (a ListBox or EnchantmentListPicker, not a button over it) are under this layout
+        // position in the top window
+        public static bool ListAt(Vector2 cursor)
+        {
+            DaggerfallUI ui = VRUIInput.TrackedUI;
+            if (ui == null || ui.UserInterfaceManager == null) return false;
+            UserInterfaceWindow window = ui.UserInterfaceManager.TopWindow as UserInterfaceWindow;
+            if (window == null || window.ParentPanel == null) return false;
+            BuildPath(window, cursor);
+            for (int i = path.Count - 1; i >= 0; i--)
+            {
+                if (path[i] is Button) return false;
+                if (path[i] is ListBox || path[i] is EnchantmentListPicker) return true;
+            }
+            return false;
+        }
+
         static readonly List<VerticalScrollBar> bars = new List<VerticalScrollBar>();
         static readonly List<Button> buttonsHere = new List<Button>();
 

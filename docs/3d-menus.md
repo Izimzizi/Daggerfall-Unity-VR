@@ -26,8 +26,13 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 - Wells that hold no button (item slots) keep a chamfer (`Surface3D.WellChamfer`), since nothing fills them.
 - In a window built from its picture (the inventory), an item slot is a tile instead of a well: raised a chamfer
   (`ButtonChamfer`) above the plate as it's painted, every slot on its own, its painted bevel chamfered on all four
-  sides; or, being compared (Debug page, `Panel3D.RaisedSlots`), sunk as deep. A part painted as raised but built
-  sunken shows the opposite edge's bevel on each slope (`StoneBlock.RecessMirrored`), so it's lit as sunken.
+  sides; or, being compared (Debug page, `Panel3D.TraySlots`), a tray: the same tile, its middle inside the painted
+  bevel a hole back down to the plate behind a slope a bevel wide, so the item lies in it.
+- Don't sink something the picture paints as raised: built sunken, even from the raised faces' level and with its
+  light mirrored, the item slots looked wrong. Keep what's painted raised raised, and dig into it if it must hold
+  something.
+- Look at the window in the game too, not only at its picture: DFU adds boxes of its own from other pictures (the
+  inventory's item info box), which need building as well (`PictureWindow.inset`).
 - A scroll bar is raised like its picture: its whole painted track, bevel included, is a key a button's height
   tall (the bevel its chamfer), and the thumb stands a chamfer higher on it.
 - A button painted inside a groove in a raised frame (the gold Exit, the fast travel window's Begin and Exit) is

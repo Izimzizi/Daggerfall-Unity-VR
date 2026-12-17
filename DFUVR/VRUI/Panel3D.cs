@@ -135,7 +135,7 @@ namespace DFUVR
         }
 
         // Whether a point on the panel is over something sunk into the stone that isn't a well: a pause menu slider's
-        // trough (its bar or its floor), a sunken item slot or the biography's text boxes. A pointing finger goes
+        // trough (its bar or its floor), an item slot's tray or the biography's text boxes. A pointing finger goes
         // down into it, not held up by the stone round it (HandContact.Finger)
         public static bool InTrough(Vector3 worldPoint)
         {
@@ -146,6 +146,8 @@ namespace DFUVR
             foreach (Rect r in p.trackRecesses)
                 if (r.Contains(at)) return true;
             foreach (Rect r in p.recesses)
+                if (r.Contains(at)) return true;
+            foreach (Rect r in p.trayFloors)
                 if (r.Contains(at)) return true;
             return false;
         }
@@ -315,6 +317,7 @@ namespace DFUVR
             trackBars.Clear();
             surfaceSlotRects.Clear();
             raisedListRects.Clear();
+            trayFloors.Clear();
             Collect(window.ParentPanel);
             foreach (Key key in keys.Values) key.used = false;
             foreach (Key key in thumbs.Values) key.used = false;
@@ -335,6 +338,7 @@ namespace DFUVR
                     BiographyRecess(button);
             }
             PictureHoles(window);
+            PictureInset(window);
             UpdateSlab(texture);
             items.Update(ToRoot);
             stale.Clear();
@@ -435,7 +439,7 @@ namespace DFUVR
         // each stands proud of them like a button
         const float BiographyRecessDepth = 0.003f;
         // The plate's sunken areas this frame (root space): the biography's text boxes, or a picture window's
-        // sunken item slots, as deep as its platforms are high, with their floors (SunkenSlot)
+        // box DFU adds to it, as deep as its platforms are high, with its floor (PictureInset)
         readonly List<Rect> recesses = new List<Rect>(), recessFloors = new List<Rect>();
         float RecessDepth { get { return picturePopup ? PicturePlatformHeight : BiographyRecessDepth; } }
 
@@ -827,7 +831,6 @@ namespace DFUVR
             block.RecessDepth = RecessDepth;
             block.RecessChamfer = recessChamfer;
             block.RecessFloors = recessFloors;
-            block.RecessMirrored = picturePopup;
             Vector3 position = block.transform.localPosition;
             if (position.z != topLeft.z) block.transform.localPosition = new Vector3(0f, 0f, topLeft.z);
             block.TightWells = tightWells;

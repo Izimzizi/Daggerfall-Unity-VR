@@ -120,6 +120,21 @@ namespace DFUVR
                                 if (InArt(r, x, y)) text[x + y * width] = false;
                     }
 
+                // The letters' palest glints (254 255 199), only beside other writing
+                var glints = new List<int>();
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        Color32 c = original[at(x, y)];
+                        if (text[x + y * width] || c.a == 0 || c.r < 240 || c.g < 230 || c.b > 210 || c.r - c.b < 40) continue;
+                        bool isPlain = false;
+                        if (plain != null)
+                            foreach (RectInt r in plain)
+                                if (InArt(r, x, y)) isPlain = true;
+                        if (!isPlain && NearText(x, y, 1)) glints.Add(x + y * width);
+                    }
+                foreach (int i in glints) text[i] = true;
+
                 int[] owner = new int[n];
                 for (int i = 0; i < n; i++) owner[i] = -1;
                 for (int a = 0; a < areas.Length; a++)

@@ -301,34 +301,43 @@ namespace DFUVR
         }
 
         // Where a laser meets the shown part of the panel. With 3D menus the window's surface stands in front of
-        // the panel: aim at it there, so the dot and the click are where the surface is seen
         // the panel: aim at it there (the plate, or a raised platform's top), so the dot and the click are where the
-        // surface is seen
+        // surface is seen. That's worked out from the face's plane, not where the ray meets the panel's collider: a
+        // ray at a slant onto the plate's edge meets the plate inside the window but the face beyond the panel, and
+        // went through
         static bool LaserHit(Collider col, Transform pointer, out Vector3 point, out Vector3 normal)
         {
             point = Vector3.zero;
             normal = Vector3.zero;
-            RaycastHit hit;
             Ray ray = new Ray(pointer.position, pointer.forward);
-            if (!col.Raycast(ray, out hit, RaycastDistance))
-                return false;
-            point = hit.point;
-            normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
             float lift = Panel3D.SurfaceLift;
-            if (lift > 0f)
+            Transform panel = col.transform;
+            Vector3 front = -panel.forward;
+            Vector3 face = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
+            if (lift > 0f && Vector3.Dot(ray.origin - face, front) > 0f && Vector3.Dot(ray.direction, front) < 0f)
             {
+                normal = front;
                 // The plate first, then the height of what's seen there (a second pass settles a platform's edge)
                 float height = lift * Var.worldScale;
+                bool met = false;
                 for (int i = 0; i < 3; i++)
                 {
                     float distance;
-                    if (!new Plane(normal, hit.point + normal * height).Raycast(ray, out distance)) break;
+                    if (!new Plane(normal, face + normal * height).Raycast(ray, out distance) || distance > RaycastDistance) break;
                     point = ray.GetPoint(distance);
+                    met = true;
                     float seen = Panel3D.LaserSurfaceAt(point);
                     if (Mathf.Abs(seen - height) < 0.0001f) break;
                     height = seen;
                 }
+                // Not clamped to the board: a point past its edge is off the window
+                return met && InContent(UnclampedUV(point), 0f);
             }
+            RaycastHit hit;
+            if (!col.Raycast(ray, out hit, RaycastDistance))
+                return false;
+            point = hit.point;
+            normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
             return InContent(HitToUV(point), 0f);
         }
 
@@ -540,6 +549,10 @@ namespace DFUVR
             // The inventory's item slots, raised or sunken, are pressed at their surface, the cursor held still for
             // the click
             float slotHere = thumbHere > 0f ? 0f : Mathf.Max(0f, Panel3D.SlotSurfaceAt(cursor) - ThumbTouchDepth);
+            // A list's rows (the talk window's topics and conversation, a save list) are pressed as the finger
+            // touches the stone they're drawn on, not pushed through it to the face; the cursor held still too
+            if (!pokePressed && thumbHere <= 0f && slotHere <= 0f && Panel3D.SurfaceLift > 0f && TouchScroll.ListAt(cursor))
+                slotHere = Mathf.Max(0f, Panel3D.SurfaceAt(bestPoint) / Var.worldScale - ThumbTouchDepth);
             float surface = pokePressed ? pokeSurface : thumbHere > 0f ? thumbHere : slotHere;
             bool raised = Panel3D.SurfaceAt(bestPoint) > 0f;
             // A slide goes on while the finger stays near the surface: up to a key's top and a little more
@@ -762,6 +775,14 @@ namespace DFUVR
             float u = Mathf.InverseLerp(panelBounds.min.x, panelBounds.max.x, local.x);
             float v = Mathf.InverseLerp(panelBounds.min.y, panelBounds.max.y, local.y);
             return new Vector2(u, v);
+        }
+
+        // HitToUV without clamping to the board
+        static Vector2 UnclampedUV(Vector3 worldPoint)
+        {
+            Vector3 local = panelCollider.transform.InverseTransformPoint(worldPoint);
+            Vector3 size = panelBounds.size;
+            return new Vector2(size.x > 0f ? (local.x - panelBounds.min.x) / size.x : 0f, size.y > 0f ? (local.y - panelBounds.min.y) / size.y : 0f);
         }
 
         // Whether a panel UV falls on the shown part of the window (PanelGrab.Content), with some slack

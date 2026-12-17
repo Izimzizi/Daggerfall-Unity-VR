@@ -38,7 +38,7 @@ namespace DFUVR
             public bool liftKeys;
             // Its holes slope down over their painted sunken bevel (else straight walls)
             public bool sloped;
-            // An item slot's tile: a platform while the slots are raised (RaisedSlots), else sunk in the plate
+            // An item slot's tile: raised, its middle a tray while TraySlots is on
             public bool slot;
             // Per hole, when its holes differ (else sloped for all)
             public bool[] holeSloped;
@@ -96,7 +96,7 @@ namespace DFUVR
             // (FlatPicture.gaps); specks too small for that, and any inside a key, are filled with stone (the
             // biggest piece's)
             public bool fillGaps;
-            // Its item slots are raised or sunken tiles (Panel3D.RaisedSlots), not wells
+            // Its item slots are raised tiles (or trays, Panel3D.TraySlots), not wells
             public bool surfaceSlots;
             FlatPicture made;
 
@@ -160,6 +160,10 @@ namespace DFUVR
             public System.Func<UserInterfaceWindow, PictureLayout> layout;
             public System.Func<UserInterfaceWindow, List<TextLabel>> labels;
             public System.Func<UserInterfaceWindow, TextLabel, bool> centred;
+            // A box DFU adds on the bare stone with a picture of its own, painted as sunken (may be null), and that
+            // picture's size in pixels: sunk into the plate, its painted bevel the slope (PictureInset)
+            public System.Func<UserInterfaceWindow, Panel> inset;
+            public Vector2 insetArt;
         }
 
         static bool Overlaps(RectInt a, RectInt b)
@@ -357,7 +361,7 @@ namespace DFUVR
         // Wagon, Info, Equip, Remove, Use, Gold
         static readonly int[] InventoryActionRows = { 14, 36, 58, 80, 103, 126 };
 
-        // The item slots are tiles, raised as painted or sunken as deep (RaisedSlots): the accessory cells, and
+        // The item slots are tiles, raised as painted (or trays, TraySlots): the accessory cells, and
         // each item list slot where DFU shows it (PictureSlotTiles)
         static PictureLayout MakeInventoryLayout()
         {
@@ -395,6 +399,9 @@ namespace DFUVR
         {
             System.Type t = typeof(DaggerfallInventoryWindow);
             var fields = new List<FieldInfo> { AccessTools.Field(t, "localTargetIconLabel"), AccessTools.Field(t, "remoteTargetIconLabel") };
+            // The item info box between Gold and Exit isn't in the inventory's picture: DFU lays a piece of the item
+            // maker's (ITEM00I0.IMG, 50x37) there, at (223, 145) 37x32, dark along the top and right: sunken
+            FieldInfo infoBox = AccessTools.Field(t, "itemInfoPanel");
             PictureLayout layout = MakeInventoryLayout();
             return new PictureWindow
             {
@@ -412,6 +419,7 @@ namespace DFUVR
                     return labels;
                 },
                 centred = (w, label) => false,
+                inset = w => infoBox != null ? infoBox.GetValue(w) as Panel : null, insetArt = new Vector2(50f, 37f),
             };
         }
 
@@ -451,7 +459,7 @@ namespace DFUVR
             return new PictureLayout
             {
                 img = "TALK01I0.IMG", width = 320, height = 200, pieces = pieces.ToArray(),
-                plain = new[] { TalkPortrait, TalkGoodbye }, slope = 1,
+                plain = new[] { TalkPortrait }, slope = 1,
             };
         }
 
@@ -459,23 +467,15 @@ namespace DFUVR
         {
             System.Type t = typeof(DaggerfallTalkWindow);
             FieldInfo panelField = AccessTools.Field(t, "mainPanel");
-            var fields = new List<FieldInfo> { AccessTools.Field(t, "labelNameNPC"), AccessTools.Field(t, "textlabelPlayerSays") };
             PictureLayout layout = MakeTalkLayout();
             return new PictureWindow
             {
                 type = t,
                 panel = w => panelField != null ? panelField.GetValue(w) as Panel : null,
                 layout = w => layout,
-                labels = w =>
-                {
-                    var labels = new List<TextLabel>();
-                    foreach (FieldInfo f in fields)
-                    {
-                        TextLabel label = LabelField(f, w);
-                        if (label != null) labels.Add(label);
-                    }
-                    return labels;
-                },
+                // Everything DFU writes here stays flat, in its own font: the conversation, what you say and the name.
+                // Only the picture's own writing is raised
+                labels = w => new List<TextLabel>(),
                 centred = (w, label) => false,
             };
         }
@@ -1063,8 +1063,7 @@ namespace DFUVR
         // gold or greyed buttons). A key with one shows a copy with its writing covered with stone from the same
         // picture, and the writing stands out as voxels in the picture's colours. The writing is the picture's
         // own where the skin has yellow there too (one cut from the picture), else its bright yellows and the
-        // golds touching them (the talk window's gold buttons have their letters elsewhere); greyed writing isn't
-        // found, so it stays painted
+        // golds touching them. A greyed skin (no yellow at all) has its writing where the picture has it
         class PictureSkin
         {
             public Texture2D original, flat, colours;
@@ -1128,6 +1127,24 @@ namespace DFUVR
         static bool Bright(Color32 c) { return c.r >= 200 && c.g >= 180 && c.b <= 140; }
         static bool Golden(Color32 c) { return c.r >= 160 && c.g >= 140 && c.b <= 60; }
 
+        // A greyed button's picture has its writing where the window's picture has it: clearly lighter there than
+        // just round it
+        static bool GreyedWriting(Color32[] pixels, int w, int h, RectInt art, FlatPicture picture)
+        {
+            float inside = 0f, round = 0f;
+            int insideCount = 0, roundCount = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    Color32 c = pixels[x + (h - 1 - y) * w];
+                    float light = (c.r + c.g + c.b) / 3f;
+                    int ax = art.x + x, ay = art.y + y;
+                    if (picture.IsText(ax, ay)) { inside += light; insideCount++; }
+                    else if (picture.IsText(ax - 1, ay) || picture.IsText(ax + 1, ay) || picture.IsText(ax, ay - 1) || picture.IsText(ax, ay + 1)) { round += light; roundCount++; }
+                }
+            return insideCount > 0 && roundCount > 0 && inside / insideCount > round / roundCount + 30f;
+        }
+
         static PictureSkin MakeSkin(Texture2D t, RectInt art, FlatPicture picture)
         {
             int w = t.width, h = t.height;
@@ -1151,9 +1168,9 @@ namespace DFUVR
                         {
                             total++;
                             Color32 c = original[at(x, y)];
-                            if (c.r >= 160 && c.g >= 140 && c.b <= 110) hits++;
+                            if (c.r >= 160 && c.g >= 140 && c.b <= 210 && c.r - c.b >= 40) hits++;
                         }
-            if (total > 0 && hits >= total * 0.9f)
+            if (total > 0 && (hits >= total * 0.9f || (hits == 0 && GreyedWriting(original, w, h, art, picture))))
             {
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
@@ -1280,46 +1297,45 @@ namespace DFUVR
         }
 
         // ---- Raised and sunken slots ----
-        // A temporary Debug switch: the inventory's item slots raised off the plate as painted, or sunk into it,
-        // by the same PicturePlatformHeight. Their items stand on them, and they're pressed at their surface
-        public static bool RaisedSlots = true;
-        public static string SlotStyleName { get { return RaisedSlots ? "Item Slots: Raised" : "Item Slots: Sunken"; } }
-        public static void ToggleSlotStyle() { RaisedSlots = !RaisedSlots; }
-        // How far such a slot's surface is in front of the panel's face
-        static float SlotSurface { get { return Surface3D.PlateHeight + (RaisedSlots ? PicturePlatformHeight : -PicturePlatformHeight); } }
-        // This frame's slots (layout pixels), and an item list's raised ones, each a tile of its own
+        // The inventory's item slots are raised as painted, PicturePlatformHeight above the plate like the window's
+        // other pieces. A temporary Debug switch makes each a tray: its painted bevel still the outer chamfer up
+        // to the raised level, then its middle down to the plate again behind a slope a frame wide, lit as sunken,
+        // so the item lies in it. Items stand on the slot's surface and are pressed there
+        public static bool TraySlots;
+        public static string SlotStyleName { get { return TraySlots ? "Item Slots: Tray" : "Item Slots: Raised"; } }
+        public static void ToggleSlotStyle() { TraySlots = !TraySlots; }
+        // How far a slot's surface is in front of the panel's face
+        static float SlotSurface { get { return Surface3D.PlateHeight + (TraySlots ? 0f : PicturePlatformHeight); } }
+        // This frame's slots (layout pixels), and an item list's, each a tile of its own
         readonly List<Rect> surfaceSlotRects = new List<Rect>();
         readonly List<Rect> raisedListRects = new List<Rect>();
+        // This frame's trays (root space), and the item lists' trays' slopes
+        readonly List<Rect> trayFloors = new List<Rect>();
+        Key picListTrays;
 
-        // A slot of the shown picture window is a raised or sunken tile (else it's a well)
+        // A slot of the shown picture window is a tile (else it's a well)
         bool SurfaceSlot(Button button)
         {
             if (!picturePopup || picLayout == null || !picLayout.surfaceSlots) return false;
             surfaceSlotRects.Add(button.Rectangle);
-            bool list = items.ListButtons.Contains(button);
-            if (!RaisedSlots) SunkenSlot(button.Rectangle, list);
-            else if (list) raisedListRects.Add(button.Rectangle);
+            if (items.ListButtons.Contains(button)) raisedListRects.Add(button.Rectangle);
             return true;
         }
 
-        // A slot sunk into the plate: its painted bevelled frame slopes down to its floor on every side, showing
-        // the opposite side's bevel (StoneBlock.RecessMirrored), since it's painted as raised. A list slot's
-        // button covers its frame (a pixel of its 23x22 picture); an accessory slot's sits inside it, an art
-        // pixel wide
-        void SunkenSlot(Rect r, bool list)
+        // The shown picture window's box that isn't in its picture (PictureWindow.inset), sunk into the plate. It's
+        // painted as sunken, so its slopes keep their light
+        void PictureInset(UserInterfaceWindow window)
         {
-            float dx, dy;
-            if (list)
-            {
-                dx = r.width * FrameWidth;
-                dy = r.height * FrameHeight;
-            }
-            else
-            {
-                dx = picPanel.Rectangle.width / picLayout.width;
-                dy = picPanel.Rectangle.height / picLayout.height;
-                r = Rect.MinMaxRect(r.xMin - dx, r.yMin - dy, r.xMax + dx, r.yMax + dy);
-            }
+            if (!picturePopup || picDef == null || picDef.inset == null) return;
+            Panel box = picDef.inset(window);
+            if (box == null || !box.Enabled) return;
+            Rect r = box.Rectangle;
+            AddRecess(r, r.width / picDef.insetArt.x, r.height / picDef.insetArt.y);
+        }
+
+        // A recess in the plate over a rect (layout pixels), its slopes dx and dy wide
+        void AddRecess(Rect r, float dx, float dy)
+        {
             Vector3 a, b, c, d;
             Vector2 uv;
             if (!ToRoot(r.xMin, r.yMin, out a, out uv) | !ToRoot(r.xMax, r.yMax, out b, out uv) |
@@ -1331,9 +1347,12 @@ namespace DFUVR
         static readonly List<Rect> noHoles = new List<Rect>();
 
         // An item list's raised slots as tiles: each slot's whole picture raised, its bevelled frame (a slot pixel, the
-        // picture is 23 wide) the chamfer on every side. Returns the next free platform
-        int PictureSlotTiles(int k, float back, float height)
+        // picture is 23 wide) the chamfer on every side, and with TraySlots its middle a tray inside the frame.
+        // Returns the next free platform
+        int PictureSlotTiles(int k, Rect panel, float back, float height)
         {
+            var trays = new List<Rect>();
+            float fx = 0f, fy = 0f;
             foreach (Rect r in raisedListRects)
             {
                 if (k >= picPlatforms.Count)
@@ -1353,13 +1372,39 @@ namespace DFUVR
                     continue;
                 }
                 raised.Add(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y)));
-                float chamfer = Mathf.Min(Mathf.Abs(b.x - a.x) * FrameWidth, height * 0.8f);
-                BuildPlatformWithHoles(tile.mesh, a, b, uvA, uvB, noHoles, back, height, chamfer);
+                fx = Mathf.Abs(b.x - a.x) * FrameWidth;
+                fy = Mathf.Abs(b.y - a.y) * FrameHeight;
+                float chamfer = Mathf.Min(fx, height * 0.8f);
+                List<Rect> holes = noHoles;
+                if (TraySlots)
+                {
+                    Rect tray = Rect.MinMaxRect(Mathf.Min(a.x, b.x) + fx, Mathf.Min(a.y, b.y) + fy, Mathf.Max(a.x, b.x) - fx, Mathf.Max(a.y, b.y) - fy);
+                    holes = new List<Rect> { tray };
+                    trays.Add(tray);
+                    platformHoles.Add(tray);
+                    trayFloors.Add(tray);
+                }
+                BuildPlatformWithHoles(tile.mesh, a, b, uvA, uvB, holes, back, height, chamfer);
             }
+
+            // The trays' slopes, from the tiles' top down to the plate
+            if (picListTrays == null)
+            {
+                if (trays.Count == 0) return k;
+                picListTrays = new Key();
+                picListTrays.go = NewMeshObject("Slot Trays", keyMaterial, out picListTrays.mesh);
+            }
+            if (picListTrays.go.activeSelf != trays.Count > 0) picListTrays.go.SetActive(trays.Count > 0);
+            Vector3 pa, pb;
+            Vector2 puvA, puvB;
+            if (trays.Count > 0 && ToRoot(panel.xMin, panel.yMin, out pa, out puvA) & ToRoot(panel.xMax, panel.yMax, out pb, out puvB))
+                BuildRecesses(picListTrays.mesh, trays, pa, pb, puvA, puvB, back - height, height, fx, fy, false);
+            else
+                picListTrays.mesh.Clear();
             return k;
         }
 
-        // How far a raised or sunken slot's surface is in front of the panel's face at a cursor (layout pixels),
+        // How far a slot's surface is in front of the panel's face at a cursor (layout pixels),
         // or 0 where there's none
         public static float SlotSurfaceAt(Vector2 cursor)
         {
@@ -1370,7 +1415,7 @@ namespace DFUVR
             return 0f;
         }
 
-        // How far an item picture stands out from the face: on a raised or sunken slot, its surface
+        // How far an item picture stands out from the face: on a slot, its surface
         float ItemLift(Panel picture)
         {
             Vector2 centre = picture.Rectangle.center;
@@ -1441,7 +1486,7 @@ namespace DFUVR
             var platformRects = new List<RectInt>();
             foreach (PicturePiece p in picLayout.pieces)
             {
-                if (p.key || (p.slot && !RaisedSlots)) continue;
+                if (p.key) continue;
                 platformRects.Add(p.art);
                 if (k >= picPlatforms.Count)
                 {
@@ -1480,13 +1525,28 @@ namespace DFUVR
                             list.Add(hole);
                         }
                     }
+                // An accessory cell as a tray: its middle inside the painted bevel, sloping a bevel wide
+                if (p.slot && TraySlots && p.ring > 0)
+                {
+                    Rect tr = ArtRect(panel, px, py, new RectInt(p.art.x + p.ring, p.art.y + p.ring, p.art.width - 2 * p.ring, p.art.height - 2 * p.ring));
+                    Vector3 ta, tb;
+                    ToRoot(tr.xMin, tr.yMin, out ta, out uv);
+                    ToRoot(tr.xMax, tr.yMax, out tb, out uv);
+                    Rect tray = Rect.MinMaxRect(Mathf.Min(ta.x, tb.x), Mathf.Min(ta.y, tb.y), Mathf.Max(ta.x, tb.x), Mathf.Max(ta.y, tb.y));
+                    holes.Add(tray);
+                    platformHoles.Add(tray);
+                    trayFloors.Add(tray);
+                    List<Rect> list;
+                    if (!slopedHoles.TryGetValue(p.ring, out list)) slopedHoles[p.ring] = list = new List<Rect>();
+                    list.Add(tray);
+                }
                 Rect platformRoot = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
                 raised.Add(platformRoot);
                 if (p.liftKeys) picLiftArea = platformRoot;
                 float chamfer = Mathf.Min(p.ring * pixel, height * 0.8f);
                 BuildPlatformWithHoles(platform.mesh, a, b, uvA, uvB, holes, back, height, chamfer);
             }
-            k = PictureSlotTiles(k, back, height);
+            k = PictureSlotTiles(k, panel, back, height);
             for (int i = k; i < picPlatforms.Count; i++)
                 if (picPlatforms[i].go.activeSelf) picPlatforms[i].go.SetActive(false);
 
@@ -1617,8 +1677,11 @@ namespace DFUVR
         void SetPictureObjects(bool show)
         {
             if (!show)
+            {
                 foreach (Key key in picPlatforms)
                     if (key.go != null && key.go.activeSelf) key.go.SetActive(false);
+                if (picListTrays != null && picListTrays.go.activeSelf) picListTrays.go.SetActive(false);
+            }
             if (picText != null && picText.go.activeSelf != show) picText.go.SetActive(show);
             foreach (Key slopes in picSlopes.Values)
                 if (slopes.go.activeSelf != show) slopes.go.SetActive(show);
