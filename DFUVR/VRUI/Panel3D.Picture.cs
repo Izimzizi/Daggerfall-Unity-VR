@@ -164,6 +164,9 @@ namespace DFUVR
             // picture's size in pixels: sunk into the plate, its painted bevel the slope (PictureInset)
             public System.Func<UserInterfaceWindow, Panel> inset;
             public Vector2 insetArt;
+            // Panels DFU lays over the picture with pictures of their own (may be null): shown with their writing
+            // covered, the writing as voxels on the piece under them (SkinPanelLetters)
+            public System.Func<UserInterfaceWindow, Panel[]> skinned;
         }
 
         static bool Overlaps(RectInt a, RectInt b)
@@ -480,10 +483,71 @@ namespace DFUVR
             };
         }
 
+        // ---- The automaps (AMAP00I0.IMG, 320x200, the whole screen; the dungeon and interior map and the exterior one) ----
+        // The map is drawn over the top (1,1 318x169), on the plate. Below it a bar of stone tiles lit from the top
+        // left: the compass's tile, then the buttons, each a tile of its own (grooves between their groups), and the
+        // red Exit in its groove inside its frame; under the bar a strip, where the interior map writes what's
+        // pointed at (flat, DFU's font) and the exterior map lays its legend (TOWN00I0.IMG), whose writing is raised
+        // (PictureWindow.skinned). The buttons' yellow arrows stand out like writing; the grid button's picture is
+        // DFU's (2D or 3D grid)
+
+        static readonly RectInt AutomapExit = new RectInt(281, 171, 39, 18);
+        static readonly int[] AutomapButtonX = { 105, 126, 149, 170, 193, 214, 237, 258 };
+
+        static PictureLayout MakeAutomapLayout()
+        {
+            var pieces = new List<PicturePiece>
+            {
+                PicturePiece.Platform(new RectInt(0, 171, 78, 19), 1),
+                PicturePiece.Platform(new RectInt(0, 190, 320, 10), 1),
+                PicturePiece.Key(new RectInt(78, 171, 27, 19), 1, new RectInt(78, 171, 27, 19)),
+            };
+            foreach (int x in AutomapButtonX)
+                pieces.Add(PicturePiece.Key(new RectInt(x, 171, 21, 19), 1, new RectInt(x, 171, 21, 19)));
+            pieces.Add(PicturePiece.Framed(AutomapExit, new RectInt(284, 174, 33, 12), new RectInt(285, 175, 31, 10), new RectInt(281, 171, 28, 19)));
+            return new PictureLayout
+            {
+                img = "AMAP00I0.IMG", width = 320, height = 200, pieces = pieces.ToArray(),
+                plain = new[] { AutomapExit }, slope = 1,
+            };
+        }
+
+        static PictureWindow MakeAutomapWindow(System.Type t, PictureLayout layout, string captionField)
+        {
+            FieldInfo caption = captionField != null ? AccessTools.Field(t, captionField) : null;
+            return new PictureWindow
+            {
+                type = t,
+                panel = w => { DaggerfallBaseWindow b = w as DaggerfallBaseWindow; return b != null ? b.NativePanel : null; },
+                layout = w => layout,
+                // What the interior map writes under the bar stays flat, in DFU's font
+                labels = w => new List<TextLabel>(),
+                centred = (w, label) => false,
+                skinned = caption == null ? (System.Func<UserInterfaceWindow, Panel[]>)null : w =>
+                {
+                    Panel p = caption.GetValue(w) as Panel;
+                    return p != null ? new[] { p } : new Panel[0];
+                },
+            };
+        }
+
         static PictureWindow[] pictureWindowsMade;
         static PictureWindow[] PictureWindows
         {
-            get { return pictureWindowsMade ?? (pictureWindowsMade = new[] { MakeSheetWindow(), MakeSpellbookWindow(), MakeInventoryWindow(), MakeTalkWindow() }); }
+            get
+            {
+                if (pictureWindowsMade == null)
+                {
+                    PictureLayout automap = MakeAutomapLayout();
+                    pictureWindowsMade = new[]
+                    {
+                        MakeSheetWindow(), MakeSpellbookWindow(), MakeInventoryWindow(), MakeTalkWindow(),
+                        MakeAutomapWindow(typeof(DaggerfallAutomapWindow), automap, null),
+                        MakeAutomapWindow(typeof(DaggerfallExteriorAutomapWindow), automap, "panelCaption"),
+                    };
+                }
+                return pictureWindowsMade;
+            }
         }
 
         // ---- Building them ----
@@ -1145,7 +1209,9 @@ namespace DFUVR
             return insideCount > 0 && roundCount > 0 && inside / insideCount > round / roundCount + 30f;
         }
 
-        static PictureSkin MakeSkin(Texture2D t, RectInt art, FlatPicture picture)
+        // whole: a panel's picture (PictureWindow.skinned), its writing every yellow of it, light or dark (a legend's
+        // coloured squares aren't)
+        static PictureSkin MakeSkin(Texture2D t, RectInt art, FlatPicture picture, bool whole = false)
         {
             int w = t.width, h = t.height;
             if (w < 4 || h < 4) return null;
@@ -1170,7 +1236,16 @@ namespace DFUVR
                             Color32 c = original[at(x, y)];
                             if (c.r >= 160 && c.g >= 140 && c.b <= 210 && c.r - c.b >= 40) hits++;
                         }
-            if (total > 0 && (hits >= total * 0.9f || (hits == 0 && GreyedWriting(original, w, h, art, picture))))
+            if (whole)
+            {
+                for (int i = 0; i < original.Length; i++)
+                {
+                    Color32 c = original[i];
+                    int x = i % w, y = h - 1 - i / w;
+                    text[x + y * w] = c.a > 0 && c.r >= 90 && c.g >= c.r * 0.75f && c.b <= 110 && c.r - c.b >= 80;
+                }
+            }
+            else if (total > 0 && (hits >= total * 0.9f || (hits == 0 && GreyedWriting(original, w, h, art, picture))))
             {
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
@@ -1285,6 +1360,49 @@ namespace DFUVR
             vb.Apply(letters, skin.colours);
         }
 
+        // Panels showing a skin (PictureWindow.skinned), and their writing's voxels on the root
+        readonly HashSet<Panel> picSkinnedPanels = new HashSet<Panel>();
+        readonly Dictionary<Panel, Voxels> picPanelText = new Dictionary<Panel, Voxels>();
+
+        // A panel DFU lays over the picture: its picture swapped for a skin, the writing as voxels at z (the piece
+        // under it); art is where it lies in the window's picture
+        void SkinPanelLetters(Panel panel, RectInt art, FlatPicture picture, float z, string signature)
+        {
+            Texture2D t = panel.BackgroundTexture;
+            if (t == null) return;
+            PictureSkin skin;
+            if (!skinFlats.TryGetValue(t, out skin))
+            {
+                if (!skins.TryGetValue(t, out skin))
+                {
+                    skin = MakeSkin(t, art, picture, true);
+                    skins[t] = skin;
+                    if (skin != null) skinFlats[skin.flat] = skin;
+                }
+                if (skin == null) return;
+                picSkinnedPanels.Add(panel);
+                panel.BackgroundTexture = skin.flat;
+            }
+            Voxels letters;
+            if (!picPanelText.TryGetValue(panel, out letters) || letters.go == null)
+            {
+                letters = NewVoxels("Panel Letters", root);
+                picPanelText[panel] = letters;
+            }
+            Rect r = panel.Rectangle;
+            signature += "|panel" + skin.flat.GetInstanceID() + "|" + r + "|" + z;
+            if (letters.signature == signature) return;
+            letters.signature = signature;
+            float sx = r.width / skin.width, sy = r.height / skin.height;
+            VoxelBuilder vb = new VoxelBuilder(skin.width, skin.height);
+            for (int y = 0; y < skin.height; y++)
+                for (int x = 0; x < skin.width; x++)
+                    if (skin.IsText(x, y))
+                        vb.AddPixel(this, r.x + x * sx, r.y + y * sy, sx, sy, z,
+                            skin.IsText(x - 1, y), skin.IsText(x + 1, y), skin.IsText(x, y - 1), skin.IsText(x, y + 1), x, skin.height - 1 - y);
+            vb.Apply(letters, skin.colours);
+        }
+
         void RestoreSkins()
         {
             foreach (Button button in picSkinned)
@@ -1294,6 +1412,16 @@ namespace DFUVR
                     button.BackgroundTexture = skin.original;
             }
             picSkinned.Clear();
+            foreach (Panel panel in picSkinnedPanels)
+            {
+                PictureSkin skin;
+                if (panel != null && panel.BackgroundTexture != null && skinFlats.TryGetValue(panel.BackgroundTexture, out skin))
+                    panel.BackgroundTexture = skin.original;
+            }
+            picSkinnedPanels.Clear();
+            foreach (Voxels v in picPanelText.Values)
+                if (v.go != null) Destroy(v.go);
+            picPanelText.Clear();
         }
 
         // ---- Raised and sunken slots ----
@@ -1600,6 +1728,16 @@ namespace DFUVR
                 if (skin != null) SkinKeyLetters(button, skin, signature);
                 else PictureKeyLetters(button, p.art, art, panel, px, py, signature, picKeyText);
             }
+            if (picDef.skinned != null)
+                foreach (Panel over in picDef.skinned(window))
+                {
+                    if (over == null || !over.Enabled) continue;
+                    Rect r = over.Rectangle;
+                    int ax = Mathf.FloorToInt((r.center.x - panel.x) / px), ay = Mathf.FloorToInt((r.center.y - panel.y) / py);
+                    var area = new RectInt(Mathf.RoundToInt((r.x - panel.x) / px), Mathf.RoundToInt((r.y - panel.y) / py),
+                        Mathf.RoundToInt(r.width / px), Mathf.RoundToInt(r.height / py));
+                    SkinPanelLetters(over, area, art, InAny(platformRects, ax, ay) && !picLayout.InHole(ax, ay) ? top : back, signature);
+                }
             var seen = new HashSet<TextLabel>();
             foreach (TextLabel label in picDef.labels(window))
             {
@@ -1683,6 +1821,8 @@ namespace DFUVR
                 if (picListTrays != null && picListTrays.go.activeSelf) picListTrays.go.SetActive(false);
             }
             if (picText != null && picText.go.activeSelf != show) picText.go.SetActive(show);
+            foreach (Voxels v in picPanelText.Values)
+                if (v.go != null && v.go.activeSelf != show) v.go.SetActive(show);
             foreach (Key slopes in picSlopes.Values)
                 if (slopes.go.activeSelf != show) slopes.go.SetActive(show);
             foreach (Voxels[] v in picLabels.Values)

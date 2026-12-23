@@ -155,10 +155,18 @@ namespace DFUVR
             PlaceInFront(transform, head, DefaultDistance);
         }
 
+        bool mapShown;
+
         void Update()
         {
             bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null && !VRSettingsWindow.Welcoming;
             HideWeaponWhile((uiOpen || VRSettingsWindow.Blocking) && Var.VRCamera != null);
+            // The automap's console and hologram stand for its window (AutomapConsole); a dialog over it comes up in front
+            if (uiOpen) AutomapConsole.Ensure();
+            bool map = uiOpen && AutomapVR.ReplacesPanel;
+            if (uiOpen && !map && mapShown && Head() != null) PlaceInFront(transform, Head(), DefaultDistance);
+            mapShown = map;
+            uiOpen &= !map;
             if (uiOpen) Show();
             else Hide();
             if (uiOpen) grip.Update();

@@ -227,6 +227,9 @@
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
             },
+            "position": {
+              "output": "/actions/hands/in/stick"
+            },
             "click": {
               "output": "/actions/hands/in/vr_settings"
             }
@@ -268,6 +271,9 @@
           "inputs": {
             "touch": {
               "output": "/actions/hands/in/thumb_touch"
+            },
+            "position": {
+              "output": "/actions/hands/in/stick"
             },
             "click": {
               "output": "/actions/hands/in/vr_settings"

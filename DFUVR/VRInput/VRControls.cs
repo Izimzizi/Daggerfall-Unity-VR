@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 namespace DFUVR
@@ -47,6 +47,9 @@ namespace DFUVR
         // Fingers resting on the controller (capacitive touch), and whether the controller reports it
         internal static readonly bool[] rawIndexTouch = new bool[2], rawThumbTouch = new bool[2];
         internal static readonly bool[] rawIndexTouchKnown = new bool[2], rawThumbTouchKnown = new bool[2];
+        // Each hand's own thumbstick, whatever it's bound to besides, and whether the controller's binding has it
+        internal static readonly Vector2[] rawStick = new Vector2[2];
+        internal static readonly bool[] rawStickKnown = new bool[2];
         // The VR settings chord button on each hand (both thumbsticks in, or View + Menu on Steam Frame)
         internal static readonly bool[] rawSettingsChord = new bool[2];
 
@@ -70,6 +73,8 @@ namespace DFUVR
         static readonly bool[] prevChord = new bool[2];
         static float deferUntil, chordStart = -1;
         static bool chordFired, chordLatched, prevChordAny;
+        static readonly bool[] stickClicked = new bool[2];
+        static readonly float[] chordDownAt = new float[2];
 
         public static bool UsingSteamVRInput { get { return SteamVRInputBackend.Ready; } }
 
@@ -79,6 +84,19 @@ namespace DFUVR
         public static Vector2 Move { get { Update(); return rawMove; } }
         public static Vector2 Turn { get { Update(); return rawTurn; } }
         public static Vector2 MenuScroll { get { Update(); return rawMenuScroll; } }
+
+        // This hand's thumbstick. A binding from before it had an action of its own only has the menus' scroll stick.
+        public static Vector2 Stick(VRHand hand)
+        {
+            Update();
+            return rawStickKnown[(int)hand] ? rawStick[(int)hand] : rawMenuScroll;
+        }
+
+        // This hand's thumbstick is pressed in (the settings chord's button: on Steam Frame also View or Menu), and has been
+        // clicked: let go within half a second without the other hand's, so it isn't the chord. It's read whatever else the
+        // click does, so only for where it does nothing: the automap.
+        public static bool StickPressed(VRHand hand) { Update(); return rawSettingsChord[(int)hand]; }
+        public static bool StickClicked(VRHand hand) { Update(); return stickClicked[(int)hand]; }
 
         // Ignore an action until its button is released (e.g. the press that closed something)
         public static void SuppressUntilReleased(VRAction action)
@@ -165,6 +183,8 @@ namespace DFUVR
             Array.Clear(rawIndexTouchKnown, 0, 2);
             Array.Clear(rawThumbTouchKnown, 0, 2);
             Array.Clear(rawSettingsChord, 0, 2);
+            Array.Clear(rawStick, 0, 2);
+            Array.Clear(rawStickKnown, 0, 2);
 
             if (SteamVRInputBackend.TryInit() && SteamVRInputBackend.Read(uiOpen))
             {
@@ -258,6 +278,12 @@ namespace DFUVR
             {
                 chordLatched = false;
                 chordFired = false;
+            }
+
+            for (int h = 0; h < 2; h++)
+            {
+                if (rawSettingsChord[h] && !prevChord[h]) chordDownAt[h] = now;
+                stickClicked[h] = !rawSettingsChord[h] && prevChord[h] && !chordLatched && now - chordDownAt[h] < ChordHoldSeconds;
             }
 
             Array.Copy(rawActions, rawBeforeChord, rawActions.Length);

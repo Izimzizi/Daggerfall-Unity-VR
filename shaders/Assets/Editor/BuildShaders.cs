@@ -20,6 +20,12 @@ public static class BuildShaders
             "Assets/DFUVR/DFUVR_BillboardBatchNoShadows.shader",
             "Assets/DFUVR/DFUVR_UIDepth.shader",
             "Assets/DFUVR/DFUVR_SolidUI.shader",
+            "Assets/DFUVR/DFUVR_Hologram.shader",
+            "Assets/DFUVR/DFUVR_HologramGround.shader",
+            "Assets/DFUVR/DFUVR_HologramBeam.shader",
+            "Assets/DFUVR/DFUVR_HologramGlow.shader",
+            "Assets/DFUVR/DFUVR_HologramShell.shader",
+            "Assets/DFUVR/DFUVR_ConsoleStone.shader",
         };
         string temp = Path.Combine(Path.GetTempPath(), "DFUVRShaderBundle");
         Directory.CreateDirectory(temp);

@@ -26,8 +26,10 @@ namespace DFUVR
             VRControls.rawSettingsChord[(int)VRHand.Right] = rightStickClick;
 
             Vector2 leftStick, rightStick;
-            left.TryGetFeatureValue(CommonUsages.primary2DAxis, out leftStick);
-            right.TryGetFeatureValue(CommonUsages.primary2DAxis, out rightStick);
+            VRControls.rawStickKnown[(int)VRHand.Left] = left.TryGetFeatureValue(CommonUsages.primary2DAxis, out leftStick);
+            VRControls.rawStickKnown[(int)VRHand.Right] = right.TryGetFeatureValue(CommonUsages.primary2DAxis, out rightStick);
+            VRControls.rawStick[(int)VRHand.Left] = leftStick;
+            VRControls.rawStick[(int)VRHand.Right] = rightStick;
 
             bool[] actions = VRControls.rawActions;
             if (uiOpen)

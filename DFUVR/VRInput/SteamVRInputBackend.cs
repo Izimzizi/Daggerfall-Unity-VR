@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -34,6 +34,8 @@ namespace DFUVR
         static ulong indexTouchHandle, thumbTouchHandle;
         // Optional: the VR settings chord button on each hand (0 when the manifest lacks it)
         static ulong settingsChordHandle;
+        // Each hand's own thumbstick (optional: a binding of the player's own may not have it)
+        static ulong stickHandle;
         static readonly ulong[] handSource = new ulong[2];
         // Optional per-hand skeletal actions (finger tracking / hand pose around the controller)
         static readonly ulong[] skeletonHandles = new ulong[2];
@@ -135,6 +137,7 @@ namespace DFUVR
                 if (!GetAction("/actions/hands/in/index_touch", out indexTouchHandle)) indexTouchHandle = 0;
                 if (!GetAction("/actions/hands/in/thumb_touch", out thumbTouchHandle)) thumbTouchHandle = 0;
                 if (!GetAction("/actions/hands/in/vr_settings", out settingsChordHandle)) settingsChordHandle = 0;
+                if (!GetAction("/actions/hands/in/stick", out stickHandle)) stickHandle = 0;
                 // Skeletons are optional: older manifests or runtimes without them still get full input
                 if (!GetAction("/actions/hands/in/skeleton_left", out skeletonHandles[(int)VRHand.Left]) |
                     !GetAction("/actions/hands/in/skeleton_right", out skeletonHandles[(int)VRHand.Right]))
@@ -189,6 +192,12 @@ namespace DFUVR
                     VRControls.rawIndexTouchKnown[h] = Touch(indexTouchHandle, handSource[h], out VRControls.rawIndexTouch[h]);
                     VRControls.rawThumbTouchKnown[h] = Touch(thumbTouchHandle, handSource[h], out VRControls.rawThumbTouch[h]);
                     VRControls.rawSettingsChord[h] = settingsChordHandle != 0 && Digital(settingsChordHandle, handSource[h]);
+                    InputAnalogActionData_t stick = new InputAnalogActionData_t();
+                    if (stickHandle != 0 && input.GetAnalogActionData(stickHandle, ref stick, analogSize, handSource[h]) == EVRInputError.None && stick.bActive)
+                    {
+                        VRControls.rawStickKnown[h] = true;
+                        VRControls.rawStick[h] = new Vector2(stick.x, stick.y);
+                    }
                 }
 
                 LogControllersOnce();

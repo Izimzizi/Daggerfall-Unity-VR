@@ -446,6 +446,9 @@ namespace DFUVR
             Draw(h, tracked, space, offset);
         }
 
+        // A hand that carries a menu closes round it anew: it's drawn there from how it's drawn now
+        public static void Retake(VRHand hand) { carrying[(int)hand] = false; }
+
         // A hand carrying a menu by its edge (PanelGrip) is drawn closed round that edge, wherever the menu is, and
         // nothing is solid to it. False when it isn't carrying one.
         static bool HoldPanel(VRHand hand)
@@ -488,7 +491,8 @@ namespace DFUVR
             carriedAt[h] = anchors[h].position;
             carriedTurn[h] = anchors[h].rotation;
 
-            // For when it lets go: it's outside the side it holds
+            // For when it lets go: it's outside the side it holds (the automap's console isn't solid)
+            if (PanelGrip.HoldsConsole(hand)) return true;
             PanelPose pose;
             HandShape shape = ShapeOf(hand, tracked, out pose);
             pose.origin += anchors[h].position - tracked.position;

@@ -79,6 +79,7 @@ namespace DFUVR
             if (body != null) body.ResetRotation();
             if (PanelGrab.Instance != null && VRUIInput.IsUIOpen())
                 PanelGrab.Instance.Recenter();
+            AutomapConsole.Recenter();
             if (VRSettingsWindow.Instance != null)
                 VRSettingsWindow.Instance.Replace();
             Plugin.LoggerInstance.LogInfo("Recentred (" + why + "): turned " + (-yaw).ToString("0") + " degrees, shifted "

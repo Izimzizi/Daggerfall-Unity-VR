@@ -277,6 +277,25 @@ namespace DFUVR
             Toggle(graphics, "Mipmaps", () => DFArt.MipsOn, on => DFArt.MipsOn = on);
             Choice(graphics, "Render Path", () => Antialiasing.PathName, Antialiasing.StepPath);
 
+            // The automap's console and globe (ConsolePose, Settings.txt line 19): everything changes live while the map is
+            // open
+            Section automap = AddSection("Automap");
+            Group(automap, "Globe");
+            Console(automap, "Map Angle", ConsolePose.Value.MapAngle, "deg", 5f);
+            Console(automap, "Globe Angle", ConsolePose.Value.GlobeAngle, "deg", 2f);
+            Console(automap, "Globe Height", ConsolePose.Value.GlobeHeight, "cm", 1f);
+            Console(automap, "Globe Size", ConsolePose.Value.GlobeSize, "cm", 2f);
+            Group(automap, "Console");
+            Console(automap, "Console Tilt", ConsolePose.Value.RestTilt, "deg", 2f);
+            Console(automap, "Below Eyes", ConsolePose.Value.Below, "cm", 2f);
+            Console(automap, "Distance", ConsolePose.Value.Ahead, "cm", 2f);
+            Action(automap, "Reset Automap", () =>
+            {
+                ConsolePose.Reset();
+                Var.SaveOptions();
+                AutomapConsole.Recenter();
+            });
+
             // TEMPORARY: live sizes of the window's 3D surface, for testing (not saved)
             Section surface = AddSection("Surface");
             Group(surface, "3D surface test (not saved)");
@@ -314,6 +333,8 @@ namespace DFUVR
             Value(debug, () => Panel3D.IconsName, Panel3D.ToggleIcons);
             Value(debug, () => Panel3D.IconBoostName, Panel3D.NextIconBoost);
             Value(debug, () => Panel3D.SlotStyleName, Panel3D.ToggleSlotStyle);
+            Value(debug, () => AutomapVR.LookName, AutomapVR.NextLook);
+            Value(debug, () => AutomapVR.StyleName, AutomapVR.NextStyle);
             Value(debug, () => PanelGrip.SmoothingName, PanelGrip.ToggleSmoothing);
             Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
@@ -881,6 +902,18 @@ namespace DFUVR
         {
             Choice(section, name, () => (get() * 1000f).ToString("0.00", CultureInfo.InvariantCulture) + " mm",
                 direction => set(Mathf.Clamp(get() + direction * step, min, max)), repeat: true);
+        }
+
+        // One of the numbers for the automap's console, stepped by the arrows
+        void Console(Section section, string name, ConsolePose.Value value, string unit, float step)
+        {
+            bool place = value == ConsolePose.Value.Below || value == ConsolePose.Value.Ahead, signed = value == ConsolePose.Value.GlobeAngle || value == ConsolePose.Value.RestTilt;
+            Choice(section, name, () => ConsolePose.Get(value).ToString(signed ? "+0;-0;0" : "0", CultureInfo.InvariantCulture) + " " + unit, direction =>
+            {
+                ConsolePose.Step(value, direction * step);
+                Var.SaveOptions();
+                if (place) AutomapConsole.Recenter();
+            }, repeat: true);
         }
 
         // An On/Off choice; either arrow flips it

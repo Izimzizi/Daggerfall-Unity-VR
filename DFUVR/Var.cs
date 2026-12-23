@@ -306,6 +306,8 @@ namespace DFUVR
                 bool parsedSmoothing;
                 if (lines.Length > 18 && bool.TryParse(lines[18].Trim(), out parsedSmoothing))
                     laserSmoothing = parsedSmoothing;
+                if (lines.Length > 19 && !string.IsNullOrEmpty(lines[19].Trim()))
+                    ConsolePose.Options = lines[19];
                 Plugin.LoggerInstance.LogInfo("Anti-aliasing options: " + Antialiasing.Options);
                 Antialiasing.Apply();
 
@@ -321,9 +323,9 @@ namespace DFUVR
         static string[] ReadSettingsLines(string filePath)
         {
             string[] lines = File.ReadAllLines(filePath);
-            if (lines.Length < 19)
+            if (lines.Length < 20)
             {
-                string[] padded = new string[19];
+                string[] padded = new string[20];
                 lines.CopyTo(padded, 0);
                 lines = padded;
             }
@@ -332,7 +334,8 @@ namespace DFUVR
                 uiTextureHeight.ToString(CultureInfo.InvariantCulture), laserPitchOffset.ToString("0.##", CultureInfo.InvariantCulture),
                 Panel3D.On ? "true" : "false", ItemVoxels.Options, worldScale.ToString("0.###", CultureInfo.InvariantCulture),
                 TravelMapVR.DotSize.ToString(CultureInfo.InvariantCulture), Antialiasing.Samples.ToString(CultureInfo.InvariantCulture),
-                Antialiasing.Options, VRShaders.TreesFaceYou ? "true" : "false", laserSmoothing ? "true" : "false" };
+                Antialiasing.Options, VRShaders.TreesFaceYou ? "true" : "false", laserSmoothing ? "true" : "false",
+                ConsolePose.Options };
             for (int i = 0; i < lines.Length && i < current.Length; i++)
             {
                 if (string.IsNullOrEmpty(lines[i]) && current[i] != null)
@@ -400,6 +403,7 @@ namespace DFUVR
                 lines[16] = Antialiasing.Options;
                 lines[17] = VRShaders.TreesFaceYou ? "true" : "false";
                 lines[18] = laserSmoothing ? "true" : "false";
+                lines[19] = ConsolePose.Options;
                 File.WriteAllLines(filePath, lines);
             }
             catch (Exception e)

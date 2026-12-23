@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.SpatialTracking;
 using UnityEngine.UI;
 
@@ -280,7 +280,8 @@ namespace DFUVR
             VRHand hand = quickMenu || keyboard ? VRControls.Dominant : VRUIInput.ActiveHand;
             Transform pointer = aims[(int)hand] != null ? aims[(int)hand] : tips[(int)hand];
 
-            bool carrying = PanelGrip.Holding(hand);   // a hand carrying a menu has no laser
+            // A hand carrying a menu, or with its fist, fingertip or open hand on the automap's hologram, has no laser
+            bool carrying = PanelGrip.Holding(hand) || AutomapVR.HandOn(hand) || AutomapVR.FingerIn(hand);
 
             // Press edges only, so held buttons don't repeat every frame
             bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);

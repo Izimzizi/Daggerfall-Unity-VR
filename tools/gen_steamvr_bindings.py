@@ -41,6 +41,7 @@ actions += [
     {'name': H + 'index_touch', 'type': 'boolean', 'requirement': 'optional'},
     {'name': H + 'thumb_touch', 'type': 'boolean', 'requirement': 'optional'},
     {'name': H + 'vr_settings', 'type': 'boolean', 'requirement': 'optional'},
+    {'name': H + 'stick', 'type': 'vector2', 'requirement': 'optional'},
     {'name': H + 'pointer', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': H + 'raw_pose', 'type': 'pose', 'requirement': 'mandatory'},
     {'name': HAPTIC, 'type': 'vibration', 'requirement': 'optional'},
@@ -57,6 +58,7 @@ loc = {
     H + 'trigger': 'Trigger (attack, bow, UI click)', H + 'grab': 'Grab (weapon, activate, climb)',
     H + 'index_touch': 'Index Finger on Trigger (hand pose)', H + 'thumb_touch': 'Thumb Resting (hand pose)',
     H + 'vr_settings': 'VR Settings (hold on both hands for half a second)',
+    H + 'stick': 'Thumbstick (turn and zoom the automap)',
     H + 'pointer': 'Laser Pointer Pose', H + 'raw_pose': 'Controller Raw Pose', HAPTIC: 'Haptics',
     H + 'skeleton_left': 'Left Hand Skeleton', H + 'skeleton_right': 'Right Hand Skeleton',
 }
@@ -93,6 +95,7 @@ def stick(path, position, click=None):
 # The hand's pose comes from which fingers rest on the controller: the index on the trigger, the thumb on
 # any of the inputs it reaches (thumb_inputs: (input, mode) per hand). settings_inputs: (input, mode) per
 # hand whose click is the VR settings chord; held on both hands for half a second it opens the window.
+# The first of thumb_inputs is the hand's own stick (the automap's console moves the map with it).
 def hands(grip_mode, grip_input, trigger_touch, thumb_inputs, settings_inputs):
     sources = []
     for side in ('left', 'right'):
@@ -107,6 +110,7 @@ def hands(grip_mode, grip_input, trigger_touch, thumb_inputs, settings_inputs):
             source = {'path': '/user/hand/%s/input/%s' % (side, name), 'mode': mode, 'inputs': {'touch': {'output': H + 'thumb_touch'}}}
             by_input[(name, mode)] = source
             sources.append(source)
+        by_input[thumb_inputs[side][0]]['inputs']['position'] = {'output': H + 'stick'}
         for name, mode in settings_inputs[side]:
             source = by_input.get((name, mode))
             if source is None:

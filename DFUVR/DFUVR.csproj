@@ -175,6 +175,14 @@
     <Compile Include="VRUI\HandModel.cs" />
     <Compile Include="VRUI\PanelGrab.cs" />
     <Compile Include="VRUI\Panel3D.cs" />
+    <Compile Include="VRUI\AutomapVR.cs" />
+    <Compile Include="VRUI\HologramMesh.cs" />
+    <Compile Include="VRUI\HologramScene.cs" />
+    <Compile Include="VRUI\HologramTown.cs" />
+    <Compile Include="VRUI\HologramView.cs" />
+    <Compile Include="VRUI\AutomapHologram.cs" />
+    <Compile Include="VRUI\AutomapConsole.cs" />
+    <Compile Include="VRUI\ConsoleModel.cs" />
     <Compile Include="VRUI\Panel3D.Rest.cs" />
     <Compile Include="VRUI\Panel3D.Pause.cs" />
     <Compile Include="VRUI\Panel3D.Picture.cs" />

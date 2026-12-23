@@ -1,4 +1,4 @@
-﻿using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 using System.Reflection;
 using HarmonyLib;
@@ -181,21 +181,47 @@ namespace DFUVR
 
             bool wasPoking = PokeActive;
             PokeActive = false;
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
-            bool panelUsable = col != null && col.enabled && col.gameObject.activeInHierarchy;
+            Collider col = PanelIfUsable();
+            bool panelUsable = col != null;
+            // The automap's console and hologram are there in the panel's place. The hand that carries the console points at
+            // nothing, so the other one's laser has the map
+            bool map = AutomapVR.ReplacesPanel;
+            other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
+            if (map && PanelGrip.Holding(ActiveHand) && !PanelGrip.Holding(other))
+            {
+                activeHand = other;
+                activeHandChosen = true;
+            }
+
+            // Hands that take hold of the automap's hologram, before they could poke or click
+            AutomapVR.PollHands();
 
             if (panelUsable)
                 UpdatePoke(col, wasPoking);
             else
                 ResetPoke();
 
-            bool carrying = PanelGrip.Holding(ActiveHand);   // a hand carrying a menu has no laser
+            // A hand carrying a menu, or with a fistful of the automap's hologram, has no laser
+            bool carrying = PanelGrip.Holding(ActiveHand) || AutomapVR.HandOn(ActiveHand);
             if (!PokeActive && panelUsable && Aim != null && !carrying)
             {
                 Vector3 point, normal;
                 if (LaserHit(col, Aim, out point, out normal))
                 {
                     Cursor = ToCursor(HitToUV(point));
+                    HitPoint = point;
+                    HitNormal = normal;
+                    Active = true;
+                }
+            }
+            AutomapConsole.NoLaser();
+            if (map && Aim != null && !carrying && !AutomapVR.FingerIn(ActiveHand))
+            {
+                Vector3 point, normal;
+                Vector2 cursor;
+                if (AutomapConsole.PointAt(Aim, out point, out normal, out cursor))
+                {
+                    Cursor = cursor;
                     HitPoint = point;
                     HitNormal = normal;
                     Active = true;
@@ -226,7 +252,8 @@ namespace DFUVR
                 lastPokeClickPoint = pressPoint;
             }
 
-            if (Active)
+            // (on the map the sticks move it, AutomapConsole)
+            if (Active && !map)
             {
                 Vector2 stick = VRControls.MenuScroll;
                 if (Mathf.Abs(stick.y) > ScrollDeadzone)
@@ -381,12 +408,13 @@ namespace DFUVR
             return true;
         }
 
-        // Grip held, and not to carry a menu
-        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand); }
+        // Grip held, and not to carry a menu or the automap's hologram
+        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand) && !AutomapVR.HandOn(hand); }
 
+        // The panel while it shows a window (null while the automap's hologram is there instead)
         static Collider PanelIfUsable()
         {
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming && !AutomapVR.ReplacesPanel ? GetPanelCollider() : null;
             return col != null && col.enabled && col.gameObject.activeInHierarchy ? col : null;
         }
 
@@ -730,8 +758,8 @@ namespace DFUVR
         public static bool TryGetSolidFace(out Vector3 origin, out Vector3 normal)
         {
             origin = normal = Vector3.zero;
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
-            if (col == null || !col.enabled || !col.gameObject.activeInHierarchy)
+            Collider col = PanelIfUsable();
+            if (col == null)
                 return false;
             Transform panel = col.transform;
             normal = -panel.forward;
