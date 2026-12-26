@@ -548,14 +548,15 @@ namespace DFUVR
                 if (key.finger == h) { if (!over || tip.z < 0f || tip.z > 0.08f) key.finger = -1; }
                 else if (key.finger < 0 && over && key.lastDepth[h] < 0f && tip.z >= 0f) key.finger = h;
                 key.lastDepth[h] = tip.z;
+                if (over && tip.z > -0.05f && tip.z < 0.08f) MenuLaser.AtFinger((VRHand)h);
                 if (key.finger != h) continue;
                 pushed = Mathf.Min(tip.z, KeyTravel);
                 by = (VRHand)h;
             }
             // Or the laser's trigger holds it
             bool laser = use && LaserOnKey && laserKey == key && key.finger < 0;
-            if (laser && (VRControls.TriggerDown(VRUIInput.ActiveHand) || VRControls.Down(VRAction.MenuSelect))) key.byLaser = true;
-            if (!laser || !(VRControls.TriggerHeld(VRUIInput.ActiveHand) || VRControls.Get(VRAction.MenuSelect))) key.byLaser = false;
+            if (laser && MenuLaser.PressDown(VRUIInput.ActiveHand)) key.byLaser = true;
+            if (!laser || !MenuLaser.PressHeld(VRUIInput.ActiveHand)) key.byLaser = false;
             if (key.finger >= 0) key.sunk = pushed;
             else key.sunk = Mathf.MoveTowards(key.sunk, key.byLaser ? KeyTravel : 0f, dt * 0.08f);
             key.body.localPosition = Vector3.forward * key.sunk;

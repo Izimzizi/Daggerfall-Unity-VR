@@ -18,3 +18,4 @@ mipmaps,smooth,sprites,render=auto,post=game,dlss=default
 true
 true
 40,10,40,40,42,52,25
+false

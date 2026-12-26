@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Guilds;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.Formulas;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
+using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Save;
 using HarmonyLib;
 
@@ -185,13 +188,63 @@ namespace DFUVR
                 Plugin.LoggerInstance.LogWarning("Debug: couldn't make spell " + pick.spellName);
                 return;
             }
-            if (player.Items.Contains(ItemGroups.MiscItems, (int)MiscItems.Spellbook) == false)
-                DaggerfallWorkshop.DaggerfallUnity.Instance.ItemHelper.AddSpellbookItem(player);
+            NeedSpellbook(player);
             player.AddSpell(settings);
             givenSpells.Add(settings.Name);
             CheapSpells = true;
             VRToast.Show("Spell: " + settings.Name, 1.5f);
             Plugin.LoggerInstance.LogInfo("Debug: gave spell " + settings.Name);
+        }
+
+        // Joins the Mages Guild whatever the character's skills, or leaves it: members can have spells made, for which
+        // DFU also wants a spellbook. (It looks at a member's rank again after 28 days, and puts out one without the skills.)
+        public static void ToggleMagesGuild()
+        {
+            PlayerEntity player = PlayerInGame();
+            if (player == null) return;
+            const FactionFile.GuildGroups Mages = FactionFile.GuildGroups.MagesGuild;
+            GuildManager guilds = GameManager.Instance.GuildManager;
+            if (guilds.HasJoined(Mages))
+            {
+                guilds.RemoveMembership(guilds.GetGuild(Mages));
+                VRToast.Show("Left the Mages Guild", 2f);
+                return;
+            }
+            guilds.AddMembership(Mages, guilds.JoinGuild(Mages));
+            NeedSpellbook(player);
+            VRToast.Show("Joined the Mages Guild", 2f);
+            Plugin.LoggerInstance.LogInfo("Debug: joined the Mages Guild");
+        }
+
+        // The guild's spell maker, wherever the player is
+        public static void OpenSpellMaker()
+        {
+            PlayerEntity player = PlayerInGame();
+            if (player == null) return;
+            NeedSpellbook(player);
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenSpellMakerWindow);
+        }
+
+        const int GoldGiven = 5000;
+        public static void GiveGold()
+        {
+            PlayerEntity player = PlayerInGame();
+            if (player == null) return;
+            player.GoldPieces += GoldGiven;
+            VRToast.Show(GoldGiven + " gold", 1.5f);
+        }
+
+        // The player, or null on the title menu
+        static PlayerEntity PlayerInGame()
+        {
+            if (VRUIInput.TrackedUI == null || DaggerfallUI.UIManager.TopWindow is DaggerfallStartWindow || GameManager.Instance == null) return null;
+            return GameManager.Instance.PlayerEntity;
+        }
+
+        static void NeedSpellbook(PlayerEntity player)
+        {
+            if (!player.Items.Contains(ItemGroups.MiscItems, (int)MiscItems.Spellbook))
+                DaggerfallWorkshop.DaggerfallUnity.Instance.ItemHelper.AddSpellbookItem(player);
         }
 
         [HarmonyPatch(typeof(FormulaHelper), nameof(FormulaHelper.CalculateTotalEffectCosts))]

@@ -340,13 +340,14 @@ namespace DFUVR
         // One of a menu's boxes, with each hand's contact with it
         class MenuBox : IPanelSurface
         {
-            public WorldMenu menu;   // null: the game panel
+            public WorldMenu menu;   // null: the game panel, or what's there in its place:
+            public bool book;        // the spell maker's (SpellAltar)
             public SolidBox box;
             public readonly PanelContact[] hands = { new PanelContact(), new PanelContact() };
 
             public float Surface(Vector3 world, bool keys)
             {
-                return menu != null ? menu.SurfaceAt(world, keys) : Panel3D.SurfaceAt(world, keys);
+                return book ? SpellAltar.SurfaceAt(world) : menu != null ? menu.SurfaceAt(world, keys) : Panel3D.SurfaceAt(world, keys);
             }
 
             public float HeightAt(float x, float y) { return Surface(box.corner + box.right * x + box.up * y, true); }
@@ -367,6 +368,12 @@ namespace DFUVR
                 parts.Add(box);
                 Show(VRUIInput.PanelCollider, null);
             }
+            if (SpellAltar.TryGetBox(out box))
+            {
+                parts.Clear();
+                parts.Add(box);
+                Show(SpellAltar.SolidKey, null, true);
+            }
             foreach (WorldMenu menu in WorldMenu.Shown())
             {
                 parts.Clear();
@@ -375,13 +382,13 @@ namespace DFUVR
             }
         }
 
-        static void Show(Object key, WorldMenu menu)
+        static void Show(Object key, WorldMenu menu, bool book = false)
         {
             List<MenuBox> boxes;
             if (!menuBoxes.TryGetValue(key, out boxes)) menuBoxes[key] = boxes = new List<MenuBox>();
             for (int i = 0; i < parts.Count; i++)
             {
-                if (i == boxes.Count) boxes.Add(new MenuBox { menu = menu });
+                if (i == boxes.Count) boxes.Add(new MenuBox { menu = menu, book = book });
                 boxes[i].box = parts[i];
                 shown.Add(boxes[i]);
             }
@@ -405,6 +412,15 @@ namespace DFUVR
 
             // From last frame's offset, back towards the tracked hand
             Vector3 offset = Vector3.MoveTowards(space.TransformVector(drawn[h]), Vector3.zero, CatchUp * scale * dt);
+            // A finger on one of the spell maker's floating cards stops there: they aren't solid to the rest of the hand
+            Vector3 front;
+            float past;
+            if (pointing && SpellAltar.TryRest(hand, out front, out past))
+            {
+                float back = Vector3.Dot(offset, front);
+                if (back < past) offset += front * (past - back);
+                holds[h].Add(new KeyValuePair<Vector3, float>(front, past));
+            }
             // Twice round when there are several: a menu can push the hand into the one beside it
             for (int round = 0; round < 2; round++)
             {
@@ -514,6 +530,7 @@ namespace DFUVR
         {
             limit = float.PositiveInfinity;
             sink = 0f;
+            if (m.book) return;   // (its pages have no wells: the finger rests on a slip and goes in with it)
             Vector3 tip;
             if (!HandSkeleton.TryGetPokePoint(hand, m.box.normal, out tip)) return;
             Vector3 at = m.box.Axes(tip - m.box.corner);

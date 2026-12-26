@@ -47,6 +47,26 @@ namespace DFUVR
             catch (System.Exception e) { Plugin.LoggerInstance.LogWarning("Click sound: " + e.Message); }
         }
 
+        // Something that can't be chosen now was pressed: two dull knocks in the hand (no sound of its own: tried, not wanted)
+        const float SecondKnock = 0.09f;
+        static float knockAt = -1f;
+        static VRHand knockHand;
+
+        internal static void Refuse(VRHand hand)
+        {
+            VRControls.Haptic(hand, 0.03f, 0.6f);
+            knockHand = hand;
+            knockAt = Time.unscaledTime + SecondKnock;
+        }
+
+        // Once a frame (VRUIInput)
+        internal static void Tick()
+        {
+            if (knockAt < 0f || Time.unscaledTime < knockAt) return;
+            knockAt = -1f;
+            VRControls.Haptic(knockHand, 0.03f, 0.6f);
+        }
+
         [HarmonyPostfix]
         static void Postfix(Button __instance)
         {
@@ -62,7 +82,7 @@ namespace DFUVR
             }
             bool pressed = (__instance.MouseOverComponent && leftHeld(__instance)) ||
                 (__instance == lastClicked && Time.unscaledTime - lastClickedAt < AfterClickSeconds);
-            if (!pressed)
+            if (!pressed || Panel3D.Shaped(__instance))
                 return;
 
             Rect r = __instance.Rectangle;

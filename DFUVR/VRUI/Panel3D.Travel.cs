@@ -96,7 +96,7 @@ namespace DFUVR
         static readonly FieldInfo travelExitField = AccessTools.Field(typeof(DaggerfallTravelPopUp), "exitButton");
         // The label's own glyph places (TextLabel.GlyphLayoutData: x, y in its unscaled pixels, code)
         static readonly FieldInfo glyphLayoutField = AccessTools.Field(typeof(TextLabel), "glyphLayout");
-        static FieldInfo glyphX, glyphCode;
+        static FieldInfo glyphCode;
         static readonly FieldInfo[] travelLabelFields =
         {
             AccessTools.Field(typeof(DaggerfallTravelPopUp), "availableGoldLabel"),
@@ -141,7 +141,12 @@ namespace DFUVR
         // The lift of the key in a well at a point (root space)
         float WellLift(Vector2 at)
         {
-            if (picturePopup) return picLiftArea.Contains(at) ? PicturePlatformHeight : 0f;
+            if (picturePopup)
+            {
+                foreach (Rect r in picLiftAreas)
+                    if (r.Contains(at)) return PicturePlatformHeight;
+                return 0f;
+            }
             foreach (Rect r in unliftedWells)
                 if (r.Contains(at)) return 0f;
             return KeyLift;
@@ -247,11 +252,12 @@ namespace DFUVR
             vb.Apply(letters, travelTextColours);
         }
 
-        // A label's text as voxels, from DFU's classic font (what the label draws without SDF fonts)
+        // A label's text as voxels, from DFU's classic font, laid out as DFU lays that out whichever font it draws the
+        // label in: its smooth (SDF) one is narrower, and the classic letters put at its places run into each other
         // colours: the glyph rows' colour texture (VoxelBuilder's bands) for the font's height. With a shadow
         // (Voxels to draw it in), a label DFU draws with a drop shadow gets one: flat on the surface, offset by
         // the label's ShadowPosition, in its ShadowColor
-        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null, Rect? centreIn = null)
+        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null, Rect? centreIn = null, Color32? painted = null, int down = 0)
         {
             DaggerfallFont font = label.Font;
             string text = label.Text ?? string.Empty;
@@ -262,36 +268,33 @@ namespace DFUVR
             float sx = label.LocalScale.x * label.TextScale, sy = label.LocalScale.y * label.TextScale;
             int height = font.GlyphHeight;
             VoxelBuilder vb = new VoxelBuilder(1, height);
-            // Where DFU puts each glyph (its layout), else each after the last with the font's spacing; never
-            // closer than a pixel's gap to the glyph before, so neighbouring letters don't run into each other
+            // The glyphs DFU shows (its layout: what fits of the text), each after the last with the classic font's
+            // spacing
             var places = new List<float>();
             var codes = new List<int>();
             System.Collections.IList layout = glyphLayoutField != null ? glyphLayoutField.GetValue(label) as System.Collections.IList : null;
             if (layout != null && layout.Count > 0)
             {
-                if (glyphX == null)
-                {
-                    System.Type type = layout[0].GetType();
-                    glyphX = AccessTools.Field(type, "x");
-                    glyphCode = AccessTools.Field(type, "code");
-                }
-                if (glyphX != null && glyphCode != null)
-                    foreach (object g in layout)
-                    {
-                        places.Add((float)glyphX.GetValue(g));
-                        codes.Add((int)glyphCode.GetValue(g));
-                    }
+                if (glyphCode == null) glyphCode = AccessTools.Field(layout[0].GetType(), "code");
+                if (glyphCode != null)
+                    foreach (object g in layout) codes.Add((int)glyphCode.GetValue(g));
             }
             if (codes.Count == 0)
+                foreach (char c in text) codes.Add(c);
+            float advance = 0f, most = label.MaxWidth > 0 ? label.MaxWidth / label.TextScale + 1f : float.PositiveInfinity;
+            for (int k = 0; k < codes.Count; k++)
             {
-                float advance = 0f;
-                foreach (char c in text)
-                {
-                    if (!font.HasGlyph(c)) continue;
-                    places.Add(advance);
-                    codes.Add(c);
-                    advance += font.GetGlyph(c).width + font.GlyphSpacing;
-                }
+                codes[k] = ClassicCode(font, codes[k]);
+                float wide = font.HasGlyph(codes[k]) ? font.GetGlyph(codes[k]).width : 0f;
+                if (advance + wide > most) { codes.RemoveRange(k, codes.Count - k); break; }
+                places.Add(advance);
+                advance += wide + ClassicSpacing;
+            }
+            // A label DFU centres or sets to the right is as wide as the font it draws it in
+            if (sx > 0f && label.HorizontalAlignment != HorizontalAlignment.None && label.HorizontalAlignment != HorizontalAlignment.Left)
+            {
+                float spare = Mathf.Round(r.width / sx - advance);
+                r.x += (label.HorizontalAlignment == HorizontalAlignment.Center ? Mathf.Floor(spare / 2f) : spare) * sx;
             }
 
             float end = float.NegativeInfinity;
@@ -320,6 +323,8 @@ namespace DFUVR
                             ink.Add(new Vector2Int((int)pen + gx, gy));
             }
 
+            r.y += down * sy;
+
             // Centred across a rect: the inked columns' middle on its middle, in whole pixels
             if (centreIn.HasValue && ink.Count > 0 && sx > 0f)
             {
@@ -337,30 +342,47 @@ namespace DFUVR
             vb.Apply(voxels, colours(height));
 
             if (shadow == null) return;
-            int ox = Mathf.RoundToInt(label.ShadowPosition.x), oy = Mathf.RoundToInt(label.ShadowPosition.y);
+            Vector2Int own = new Vector2Int(Mathf.RoundToInt(label.ShadowPosition.x), Mathf.RoundToInt(label.ShadowPosition.y));
             VoxelBuilder sb = new VoxelBuilder(1, 1);
-            if (ox != 0 || oy != 0)
+            if (painted.HasValue || own != Vector2Int.zero)
             {
                 var dark = new HashSet<Vector2Int>();
                 foreach (Vector2Int c in ink)
-                {
-                    Vector2Int d = new Vector2Int(c.x + ox, c.y + oy);
-                    if (!ink.Contains(d)) dark.Add(d);
-                }
+                    foreach (Vector2Int o in painted.HasValue ? PaintedShadow : new[] { own })
+                        if (!ink.Contains(c + o)) dark.Add(c + o);
                 foreach (Vector2Int c in dark)
                     sb.AddPixel(this, r.x + c.x * sx, r.y + c.y * sy, sx, sy, z, dark.Contains(new Vector2Int(c.x - 1, c.y)), dark.Contains(new Vector2Int(c.x + 1, c.y)),
                         dark.Contains(new Vector2Int(c.x, c.y - 1)), dark.Contains(new Vector2Int(c.x, c.y + 1)), 0, 0, ShadowHeight);
             }
-            Color32 sc = label.ShadowColor;
+            Color32 sc = painted ?? (Color32)label.ShadowColor;
             sc.a = 255;
             sb.Apply(shadow, Banded(new[] { sc }, 1, 1, shadow.material.mainTexture as Texture2D));
+        }
+
+        // The shadow of the writing painted on Daggerfall's stone: a pixel to the left and below
+        static readonly Vector2Int[] PaintedShadow = { new Vector2Int(-1, 0), new Vector2Int(-1, 1), new Vector2Int(0, 1) };
+
+        // Between two letters of the classic font (DaggerfallFont's own, which it doesn't tell while it draws the smooth one)
+        const float ClassicSpacing = 1f;
+
+        // The classic font's glyph for a character: without its accent where the font hasn't got it, else a question
+        // mark, as DFU does
+        internal static int ClassicCode(DaggerfallFont font, int code)
+        {
+            if (font.HasGlyph(code)) return code;
+            if (code > 127 && code < 0xD800)
+            {
+                int plain = ((char)code).ToString().Normalize(System.Text.NormalizationForm.FormD)[0];
+                if (font.HasGlyph(plain)) return plain;
+            }
+            return '?';
         }
 
         // A drawn shadow's thickness (metres): just off the surface it lies on
         const float ShadowHeight = 0.0002f;
 
         // A glyph's pixel (gy down from its top; DFU keeps the bottom row first)
-        static bool GlyphPixel(Color32[] colors, int width, int height, int gx, int gy)
+        internal static bool GlyphPixel(Color32[] colors, int width, int height, int gx, int gy)
         {
             if (gx < 0 || gy < 0 || gx >= width || gy >= height) return false;
             return colors[(height - 1 - gy) * width + gx].a > 0;

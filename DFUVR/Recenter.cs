@@ -80,6 +80,7 @@ namespace DFUVR
             if (PanelGrab.Instance != null && VRUIInput.IsUIOpen())
                 PanelGrab.Instance.Recenter();
             AutomapConsole.Recenter();
+            SpellAltar.Recenter();
             if (VRSettingsWindow.Instance != null)
                 VRSettingsWindow.Instance.Replace();
             Plugin.LoggerInstance.LogInfo("Recentred (" + why + "): turned " + (-yaw).ToString("0") + " degrees, shifted "

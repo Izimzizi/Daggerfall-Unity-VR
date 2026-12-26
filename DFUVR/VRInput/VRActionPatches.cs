@@ -80,6 +80,7 @@ namespace DFUVR
         {
             // B mustn't close the title menu's window hidden under the first-start welcome
             if (VRSettingsWindow.Welcoming) { __result = false; return; }
+            if (SpellName.On) { __result = false; return; }
             __result |= VRControls.Down(VRAction.MenuBack);
         }
     }
@@ -91,6 +92,8 @@ namespace DFUVR
         static void Postfix(ref bool __result)
         {
             __result |= VRControls.Up(VRAction.MenuBack);
+            // While a spell is being named it ends that, and the window stays
+            if (__result && SpellName.TakesBack()) __result = false;
         }
     }
 }

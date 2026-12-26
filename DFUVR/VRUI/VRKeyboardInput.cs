@@ -40,6 +40,15 @@ namespace DFUVR
             return true;
         }
 
+        // What a key writes (SpellName, which types without DFU)
+        internal static bool TryGetCharacter(string keyName, bool shift, out char character)
+        {
+            VRKey key;
+            bool known = TryMapKey(keyName, out key);
+            character = shift ? char.ToUpperInvariant(key.character) : key.character;
+            return known && character != '\0';
+        }
+
         // Called at the start of DaggerfallUI.Update; emits at most one key per frame
         internal static void InjectNextKey(DaggerfallUI ui)
         {
@@ -135,6 +144,7 @@ namespace DFUVR
         [HarmonyPrefix]
         static void Prefix(DaggerfallUI __instance)
         {
+            SpellName.TypeFrom(__instance);
             VRKeyboardInput.InjectNextKey(__instance);
         }
     }

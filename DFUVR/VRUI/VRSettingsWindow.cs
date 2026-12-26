@@ -241,6 +241,8 @@ namespace DFUVR
                 ControllerPatch.StepHeight, repeat: true);
             Group(player, "Hands");
             Choice(player, "Main Hand", () => Var.leftHanded ? "Left" : "Right", step => Var.SetMainHand(!Var.leftHanded));
+            // The menus' laser comes out when a trigger is pulled and goes again (MenuLaser), or is always there
+            Choice(player, "Laser", () => MenuLaser.Name, step => { MenuLaser.Always = !MenuLaser.Always; Var.SaveOptions(); });
             Choice(player, "Laser Tilt", () => Var.laserPitchOffset.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " deg",
                 ControllerPatch.StepLaserTilt, repeat: true);
             // Steadies the menu laser's aim like SteamVR's (SPC.SmoothAim)
@@ -326,6 +328,9 @@ namespace DFUVR
             Value(debug, () => DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands", DebugWeapons.ToggleHand);
             Action(debug, "Give Random Spell", DebugWeapons.GiveRandomSpell);
             Value(debug, () => DebugWeapons.CheapSpellsLabel, DebugWeapons.ToggleCheapSpells);
+            Action(debug, "Join Mages Guild", DebugWeapons.ToggleMagesGuild);
+            Action(debug, "Open Spell Maker", DebugWeapons.OpenSpellMaker, keepOpen: false);
+            Action(debug, "Give Gold", DebugWeapons.GiveGold);
             Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
             Value(debug, () => Dlss.JitterName, Dlss.NextJitter);
             Value(debug, () => Dlss.MotionName, Dlss.ToggleMotion);
@@ -335,6 +340,8 @@ namespace DFUVR
             Value(debug, () => Panel3D.SlotStyleName, Panel3D.ToggleSlotStyle);
             Value(debug, () => AutomapVR.LookName, AutomapVR.NextLook);
             Value(debug, () => AutomapVR.StyleName, AutomapVR.NextStyle);
+            Value(debug, () => Panel3D.SpellMakerLookName, Panel3D.NextSpellMakerLook);
+            Value(debug, () => SpellAltar.MotionName, SpellAltar.NextMotion);
             Value(debug, () => PanelGrip.SmoothingName, PanelGrip.ToggleSmoothing);
             Action(debug, "Log Shaders", VRShaders.LogShaders);
             Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
@@ -359,7 +366,7 @@ namespace DFUVR
         {
             welcome = NewSection("Welcome", 1);
             // (it has to fit the page's box without scrolling: Done sits on its bottom line)
-            Line(welcome, "Pick how you play. Hold both sticks in to change it later.");
+            Line(welcome, "Hold grip to point and press. Or pull a trigger for a laser.");
             Choice(welcome, "Main Hand", () => Var.leftHanded ? "Left" : "Right", step => Var.SetMainHand(!Var.leftHanded));
             Choice(welcome, "Turning", () => Var.noTurn ? "Off" : Var.smoothTurn ? "Smooth" : "Snap", StepTurn);
             Choice(welcome, "Run", () => Var.toggleRun ? "Toggle" : "Hold", step => ToggleRun());
@@ -642,7 +649,7 @@ namespace DFUVR
                     lastTipDepth = float.MaxValue;
                     lastOnThumb = false;
                 }
-                bool laser = !onBar && Hovered && !PokingHere && VRControls.TriggerDown(VRControls.Dominant);
+                bool laser = !onBar && Hovered && !PokingHere && MenuLaser.Down(VRControls.Dominant);
                 bool start = onBar || laser || PokePressStarted;
                 finger = !laser;
                 if (!onBar) dragSurface = 0f;
@@ -666,7 +673,7 @@ namespace DFUVR
                 dragFinger = finger;
                 VRControls.Haptic(VRControls.Dominant, 0.02f, 0.4f);
             }
-            else if (!(finger ? StillPressed(dragSurface) : VRControls.TriggerHeld(VRControls.Dominant)) || !PointerOnWindow(finger, out at))
+            else if (!(finger ? StillPressed(dragSurface) : MenuLaser.Held(VRControls.Dominant)) || !PointerOnWindow(finger, out at))
             {
                 drag = Drag.None;
                 return;

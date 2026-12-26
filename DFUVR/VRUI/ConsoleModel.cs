@@ -336,11 +336,14 @@ namespace DFUVR
             // top, topX and topZ the same of the circle it reaches up to
             public void Reach(Vector3 source, Vector3 x, Vector3 z, Vector3 top, Vector3 topX, Vector3 topZ)
             {
+                // Up to a point its sides go the way the ring's do (without a way they'd face, the shader draws them black)
+                bool point = topX.magnitude < 0.001f;
+                Vector3 alongX = (point ? x : topX).normalized, alongZ = (point ? z : topZ).normalized;
                 for (int i = 0; i <= LightSides; i++)
                 {
                     float angle = i * Mathf.PI * 2f / LightSides, sin = Mathf.Sin(angle), cos = Mathf.Cos(angle);
                     Vector3 low = source + x * sin + z * cos, high = top + topX * sin + topZ * cos;
-                    Vector3 round = topX * cos - topZ * sin;
+                    Vector3 round = alongX * cos - alongZ * sin;
                     Vector3 normal = Vector3.Cross(high - low, round).normalized;
                     for (int k = 0; k < 3; k++)
                     {

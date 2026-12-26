@@ -48,6 +48,8 @@ namespace DFUVR
             public bool used;
             // A framed button's frame round it, its well's slope and (sinking whole) the groove's floor (ExitFrame)
             public Mesh frame, slope, groove;
+            // Its sides show its picture's edge pixels, not stone (PicturePiece.ownSides)
+            public bool ownSides;
         }
 
         MeshRenderer panelRenderer;
@@ -110,6 +112,7 @@ namespace DFUVR
                 return 0f;
             Vector3 local = p.root.InverseTransformPoint(worldPoint);
             Vector2 at = new Vector2(local.x, local.y);
+            if (p.scrollShown) return p.ScrollSurface(at, keys, false) * Var.worldScale;
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return ThumbHeight * Var.worldScale;
@@ -122,6 +125,7 @@ namespace DFUVR
             for (int i = 0; i < p.wells.Count; i++)
                 if (p.wells[i].Contains(at))
                     return keys && p.wellKeys[i] != null ? p.wellKeys[i].height * Var.worldScale : 0f;
+            if (p.OnIsland(at)) return (height + p.RaisedHeight) * Var.worldScale;
             // Raised platforms (the travel and rest windows'), except in their holes, which go down to the plate
             bool inHole = false;
             foreach (Rect r in p.platformHoles)
@@ -161,6 +165,7 @@ namespace DFUVR
                 return SurfaceLift * Var.worldScale;
             Vector3 local = p.root.InverseTransformPoint(worldPoint);
             Vector2 at = new Vector2(local.x, local.y);
+            if (p.scrollShown) return p.ScrollSurface(at, false, true) * Var.worldScale;
             float height = Surface3D.PlateHeight;
             foreach (Rect r in p.thumbRects)
                 if (r.Contains(at)) return ThumbHeight * Var.worldScale;
@@ -173,6 +178,7 @@ namespace DFUVR
                 if (r.Contains(at)) return (Surface3D.PlateHeight + TrackFloor) * Var.worldScale;
             foreach (Rect r in p.wells)
                 if (r.Contains(at)) return (Mathf.Max(height, Surface3D.ButtonHeight) + p.WellLift(at)) * Var.worldScale;
+            if (p.OnIsland(at)) return (height + p.RaisedHeight) * Var.worldScale;
             bool inHole = false;
             foreach (Rect r in p.platformHoles)
                 if (r.Contains(at)) { inHole = true; break; }
@@ -182,6 +188,20 @@ namespace DFUVR
             foreach (Rect r in p.recesses)
                 if (r.Contains(at)) { height -= p.RecessDepth; break; }
             return height * Var.worldScale;
+        }
+
+        // On a platform that stands in another's hole (the spell maker's plates, inside its frame)
+        bool OnIsland(Vector2 at)
+        {
+            foreach (Island i in islands)
+            {
+                if (!i.rect.Contains(at)) continue;
+                bool inHole = false;
+                foreach (Rect h in i.holes)
+                    if (h.Contains(at)) { inHole = true; break; }
+                if (!inHole) return true;
+            }
+            return false;
         }
 
         // Which button's well a point on the panel is over (an index into this frame's wells), or -1
@@ -273,13 +293,17 @@ namespace DFUVR
             Shown = active;
             SurfaceLift = active ? Surface3D.PlateHeight : 0f;
             raised.Clear();
+            islands.Clear();
+            touchRects.Clear();
             platformHoles.Clear();
+            scrollShown = false;
             if (!active)
             {
                 UpdateTravel(null);
                 UpdateRest(null);
                 UpdatePause(null);
                 UpdatePicture(null);
+                UpdateScroll(null);
                 return;
             }
             fullWidthBars = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallListPickerWindow;
@@ -288,6 +312,10 @@ namespace DFUVR
             // Its metres are the player's own, scaled with the rig like the panel (PanelGrab.Show)
             if (Mathf.Abs(root.localScale.x - Var.worldScale) > 1e-5f)
                 root.localScale = Vector3.one * Var.worldScale;
+            // The panel's size in the root's space, kept while it only differs by rounding (the panel being carried),
+            // so what's built on it isn't built again every frame then
+            Vector3 size = transform.lossyScale / root.localScale.x;
+            if ((size - panelSize).sqrMagnitude > 1e-10f * panelSize.sqrMagnitude) panelSize = size;
             keyMaterial.mainTexture = texture;
             UpdateToolTip();
 
@@ -300,6 +328,7 @@ namespace DFUVR
             restPopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallRestWindow && PrepareRestArt();
             pausePopup = window is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallPauseOptionsWindow && PreparePauseArt() && PausePanel(window) != null;
             picturePopup = PictureButtons(window);
+            scrollShown = picturePopup && picLayout.scroll;
             items.Begin(window);
             currentWindow = window;
             found.Clear();
@@ -339,7 +368,9 @@ namespace DFUVR
             }
             PictureHoles(window);
             PictureInset(window);
+            PictureTouched(window);
             UpdateSlab(texture);
+            UpdateScroll(scrollShown ? texture : null);
             items.Update(ToRoot);
             stale.Clear();
             foreach (KeyValuePair<Button, Key> pair in keys)
@@ -385,6 +416,9 @@ namespace DFUVR
             }
         }
 
+        // The panel's own units in the root's (which stands where the panel does, turned the same way)
+        Vector3 panelSize;
+
         // Layout pixels (top-left origin) to the root's space, on the panel's face; false off the shown part
         bool ToRoot(float x, float y, out Vector3 point, out Vector2 uv)
         {
@@ -392,7 +426,7 @@ namespace DFUVR
             Rect crop = PanelGrab.Crop;
             float a = (uv.x - crop.x) / crop.width, b = (uv.y - crop.y) / crop.height;
             Vector3 local = new Vector3(Mathf.LerpUnclamped(board.min.x, board.max.x, a), Mathf.LerpUnclamped(board.min.y, board.max.y, b), board.min.z);
-            point = root.InverseTransformPoint(transform.TransformPoint(local));
+            point = Vector3.Scale(local, panelSize);
             Rect content = PanelGrab.Content;
             const float Slack = 0.002f;
             return a >= content.xMin - Slack && a <= content.xMax + Slack && b >= content.yMin - Slack && b <= content.yMax + Slack;
@@ -533,7 +567,8 @@ namespace DFUVR
             if (lift <= 0f && KeyLift > 0f) unliftedWells.Add(wells[wells.Count - 1]);
             key.height = Mathf.Clamp(key.height, KeyMinHeight, full);
             // A choice that's on stays part way down, like a latched switch; pressing pushes it on from there
-            float rest = toggle && TravelPopupPatch.IsOn(button) ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;
+            PicturePiece piece = PieceOf(button);
+            float rest = toggle && TravelPopupPatch.IsOn(button) || piece != null && piece.latched ? Mathf.Lerp(full, KeyMinHeight, ToggleOnDepth) : full;
 
             // Pressing: a fingertip on it pushes its top down to where the tip is; a held laser trigger sinks it
             bool over = VRUIInput.Active && r.Contains(VRUIInput.Cursor);
@@ -556,7 +591,14 @@ namespace DFUVR
                 key.height = Mathf.MoveTowards(key.height, target, (full - KeyMinHeight) / KeySpeed * Time.unscaledDeltaTime);
             }
 
-            BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
+            bool ownSides = piece != null && piece.ownSides;
+            if (key.ownSides != ownSides)
+            {
+                key.ownSides = ownSides;
+                key.go.GetComponent<MeshRenderer>().sharedMaterials = ownSides ? new[] { keyMaterial, keyMaterial, keyMaterial } : new[] { keyLightSides, keyDarkSides, keyMaterial };
+            }
+            if (piece != null && piece.shaped) ShapedKey(key, piece, topLeft, bottomRight, uvTopLeft, uvBottomRight);
+            else BuildKey(key, topLeft, bottomRight, uvTopLeft, uvBottomRight, texture);
             ExitFrame(key, framed, r, well, inner, nativePixel, full);
         }
 
@@ -750,6 +792,14 @@ namespace DFUVR
             KeyQuad(ref i, new Vector3(x1, y0, sideFront), new Vector3(x0, y0, sideFront), new Vector3(xi0, yi0, front), new Vector3(xi1, yi0, front), BottomChamfer, x0, x1, y0, y1, u0, u1, v0, v1);
             KeyQuad(ref i, new Vector3(xi0, yi0, front), new Vector3(xi0, yi1, front), new Vector3(xi1, yi1, front), new Vector3(xi1, yi0, front), Color.white, x0, x1, y0, y1, u0, u1, v0, v1);
 
+            // Its own sides: its picture's edge pixels all the way back, lit like the stone's
+            if (key.ownSides)
+                for (int k = 0; k < 16; k++)
+                {
+                    float a = Mathf.InverseLerp(x0, x1, keyVertices[k].x), b = Mathf.InverseLerp(y0, y1, keyVertices[k].y);
+                    keyUVs[k] = new Vector2(Mathf.LerpUnclamped(u0, u1, Mathf.Clamp(a, OwnSideInset, 1f - OwnSideInset)), Mathf.LerpUnclamped(v0, v1, Mathf.Clamp(b, OwnSideInset, 1f - OwnSideInset)));
+                    keyColors[k] = k < 8 ? OwnSideLit : OwnSideShaded;
+                }
 
             Mesh mesh = key.mesh;
             mesh.vertices = keyVertices;
@@ -761,6 +811,9 @@ namespace DFUVR
             mesh.SetTriangles(KeyTopTriangles, 2, false);
             mesh.RecalculateBounds();
         }
+
+        const float OwnSideInset = 0.02f;
+        static readonly Color OwnSideLit = new Color(0.8f, 0.8f, 0.8f, 1f), OwnSideShaded = new Color(0.55f, 0.55f, 0.55f, 1f);
 
         // A quad of the key's top or chamfers, its UVs where its corners fall on the button's picture
         void KeyQuad(ref int i, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color shade, float x0, float x1, float y0, float y1, float u0, float u1, float v0, float v1)
@@ -811,6 +864,9 @@ namespace DFUVR
                 keyLightSides.mainTexture = DFArt.Smooth(DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.85f));
                 keyDarkSides.mainTexture = DFArt.Smooth(DFArt.StoneSlab(StonePixelsWide, StonePixelsHigh, 0.55f));
             }
+            // A scroll is no stone tablet (UpdateScroll)
+            if (block.gameObject.activeSelf == scrollShown) block.gameObject.SetActive(!scrollShown);
+            if (scrollShown) return;
 
             Rect crop = PanelGrab.Crop, content = PanelGrab.Content;
             float xMin = (crop.x + content.xMin * crop.width) * Screen.width, xMax = (crop.x + content.xMax * crop.width) * Screen.width;

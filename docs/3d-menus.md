@@ -38,7 +38,34 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 - A button painted inside a groove in a raised frame (the gold Exit, the fast travel window's Begin and Exit) is
   built that way: frame, groove and button are one key that sinks whole (`Panel3D.ExitFrame`).
 - Where a picture is see-through between its pieces (the spellbook), cut through the whole tablet and set glass in
-  the hole (`StoneBlock.Holes`), rather than a black face.
+  the hole (`StoneBlock.Holes`), rather than a black face. Where DFU dims the world behind such a window (the spell
+  maker), darken the glass (`PictureLayout.dark`) and clear the window's own colour (`PictureWindow.ground`), so its
+  writing still reads.
+- What isn't stone in the picture isn't stone in 3D: the quest log's parchment is a scroll with a shape of its own
+  (`ScrollShape`), with no block or plate behind it. Its surface still answers `SurfaceAt`, `LaserSurfaceAt` and the
+  solid box (`Panel3D.BackDepth`, `SolidInset`).
+- A key is the whole painted button, light and dark edges included, and all of the writing on it: nothing of it may
+  stay behind when it's pushed. DFU's button is often only the inside of it (the guild tablet's bars are 122x9, its
+  buttons 120x7), so measure the bar in the picture and move the button onto it.
+- A shadow painted beside a key can't stay when the key goes in. On stone the well's edge swallows it; where it lies
+  on something else (the quest log's roll), take it out of the picture (`PictureLayout.wipes`) and cast it from the
+  key's height instead (`Panel3D.ScrollShadows`).
+- A label DFU writes beside painted writing should pass for it: same rows, same colours, same shadow
+  (`PictureLayout.labelLike`, `labelShadow`, `labelDown`).
+- A choice that can't be made isn't a key: it's level stone with its grey writing raised (`PictureLayout.greyed`).
+  Pressed all the same it answers with two knocks in the hand (`PictureWindow.dead`, `Panel3D.Refused`,
+  `ButtonPressEffect.Refuse`), no words and no sound of its own. One that floats gives a little and springs back
+  (`SpellAltar.UpdatePress`). Nothing a finger can reach lets it through.
+- Fingertips come first: everything is made to be reached and pressed by hand. The laser is for the rest, and only
+  there once a trigger is pulled, so ask `MenuLaser` for it and its trigger, never `VRControls.TriggerDown` directly,
+  and tell it when a fingertip is at something (`MenuLaser.AtFinger`).
+- A choice that's on is gold and stays half pushed in (`PicturePiece.latched`).
+- A button says what it does on its own key: its picture and its words together. Where Daggerfall's picture has them
+  apart, or names a button only while it's pointed at (the spell maker), lay the window out anew: paint the picture on a
+  `PixelCanvas` from the game's own art (`PictureLayout.compose`) and move DFU's buttons onto its keys
+  (`PictureWindow.arrange`).
+- Numbers to set say what they are ("1 to 10, plus 1 to 5, every 1 level") and what they come to, rather than standing
+  in a row of unnamed boxes. Their - and + keys repeat while held (`Panel3D.RepeatingKeyAt`).
 
 ## Raised pieces of a window's picture
 
@@ -49,7 +76,9 @@ buttons on the plate (the travel window's Begin and Exit) stand only their chamf
 (a button, a sunken box) has straight walls down to the plate, unless its painted bevel is sunken (the character
 sheet's skills box, the portrait's frame), which then slopes down. The 3D window must look exactly like the 2D
 picture, painted shading included (`Panel3D.KeepShading`): the shapes follow the painting, and `FlatPicture` covers
-only the writing that stands out as voxels, with stone of the same piece, or of another (`sources`). Measure each
+only the writing that stands out as voxels, with stone of the same piece, or of another (`sources`). A picture that
+isn't writing but has its yellows (the spell maker's purse) is marked `painting`, or bits of it stand out as letters.
+Pieces may stand in another's hole (the spell maker's plates in its frame): mark the outer one `frame`. Measure each
 piece's rect from the painted bevels' outer edges in the picture (DFU's button rects are usually smaller), or the
 edge of a bevel ends up on the stone beside it. A slider's track (the pause menu's
 bars) is sunk into the platform instead, only as deep as a key stands above it (`ButtonChamfer`), with its painted

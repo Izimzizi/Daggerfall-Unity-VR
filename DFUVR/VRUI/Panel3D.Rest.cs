@@ -50,6 +50,35 @@ namespace DFUVR
             public RectInt[] plain;
             // Transparent pixels get stone too (from their area's source)
             public bool fillGaps;
+            // The palette index DFU makes see-through in this picture, when it isn't 0 (the spell maker's 12). Its gaps
+            // are most of it, so only those in solid rects are filled with stone
+            public int alphaIndex;
+            // Rects whose writing is light grey (the effect editor's), a pixel in from their bevels
+            public RectInt[] grey;
+            // With fillGaps: only gaps in here are glass (null: anywhere)
+            public RectInt? glassIn;
+            // Parts of other pictures DFU lays over it (the transport window's greyed ways)
+            public struct Patch
+            {
+                public string img;
+                public RectInt from;
+                public Vector2Int to;
+            }
+            public Patch[] patches;
+            // Rects with greyed writing, grey on grey: it's where the picture greyedLike has its yellow writing
+            public RectInt[] greyed;
+            public string greyedLike;
+            // Areas covered with the picture's own pixels from the same rows, starting at column from: the painted
+            // shadows of the scroll's buttons, which are cast (Panel3D.ScrollShadows). Not the pixels wipeKeeps says
+            public struct Wipe
+            {
+                public RectInt area;
+                public int from;
+            }
+            public Wipe[] wipes;
+            public System.Func<int, int, bool> wipeKeeps;
+            // Paints it, instead of loading one (the spell maker's tablet)
+            public System.Func<PixelCanvas> compose;
             bool failed;
 
             public FlatPicture(string img, int width, int height, RectInt[] areas, int[] rings, int[] sources = null)
@@ -85,10 +114,11 @@ namespace DFUVR
             {
                 if (flat != null) return true;
                 if (failed) return false;
+                if (compose != null) return Compose();
                 Texture2D texture = null;
                 try
                 {
-                    texture = DaggerfallUI.GetTextureFromImg(img, TextureFormat.ARGB32, false);
+                    texture = alphaIndex > 0 ? LoadWithAlpha() : DaggerfallUI.GetTextureFromImg(img, TextureFormat.ARGB32, false);
                 }
                 catch (System.Exception e)
                 {
@@ -103,18 +133,42 @@ namespace DFUVR
                 }
 
                 Color32[] pixels = texture.GetPixels32();
-                original = (Color32[])pixels.Clone();
                 int n = width * height;
                 // Art (x, y down) to the texture's index (bottom row first)
                 System.Func<int, int, int> at = (x, y) => x + (height - 1 - y) * width;
+                Color32[] like = null;
+                if (greyed != null) like = greyedLike == img ? (Color32[])pixels.Clone() : PixelsOf(greyedLike, width, height);
+                if (patches != null)
+                    foreach (Patch p in patches)
+                    {
+                        // (whole bars, so its width is the picture's)
+                        Texture2D over = DaggerfallUI.GetTextureFromImg(p.img, TextureFormat.ARGB32, false);
+                        if (over == null || p.from.xMax > over.width || p.from.yMax > over.height) continue;
+                        Color32[] from = ReadPixels(over);
+                        for (int y = 0; y < p.from.height; y++)
+                            for (int x = 0; x < p.from.width; x++)
+                                pixels[at(p.to.x + x, p.to.y + y)] = from[p.from.x + x + (over.height - 1 - p.from.y - y) * over.width];
+                    }
+                original = (Color32[])pixels.Clone();
+                if (wipes != null)
+                    foreach (Wipe w in wipes)
+                        for (int y = w.area.yMin; y < w.area.yMax; y++)
+                            for (int x = w.area.xMin; x < w.area.xMax; x++)
+                                if (wipeKeeps == null || !wipeKeeps(x, y))
+                                    pixels[at(x, y)] = original[at(x, y)] = original[at(w.from + x - w.area.xMin, y)];
 
                 text = new bool[n];
                 for (int y = 0; y < height; y++)
                     for (int x = 0; x < width; x++)
                     {
                         Color32 c = original[at(x, y)];
-                        // The yellows and golds (palette 144-155: REST00I0's title has a 155), not the greys
-                        text[x + y * width] = c.a > 0 && c.r >= 90 && c.g >= 70 && c.b <= 110 && c.r - c.b >= 80;
+                        text[x + y * width] = Yellow(c);
+                        if (like != null)
+                            foreach (RectInt r in greyed)
+                                if (InArt(r, x, y) && Yellow(like[at(x, y)])) text[x + y * width] = true;
+                        if (grey != null && c.a > 0 && c.r >= GreyWriting && c.g >= GreyWriting && c.b >= GreyWriting)
+                            foreach (RectInt r in grey)
+                                if (x > r.xMin && x < r.xMax - 1 && y > r.yMin && y < r.yMax - 1) text[x + y * width] = true;
                         if (plain != null)
                             foreach (RectInt r in plain)
                                 if (InArt(r, x, y)) text[x + y * width] = false;
@@ -154,7 +208,7 @@ namespace DFUVR
                         int ring = rings[a];
                         bool inRing = x - r.xMin < ring || r.xMax - 1 - x < ring || y - r.yMin < ring || r.yMax - 1 - y < ring;
                         Color32 c = original[at(x, y)];
-                        fill[i] = (inRing && !KeepShading) || text[i] || (fillGaps && c.a == 0);
+                        fill[i] = (inRing && !KeepShading) || text[i] || (fillGaps && c.a == 0 && (alphaIndex == 0 || InSolid(x, y)));
                         bool shadowed = NearText(x, y, 1) || (c.r + c.g + c.b < 200 && NearText(x, y, 2));
                         if (!fill[i] && !inRing && !shadowed && c.a > 0) { clean[i] = true; cleanLists[a].Add(i); }
                     }
@@ -215,6 +269,67 @@ namespace DFUVR
                 return true;
             }
 
+            bool Compose()
+            {
+                PixelCanvas painted = compose();
+                original = painted.original;
+                text = painted.text;
+                colours = Banded(original, width, height, null);
+                flat = new Texture2D(width, height, TextureFormat.ARGB32, false) { name = "DFUVR flat " + img, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                flat.SetPixels32(painted.flat);
+                flat.Apply(false, false);
+                return true;
+            }
+
+            // A painted one's textures, once it isn't shown any more
+            public void Free()
+            {
+                if (flat != null) Destroy(flat);
+                if (colours != null) Destroy(colours);
+            }
+
+            const byte GreyWriting = 215;
+
+            // The yellows and golds (palette 144-155: REST00I0's title has a 155), not the greys
+            static bool Yellow(Color32 c)
+            {
+                return c.a > 0 && c.r >= 90 && c.g >= 70 && c.b <= 110 && c.r - c.b >= 80;
+            }
+
+            // Another picture's pixels (bottom row first), null when it isn't that size
+            static Color32[] PixelsOf(string img, int width, int height)
+            {
+                Texture2D texture = DaggerfallUI.GetTextureFromImg(img, TextureFormat.ARGB32, false);
+                return texture != null && texture.width == width && texture.height == height ? ReadPixels(texture) : null;
+            }
+
+            bool InSolid(int x, int y)
+            {
+                if (solid != null)
+                    foreach (RectInt r in solid)
+                        if (InArt(r, x, y)) return true;
+                return false;
+            }
+
+            // The picture as DFU's window loads it, with palette index alphaIndex see-through, in a texture of our own.
+            // A last row that's all see-through (INFO01I0.IMG's, under its frame) repeats the one above it, so no
+            // sliver of glass sticks out below the stone
+            Texture2D LoadWithAlpha()
+            {
+                Texture2D loaded = DaggerfallWorkshop.Utility.ImageReader.GetTexture(img, 0, 0, true, alphaIndex);
+                if (loaded == null) return null;
+                int w = loaded.width, h = loaded.height;
+                Color32[] pixels = ReadPixels(loaded);   // (left alone after: it can be a mod's own picture)
+                bool empty = true;
+                for (int x = 0; x < w && empty; x++) empty = pixels[x].a == 0;
+                if (empty && h > 1)
+                    for (int x = 0; x < w; x++) pixels[x] = pixels[x + w];
+                Texture2D own = new Texture2D(w, h, TextureFormat.ARGB32, false);
+                own.SetPixels32(pixels);
+                own.Apply(false, false);
+                return own;
+            }
+
             // The picture with its gaps (transparent pixels outside the solid rects) see-through again, and the
             // gaps as rects: runs of a row merged down while the next row has the same run. Specks under 3 pixels
             // (inside a letter on a platform) stay stone
@@ -224,10 +339,8 @@ namespace DFUVR
                 System.Func<int, int, bool> gap = (x, y) =>
                 {
                     if (original[at(x, y)].a != 0) return false;
-                    if (solid != null)
-                        foreach (RectInt r in solid)
-                            if (InArt(r, x, y)) return false;
-                    return true;
+                    if (glassIn.HasValue && !InArt(glassIn.Value, x, y)) return false;
+                    return !InSolid(x, y);
                 };
                 gaps.Clear();
                 var open = new Dictionary<Vector2Int, int>();

@@ -468,7 +468,7 @@ namespace DFUVR
             spin = Vector2.zero;
         }
 
-        static bool FistClosed(VRHand hand)
+        internal static bool FistClosed(VRHand hand)
         {
             return VRControls.Grip(hand) && (VRControls.TriggerHeld(hand) || VRControls.IndexOnTrigger(hand)) && !PanelGrip.Holding(hand);
         }
@@ -499,7 +499,7 @@ namespace DFUVR
                 if (hold.grab == Grab.None)
                 {
                     if (fist && !hold.wasFist && PalmInside(hand)) hold.grab = Grab.Fist;
-                    else if (VRControls.TriggerDown(hand) && !PanelGrip.Holding(hand) && LaserTakes(hand)) hold.grab = Grab.Laser;
+                    else if (MenuLaser.Takes(hand) && !PanelGrip.Holding(hand) && LaserTakes(hand)) hold.grab = Grab.Laser;
                     else if (lies && open && !hold.wasOn)
                     {
                         hold.grab = Grab.Touch;
