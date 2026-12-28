@@ -240,11 +240,11 @@ namespace DFUVR
         // TEMPORARY tuning switches (the settings window's Debug page, not saved)
         public static int JitterSigns = 0;
         static readonly string[] JitterNames = { "-x -y", "-x +y", "+x -y", "+x +y" };
-        public static string JitterName { get { return "DLSS Jitter: " + JitterNames[JitterSigns]; } }
-        public static void NextJitter() { JitterSigns = (JitterSigns + 1) % 4; ResetHistory(); }
+        public static string JitterName { get { return JitterNames[JitterSigns]; } }
+        public static void StepJitter(int step) { JitterSigns = VRSettingsWindow.Cycle(JitterSigns, step, JitterNames.Length); ResetHistory(); }
 
         public static bool MotionFlipY;
-        public static string MotionName { get { return "DLSS Motion: " + (MotionFlipY ? "-x +y" : "-x -y"); } }
+        public static string MotionName { get { return MotionFlipY ? "-x +y" : "-x -y"; } }
         public static void ToggleMotion() { MotionFlipY = !MotionFlipY; ResetHistory(); }
 
         // NVSDK_NGX_DLSS_Hint_Render_Preset, the Graphics section's DLSS Preset (saved in Settings.txt line 16 as

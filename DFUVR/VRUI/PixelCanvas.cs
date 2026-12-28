@@ -29,6 +29,8 @@ namespace DFUVR
         public readonly Color32[] flat, original;
         // x + y * width
         public readonly bool[] text;
+        // What's written on it in chalk, which isn't part of the picture (ChalkSheet)
+        internal ChalkSheet chalk;
         // Where on the slab its corner is, so pictures cut from it aren't all alike
         readonly int slabX, slabY;
 
@@ -284,7 +286,7 @@ namespace DFUVR
         static readonly Vector2Int[] ShadowOffsets = { new Vector2Int(-1, 0), new Vector2Int(-1, 1), new Vector2Int(0, 1) };
 
         // The pixels of a line of writing, its first letter's top left at (x, y)
-        static List<Vector2Int> Letters(int x, int y, string line)
+        internal static List<Vector2Int> Letters(int x, int y, string line)
         {
             var ink = new List<Vector2Int>();
             DaggerfallFont font = Font;
@@ -310,6 +312,14 @@ namespace DFUVR
         public void Inscribe(int x, int y, string line, Color32 ink)
         {
             foreach (Vector2Int p in Letters(x, y, line)) Set(p.x, p.y, ink);
+        }
+
+        // One more pixel of writing
+        internal void Mark(int x, int y, Color32 colour)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height) return;
+            text[x + y * width] = true;
+            original[x + (height - 1 - y) * width] = colour;
         }
 
         // A minus or a plus in the middle of a key, raised like writing

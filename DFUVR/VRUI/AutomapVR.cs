@@ -29,8 +29,8 @@ namespace DFUVR
         // The globe, or DFU's own window on the stone tablet
         static bool globe = true;
         public static bool HologramOn { get { return globe; } }
-        public static string LookName { get { return "Automap: " + (globe ? "Globe" : "Tablet"); } }
-        public static void NextLook() { globe = !globe; }
+        public static string LookName { get { return globe ? "Globe" : "Tablet"; } }
+        public static void ToggleLook() { globe = !globe; }
 
         // ---- Its look (a temporary Debug switch) ----
 
@@ -50,8 +50,8 @@ namespace DFUVR
             new Style { name = "Green", tint = new Color(0.55f, 1.4f, 0.75f, 0.12f), glow = new Color(0.4f, 1f, 0.55f, 0.8f), lines = 0.16f },
         };
         static int style;
-        public static string StyleName { get { return "Hologram: " + styles[style].name; } }
-        public static void NextStyle() { style = (style + 1) % styles.Length; }
+        public static string StyleName { get { return styles[style].name; } }
+        public static void StepStyle(int step) { style = VRSettingsWindow.Cycle(style, step, styles.Length); }
 
         // ---- DFU's windows ----
 

@@ -135,42 +135,6 @@ namespace DFUVR
         static int CellX(float x) { return Mathf.FloorToInt((x + PageWide) / (2f * Pixel)); }
         static int CellY(float y) { return Mathf.FloorToInt((y + PageHigh / 2f) / (2f * Pixel)); }
 
-        // ---- Pointing fingers ----
-
-        // Each hand's, once a step: whether it points, and its fingertip as something facing that way meets it
-        readonly bool[] points = new bool[2], tipKnown = new bool[2], tipThere = new bool[2], rawKnown = new bool[2];
-        readonly Vector3[] tipFacing = new Vector3[2], tips = new Vector3[2], rawTips = new Vector3[2];
-
-        void ReadHands()
-        {
-            for (int h = 0; h < 2; h++)
-            {
-                rawKnown[h] = HandSkeleton.TryGetFingertip((VRHand)h, out rawTips[h]);
-                points[h] = VRUIInput.Pointing((VRHand)h) || rawKnown[h] && AutoPoints((VRHand)h, rawTips[h]);
-                tipKnown[h] = false;
-            }
-        }
-
-        // A pointing hand's fingertip is this near a place (metres of the rig)
-        bool NearTip(int h, Vector3 place, float reach)
-        {
-            return points[h] && rawKnown[h] && (rawTips[h] - place).sqrMagnitude < reach * reach * Var.worldScale * Var.worldScale;
-        }
-
-        bool TryGetTip(int h, Vector3 facing, out Vector3 tip)
-        {
-            tip = tips[h];
-            if (!points[h]) return false;
-            if (!tipKnown[h] || (tipFacing[h] - facing).sqrMagnitude > 1e-6f)
-            {
-                tipThere[h] = HandSkeleton.TryGetPokePoint((VRHand)h, facing, out tips[h]);
-                tipKnown[h] = true;
-                tipFacing[h] = facing;
-                tip = tips[h];
-            }
-            return tipThere[h];
-        }
-
         // ---- The ribbon ----
 
         // Its loose end hangs out of the fold, over the lower edge: two pieces that swing as the book is moved

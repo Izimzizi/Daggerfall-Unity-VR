@@ -82,7 +82,7 @@ namespace DFUVR
         // holding a menu, the automap's globe, a dial or the wheel of icons, or typing
         static bool Busy(VRHand which)
         {
-            return VRControls.Grip(which) && !TravelMap || PanelGrip.Holding(which) || AutomapVR.HandOn(which) || SpellAltar.HandOn(which);
+            return VRControls.Grip(which) && !TravelMap || PanelGrip.Holding(which) || AutomapVR.HandOn(which) || PanelStandIn.HandOn(which);
         }
 
         // Once a frame, before anything is aimed at
@@ -117,7 +117,7 @@ namespace DFUVR
 
         static void Bring(VRHand which, bool window)
         {
-            if (Busy(which) || VRUIInput.AimOf(which) == null) return;
+            if (Busy(which) || PanelStandIn.Reaches(which) || VRUIInput.AimOf(which) == null) return;
             // The game's windows take either hand's; the mod's own menus the main hand's. With only the quick menu open the
             // trigger is the game's too, unless it's aimed at the menu
             if (!window || VRSettingsWindow.Welcoming)

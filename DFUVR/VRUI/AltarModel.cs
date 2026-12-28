@@ -54,6 +54,38 @@ namespace DFUVR
             }
         }
 
+        // A stone key with its picture on it: the pixels round the picture's edge, its painted bevel, lie on its chamfer
+        public static Mesh Key(int w, int h, float pixel, float depth)
+        {
+            var m = new Maker();
+            float cut = 0.8f * pixel;
+            Vector2Int[] corners = { new Vector2Int(0, 0), new Vector2Int(w, 0), new Vector2Int(w, h), new Vector2Int(0, h) };
+            Vector3[] outward = { Vector3.up, Vector3.right, Vector3.down, Vector3.left };
+            var face = new Vector3[4];
+            var near = new Vector3[4];
+            var faceUv = new Vector2[4];
+            var edgeUv = new Vector2[4];
+            for (int i = 0; i < 4; i++)
+            {
+                float x = corners[i].x, y = corners[i].y, ix = x + (x > 0f ? -1f : 1f), iy = y + (y > 0f ? -1f : 1f);
+                face[i] = new Vector3((ix - w / 2f) * pixel, (h / 2f - iy) * pixel, 0f);
+                near[i] = new Vector3((x - w / 2f) * pixel, (h / 2f - y) * pixel, cut);
+                faceUv[i] = new Vector2(ix / w, 1f - iy / h);
+                edgeUv[i] = new Vector2(x / w, 1f - y / h);
+            }
+            Color side = new Color(0.72f, 0.72f, 0.72f, 0.4f);
+            Vector3 back = Vector3.forward * (depth - cut);
+            m.Quad(Vector3.back, Color.white, face[0], face[1], face[2], face[3], faceUv[0], faceUv[1], faceUv[2], faceUv[3]);
+            for (int i = 0; i < 4; i++)
+            {
+                int k = (i + 1) % 4;
+                m.Quad(outward[i] + Vector3.back, Color.white, face[i], face[k], near[k], near[i], faceUv[i], faceUv[k], edgeUv[k], edgeUv[i]);
+                Vector2 a = Vector2.Lerp(faceUv[i], edgeUv[i], 0.5f), b = Vector2.Lerp(faceUv[k], edgeUv[k], 0.5f);
+                m.Quad(outward[i], side, near[i], near[k], near[k] + back, near[i] + back, a, b, b, a);
+            }
+            return m.Finish("DFUVR Altar Key");
+        }
+
         // A canvas's writing standing on the face, a block for each of its pixels in its own colour, darker at the sides
         public static Mesh Letters(PixelCanvas canvas, float pixel, float height)
         {

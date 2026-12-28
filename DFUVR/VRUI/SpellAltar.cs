@@ -20,13 +20,12 @@ namespace DFUVR
     // Placed as the window opens, from where the eyes are then: the altar's own space has them at its origin, z ahead. The book
     // can be carried from there by its sides, and the rest comes with it (SpellAltar.Carry.cs). It scales with the rig, being
     // under VRParent.
-    partial class SpellAltar : MonoBehaviour
+    partial class SpellAltar : FloatingStones
     {
         static SpellAltar instance;
 
-        // A pixel of its pictures, and of the headings floating over its columns
-        const float Pixel = 0.0016f, HeadingPixel = 0.0019f;
-        const float LetterHeight = 0.0014f;
+        // A pixel of the headings floating over its columns
+        const float HeadingPixel = 0.0019f;
 
         // How wide the light is where it comes from
         const float BowlRadius = 0.034f;
@@ -37,11 +36,9 @@ namespace DFUVR
         const float OrbitRadius = 0.135f, OrbitTilt = 65f;
 
         // The stones round it: on cylinders about the eyes, the effects' nearer (its ring passes behind them), the others in
-        // rows. The shader lights what's upright less than the book's pages
+        // rows
         const float Around = 0.56f, EffectsAround = 0.5f, RowGap = 0.037f;
-        const float FloatingLight = 1.22f;
         const int TargetWidth = 96, ElementWidth = 57, CardHeight = 20, EffectWidth = 114, EffectHeight = 37;
-        const float FloatTravel = 0.006f;
         const float RiseTime = 0.75f, SinkTime = 0.3f;
 
         static readonly Color[] elementColours =
@@ -136,67 +133,6 @@ namespace DFUVR
 
         // ---- Its stones ----
 
-        class Stone
-        {
-            public Transform holder, body;
-            public int w, h;
-            // How far its face is behind the holder's plane, so far from its middle (one that isn't flat)
-            public System.Func<float, float> surface = x => 0f;
-            public float travel;
-            // Paints it; null while it isn't there
-            public System.Func<PixelCanvas> paint;
-            // What pressing it does, and whether that opens something, which waits until the press has shown
-            public System.Action press;
-            public bool later;
-            // Held, it goes on being pressed, the next time then
-            public bool repeats;
-            public float again;
-            // It can be pressed now, and it's the chosen one
-            public System.Func<bool> live, chosen;
-            // It's held against its stop, though it can't be chosen (UpdatePress)
-            public bool stopped;
-            // Fingers don't stop at it (the wheel's icons: UpdateWheel has their finger)
-            public bool airy;
-            // Where it floats in the altar's space (those on the book or on another stone: null)
-            public Vector3? home;
-            // Which way it's turned there (null: to the eyes), how large it is, and how long it waits to come out (EmergeTimes)
-            public Quaternion? facing;
-            public float size = 1f, wait = -1f;
-            // The step it's for, the stone it's on and how far it stands out of that, and whether it's a page or on one
-            public int step;
-            public Stone on;
-            public float rise;
-            public bool front;
-            // Changes with what it shows (null: painted to see)
-            public System.Func<int> key;
-            // Changes with what it's a choice of
-            public System.Func<int> anew;
-            public int anewShown;
-            // How much it sways in the air (1: an effect)
-            public float swing;
-            // It's round, it keeps its own picture (only its writing is painted), and all of it is in its picture
-            public bool round, plain, inked;
-
-            // A page of the book: its picture, and that enlarged (Enlarge)
-            public Texture2D small;
-            public RenderTexture large;
-
-            public Material material;
-            public MeshFilter letters;
-            public Texture2D picture;
-            public int painted, keyShown;
-            public bool there, dirty, wanted;
-            // How far it's out of the orb; below 0 it's waiting for those before it
-            public float emerged;
-
-            public float depth;
-            public bool down, byLaser;
-            public int finger = -1;
-            public readonly float[] lastDepth = { 1f, 1f };
-        }
-
-        readonly List<Stone> stones = new List<Stone>();
-        readonly List<Object> made = new List<Object>();
         readonly SpellMakerState state = new SpellMakerState();
         DaggerfallSpellMakerWindow window;
         int stateShown;
@@ -204,7 +140,7 @@ namespace DFUVR
         // source: where the light comes from, along its -z
         Transform altar, book, source, orb, halo, orbit, light;
         readonly Transform[] threads = new Transform[2];
-        Material stoneMaterial, letterMaterial, floatingLetters, bowlMaterial, orbMaterial, haloMaterial, orbitMaterial, lightMaterial, threadMaterial, iconMaterial;
+        Material bowlMaterial, orbMaterial, haloMaterial, orbitMaterial, lightMaterial, threadMaterial, iconMaterial;
         GameObject icon;
         ConsoleModel.Light cone;
         readonly Texture2D[] orbPictures = new Texture2D[SpellMakerState.Kinds + 1];
@@ -212,32 +148,15 @@ namespace DFUVR
         bool shown;
         float grown, orbSize, spin;
         Color glow = noElement;
-        System.Action pending;
-        float pendingAt;
 
         // Those the light falls on, and how much
         readonly List<KeyValuePair<Material, float>> warmed = new List<KeyValuePair<Material, float>>();
         void Warm(Material m, float share) { warmed.Add(new KeyValuePair<Material, float>(m, share)); }
 
-        T Keep<T>(T thing) where T : Object { made.Add(thing); return thing; }
-
-        static Transform Child(string name, Transform parent)
-        {
-            Transform t = new GameObject(name).transform;
-            t.SetParent(parent, false);
-            return t;
-        }
-
-        Material NewMaterial(string name, Shader shader, int queue) { return Keep(new Material(shader) { name = "DFUVR Altar " + name, renderQueue = queue }); }
-
         void Awake()
         {
             UICamera.AddUI(gameObject);
-            stoneMaterial = NewMaterial("Stone", VRShaders.ConsoleStone, StoneBlock.OpaqueQueue);
-            stoneMaterial.mainTexture = DFArt.Smooth(DFArt.StoneSlab(StoneBlock.TextureWidth, StoneBlock.TextureHeight, StoneBlock.FaceStoneBrightness));
-            letterMaterial = NewMaterial("Writing", VRShaders.ConsoleStone, StoneBlock.OpaqueQueue);
-            letterMaterial.mainTexture = Texture2D.whiteTexture;
-            floatingLetters = Keep(new Material(letterMaterial) { name = "DFUVR Altar Floating Writing", color = Color.white * 1.3f });
+            MakeMaterials();
             bowlMaterial = NewMaterial("Bowl Light", VRShaders.ConsoleStone, StoneBlock.OpaqueQueue);
             bowlMaterial.mainTexture = stoneMaterial.mainTexture;
             bowlMaterial.SetFloat("_Bright", 1f);
@@ -261,20 +180,6 @@ namespace DFUVR
             MakeSparks();
             Show(false);
         }
-
-        Stone Make(string name, Transform parent, int w, int h, Mesh mesh, System.Func<PixelCanvas> paint)
-        {
-            var s = new Stone { w = w, h = h, paint = paint };
-            s.holder = Child(name, parent);
-            s.material = NewMaterial(name, VRShaders.ConsoleStone, StoneBlock.OpaqueQueue);
-            s.body = AutomapHologram.MeshChild("Stone", s.holder, Keep(mesh), s.material).transform;
-            s.letters = AutomapHologram.MeshChild("Writing", s.body, null, letterMaterial).GetComponent<MeshFilter>();
-            stones.Add(s);
-            return s;
-        }
-
-        // Where a rect on a stone's picture is in the stone's space
-        static Vector3 On(int w, int h, RectInt r, float z) { return new Vector3((r.x + r.width / 2f - w / 2f) * Pixel, (h / 2f - r.y - r.height / 2f) * Pixel, z); }
 
         void Click(string tag)
         {
@@ -310,7 +215,7 @@ namespace DFUVR
 
         Stone Floating(string name, int w, int h, Vector3 home, System.Func<PixelCanvas> paint, System.Action press, bool later)
         {
-            Stone s = Card(name, w, h, paint);
+            Stone s = Card(altar, name, w, h, paint);
             s.home = home;
             s.material.color = Color.white * FloatingLight;
             s.letters.GetComponent<MeshRenderer>().sharedMaterial = floatingLetters;
@@ -395,84 +300,14 @@ namespace DFUVR
 
         void OnDestroy()
         {
-            foreach (Object o in made) if (o != null) Destroy(o);
-            foreach (Stone s in stones)
-            {
-                if (s.picture != null) Destroy(s.picture);
-                if (s.letters != null && s.letters.sharedMesh != null) Destroy(s.letters.sharedMesh);
-            }
+            FreeStones();
             grip.Release();
             foreach (Dial d in dials)
                 if (d != null && d.number != null && d.number.sharedMesh != null) Destroy(d.number.sharedMesh);
             foreach (Saying said in sayings)
                 if (said.filter != null && said.filter.sharedMesh != null) Destroy(said.filter.sharedMesh);
             FreeSheet();
-            laserStone = null;
             if (instance == this) instance = null;
-        }
-
-        // ---- Painting ----
-
-        // Those of the step that's on, at once or a few a frame: what's changed is out of date for a frame or two rather
-        // than all of it late
-        const float PaintTime = 3f;
-        readonly System.Diagnostics.Stopwatch painting = new System.Diagnostics.Stopwatch();
-
-        void Repaint(bool all)
-        {
-            painting.Reset();
-            painting.Start();
-            foreach (Stone s in stones)
-            {
-                if (!s.dirty || !Here(s)) continue;
-                // (the icons' stones have no picture of their own)
-                if (s.paint == null) { s.dirty = false; continue; }
-                s.dirty = false;
-                Paint(s);
-                if (!all && painting.Elapsed.TotalMilliseconds > PaintTime) return;
-            }
-        }
-
-        void Paint(Stone s)
-        {
-            if (s.key != null)
-            {
-                int key = s.key();
-                if (s.there && key == s.keyShown && s.painted != 0) return;
-                s.keyShown = key;
-            }
-            PixelCanvas c = s.paint();
-            s.there = c != null;
-            if (c == null) return;
-            int hash = 17;
-            unchecked { foreach (Color32 p in c.original) hash = hash * 31 + (p.r | p.g << 8 | p.b << 16); }
-            if (hash == s.painted) return;
-            // (a choice that's another one now comes out of the orb anew)
-            if (s.anew != null)
-            {
-                int now = s.anew();
-                if (now != s.anewShown) s.emerged = 0f;
-                if (now != s.anewShown) s.wanted = false;
-                s.anewShown = now;
-            }
-            s.painted = hash;
-            if (!s.inked && s.letters.sharedMesh != null) Destroy(s.letters.sharedMesh);
-            if (!s.inked) s.letters.sharedMesh = AltarModel.Letters(c, Pixel, LetterHeight);
-            if (s.plain) return;
-            if (s.front && s.on == null)
-            {
-                Enlarge(s, c);
-                return;
-            }
-            if (s.picture != null) Destroy(s.picture);
-            s.picture = DFArt.SmoothOn ? DFArt.SmoothCopy(c.flat, c.width, c.height, "DFUVR Altar Picture", TextureWrapMode.Clamp) : null;
-            if (s.picture == null)
-            {
-                s.picture = new Texture2D(c.width, c.height, TextureFormat.ARGB32, false) { name = "DFUVR Altar Picture", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-                s.picture.SetPixels32(c.flat);
-                s.picture.Apply(false, true);
-            }
-            s.material.mainTexture = s.picture;
         }
 
         void UpdateIcon()
@@ -494,8 +329,6 @@ namespace DFUVR
         }
 
         // ---- Coming and going ----
-
-        static float Ease(float t) { return Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t)); }
 
         // Round the player as they stand and look now, nearer when a wall is where the orb would be
         void Place()
@@ -600,12 +433,7 @@ namespace DFUVR
             foreach (Stone s in stones)
                 if ((s.press != null || s.home != null) && !s.airy && Here(s)) UpdatePress(s, use && Usable(s), dt);
             UpdateDials(use, dt);
-            if (pending != null && Time.unscaledTime >= pendingAt)
-            {
-                System.Action press = pending;
-                pending = null;
-                press();
-            }
+            RunPending();
             Shine(dt);
         }
 
@@ -672,113 +500,12 @@ namespace DFUVR
 
         // ---- Pointing and pressing ----
 
-        // The stone the active hand's laser is on
-        static Stone laserStone;
-        internal static void NoLaser() { laserStone = null; }
-
         // What the laser is on, for VRUIInput while the altar is in the panel's place (world)
         internal static bool PointAt(Transform aim, out Vector3 point, out Vector3 normal)
         {
             point = normal = Vector3.zero;
-            laserStone = null;
-            if (instance == null || instance.grown < 1f || WorldMenu.Hovering || instance.Reaching(VRUIInput.ActiveHand)) return false;
-            float nearest = 5f;
-            foreach (Stone s in instance.stones)
-            {
-                if (!instance.Usable(s)) continue;
-                // (in the stone's own size, so how far along the laser it is compares with the others)
-                Vector3 o = s.holder.InverseTransformPoint(aim.position), d = s.holder.InverseTransformVector(aim.forward);
-                if (d.z < 0.05f * d.magnitude) continue;
-                float t = (s.depth - o.z) / d.z;
-                Vector3 p = o + d * t;
-                // (closer and closer to where it meets one that's bent)
-                for (int i = 0; i < 4; i++)
-                {
-                    t = (s.depth + s.surface(Mathf.Clamp(p.x, -s.w * Pixel / 2f, s.w * Pixel / 2f)) - o.z) / d.z;
-                    p = o + d * t;
-                }
-                float slack = s.press != null ? 0.001f : 0f;
-                if (t <= 0f || t >= nearest || Mathf.Abs(p.x) > s.w * Pixel / 2f + slack || Mathf.Abs(p.y) > s.h * Pixel / 2f + slack) continue;
-                if (s.round && new Vector2(p.x, p.y).magnitude > s.w * Pixel / 2f) continue;
-                nearest = t;
-                laserStone = s;
-                point = s.holder.TransformPoint(p);
-                normal = -s.holder.TransformDirection(new Vector3(s.surface(p.x - 0.002f) - s.surface(p.x + 0.002f), 0f, 0.004f).normalized);
-            }
-            return laserStone != null;
-        }
-
-        // A finger is let through something it has pushed against so far
-        const float LetThrough = HandContact.PanelMaxBehind;
-
-        // How far one that can't be chosen now gives, as a share of the way one that can goes in
-        const float Give = 0.35f;
-
-        // The console's keys go the same way (AutomapConsole.PressKey). A card that can't be chosen now stops a finger too
-        // (TryRest): it gives a little, stiffly, up against its stop, with a knock, and comes back. One that's only read
-        // stops it where it is.
-        void UpdatePress(Stone s, bool use, float dt)
-        {
-            bool was = s.down, live = use && s.press != null && (s.live == null || s.live()), refuses = use && !live && !s.front && s.press != null;
-            if (!live && s.front) use = false;
-            float pushed = 0f, pressedAt = s.travel * 0.65f, reach = (s.w + s.h) / 2f * Pixel + 0.05f;
-            VRHand by = VRUIInput.ActiveHand;
-            for (int h = 0; h < 2; h++)
-            {
-                Vector3 tip;
-                bool near = use && NearTip(h, s.holder.position, reach);
-                if (near) MenuLaser.AtFinger((VRHand)h);
-                if (!use || s.finger != h && !near || !TryGetTip(h, -s.holder.forward, out tip))
-                {
-                    s.lastDepth[h] = 1f;
-                    if (s.finger == h) s.finger = -1;
-                    continue;
-                }
-                tip = s.holder.InverseTransformPoint(tip);
-                tip.z -= s.surface(Mathf.Clamp(tip.x, -s.w * Pixel / 2f, s.w * Pixel / 2f));
-                float room = s.finger == h ? 0.008f : 0.001f;
-                bool over = Mathf.Abs(tip.x) < s.w * Pixel / 2f + room && Mathf.Abs(tip.y) < s.h * Pixel / 2f + room;
-                if (s.finger == h) { if (!over || tip.z < 0f || tip.z > LetThrough) s.finger = -1; }
-                else if (s.finger < 0 && over && s.lastDepth[h] < 0f && tip.z >= 0f)
-                {
-                    s.finger = h;
-                    if (s.press == null) VRControls.Haptic((VRHand)h, 0.01f, 0.2f);
-                }
-                s.lastDepth[h] = tip.z;
-                if (s.finger != h) continue;
-                MenuLaser.AtFinger((VRHand)h);
-                pushed = Mathf.Min(tip.z, s.travel);
-                by = (VRHand)h;
-            }
-            bool laser = use && laserStone == s && s.finger < 0;
-            if (s.press == null) return;
-            if (laser && MenuLaser.PressDown(VRUIInput.ActiveHand)) s.byLaser = true;
-            if (!laser || !MenuLaser.PressHeld(VRUIInput.ActiveHand)) s.byLaser = false;
-            float most = refuses ? s.travel * Give : s.travel;
-            if (s.finger >= 0) s.depth = refuses ? Mathf.Min(pushed * 0.5f, most) : pushed;
-            else s.depth = Mathf.MoveTowards(s.depth, s.byLaser ? most : 0f, dt * 0.08f);
-            s.body.localPosition = Vector3.forward * s.depth;
-            bool stopped = refuses && (s.finger >= 0 ? s.stopped || s.depth >= most * 0.95f : s.byLaser);
-            if (stopped && !s.stopped) ButtonPressEffect.Refuse(by);
-            s.stopped = stopped;
-
-            s.down = live && (s.finger >= 0 ? s.depth >= pressedAt || was && s.depth > s.travel * 0.2f : s.byLaser);
-            if (s.down && was && s.repeats && Time.unscaledTime >= s.again)
-            {
-                s.again = Time.unscaledTime + 0.08f;
-                VRControls.Haptic(by, 0.01f, 0.25f);
-                s.press();
-            }
-            if (!s.down || was || pending != null) return;
-            s.again = Time.unscaledTime + 0.45f;
-            VRControls.Haptic(by, 0.02f, 0.5f);
-            // (DFU's own handlers make the click)
-            if (!s.later) s.press();
-            else
-            {
-                pending = s.press;
-                pendingAt = Time.unscaledTime + 0.12f;
-            }
+            NoLaser();
+            return instance != null && instance.grown >= 1f && !instance.Reaching(VRUIInput.ActiveHand) && instance.Meet(aim, out point, out normal);
         }
 
         // Where a pointing finger of this hand is stopped by what floats here (the book is solid by itself, TryGetBox): which
@@ -788,16 +515,7 @@ namespace DFUVR
             front = Vector3.zero;
             past = 0f;
             if (instance == null || instance.grown < 1f || !ReplacesPanel) return false;
-            Vector3 tip;
-            foreach (Stone s in instance.stones)
-            {
-                if (s.finger != (int)hand || s.front || !HandSkeleton.TryGetPokePoint(hand, -s.holder.forward, out tip)) continue;
-                Vector3 at = s.holder.InverseTransformPoint(tip);
-                float depth = (at.z - s.surface(Mathf.Clamp(at.x, -s.w * Pixel / 2f, s.w * Pixel / 2f)) - s.depth) * s.holder.lossyScale.z;
-                if (depth <= past) continue;
-                past = depth;
-                front = -s.holder.forward;
-            }
+            instance.Rest(hand, ref front, ref past);
             instance.RestOnWheel(hand, ref front, ref past);
             return past > 0f;
         }

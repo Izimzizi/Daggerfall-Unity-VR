@@ -925,8 +925,9 @@ namespace DFUVR
                 if (pressedMenu == null) pressedMenu = menu;
                 // A press that opened or switched menus doesn't press what's under it there
                 if (menu != pressedMenu || !pressedMenu.gameObject.activeSelf) return false;
-                // ... or that rebuilt its page (a settings tab, the keyboard's numpad)
-                if (pressed != null && !menu.entries.Contains(pressed)) return false;
+                // ... or that rebuilt its page (the keyboard's numpad) or turned to another one (the settings window's
+                // topics, whose buttons are all there and only hidden)
+                if (pressed != null && (!menu.entries.Contains(pressed) || !pressed.rect.gameObject.activeInHierarchy)) return false;
                 // Whatever the finger pushes all the way down is pressed, wherever it came from
                 bool raisedHere = menu.SurfaceAt(point) > 0f;
                 if (raisedHere || entry != pressed) lifted = true;

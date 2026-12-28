@@ -80,6 +80,8 @@ namespace DFUVR
             nameSlip.dirty = true;
         }
 
+        protected override bool PointsBy(VRHand hand, Vector3 tip) { return AutoPoints(hand, tip); }
+
         // Near the letters: this hand points without grip being held (HandSkeleton shows it)
         internal static bool AutoPoints(VRHand hand, Vector3 tip)
         {

@@ -22,10 +22,10 @@ namespace DFUVR
         public static int SpellMakerLook = SpellMakerAltar;
         public const int SpellMakerTablet = 0, SpellMakerAltar = 1;
         static readonly string[] SpellMakerLooks = { "Tablet", "Spellbook", "Classic" };
-        public static string SpellMakerLookName { get { return "Spell Maker: " + SpellMakerLooks[SpellMakerLook]; } }
-        public static void NextSpellMakerLook()
+        public static string SpellMakerLookName { get { return SpellMakerLooks[SpellMakerLook]; } }
+        public static void StepSpellMakerLook(int step)
         {
-            SpellMakerLook = (SpellMakerLook + 1) % SpellMakerLooks.Length;
+            SpellMakerLook = VRSettingsWindow.Cycle(SpellMakerLook, step, SpellMakerLooks.Length);
             // (one that failed gets another try)
             SpellTablet.Retry();
             SpellPages.Retry();
@@ -449,7 +449,7 @@ namespace DFUVR
     {
         static bool Prefix(DaggerfallPopupWindow __instance)
         {
-            return !Panel3D.HidesUnder(__instance) && !SpellAltar.HidesWindow(__instance);
+            return !Panel3D.HidesUnder(__instance) && !PanelStandIn.HidesWindow(__instance);
         }
     }
 }

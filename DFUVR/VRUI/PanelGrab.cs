@@ -164,8 +164,8 @@ namespace DFUVR
             // The automap's console and hologram stand for its window (AutomapConsole); a dialog over it comes up in front
             if (uiOpen) AutomapConsole.Ensure();
             // So does the spell maker's altar
-            if (uiOpen) SpellAltar.Ensure();
-            bool map = uiOpen && (AutomapVR.ReplacesPanel || SpellAltar.ReplacesPanel);
+            if (uiOpen) PanelStandIn.Ensure();
+            bool map = uiOpen && (AutomapVR.ReplacesPanel || PanelStandIn.There);
             if (uiOpen && !map && mapShown && Head() != null) PlaceInFront(transform, Head(), DefaultDistance);
             mapShown = map;
             uiOpen &= !map;

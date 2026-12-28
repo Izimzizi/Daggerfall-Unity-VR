@@ -10,8 +10,8 @@ namespace DFUVR
         // A temporary choice for the Debug page
         internal static int Motion;
         static readonly string[] Motions = { "Orbit", "Sway", "Still" };
-        internal static string MotionName { get { return "Altar Effects: " + Motions[Motion]; } }
-        internal static void NextMotion() { Motion = (Motion + 1) % Motions.Length; }
+        internal static string MotionName { get { return Motions[Motion]; } }
+        internal static void StepMotion(int step) { Motion = VRSettingsWindow.Cycle(Motion, step, Motions.Length); }
 
         // One round in a minute; the ring's height and depth either way, and where its middle is before the orb's
         const float RoundSpeed = 6f, RingHeight = 0.108f, RingDepth = 0.06f, RingBefore = 0.05f, HoldNear = 0.14f, SlotSpeed = 5f;

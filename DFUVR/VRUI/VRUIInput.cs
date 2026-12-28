@@ -195,7 +195,7 @@ namespace DFUVR
             // nothing, so the other one's laser has the map (and so with the altar's book)
             bool map = AutomapVR.ReplacesPanel;
             other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
-            if ((map || SpellAltar.ReplacesPanel) && PanelGrip.Holding(ActiveHand) && !PanelGrip.Holding(other))
+            if ((map || PanelStandIn.There) && PanelGrip.Holding(ActiveHand) && !PanelGrip.Holding(other))
             {
                 activeHand = other;
                 activeHandChosen = true;
@@ -210,8 +210,9 @@ namespace DFUVR
                 ResetPoke();
             if (PokeActive) MenuLaser.AtFinger(PokeHand);
 
-            // A hand carrying a menu, or with a fistful of the automap's hologram or a dial of the altar's, has no laser
-            bool carrying = PanelGrip.Holding(ActiveHand) || AutomapVR.HandOn(ActiveHand) || SpellAltar.HandOn(ActiveHand) || !MenuLaser.Out(ActiveHand);
+            // A hand carrying a menu, or with a fistful of the automap's hologram, a dial of the altar's or an ingredient, has no
+            // laser
+            bool carrying = PanelGrip.Holding(ActiveHand) || AutomapVR.HandOn(ActiveHand) || PanelStandIn.HandOn(ActiveHand) || !MenuLaser.Out(ActiveHand);
             // (away, the scroll stick still scrolls what a hand points at: it's looked for only meanwhile)
             bool scrolls = carrying && MenuLaser.Scrolls;
             if (!PokeActive && panelUsable && (!carrying || scrolls))
@@ -228,13 +229,13 @@ namespace DFUVR
                     Active = true;
                 }
             }
-            SpellAltar.NoLaser();
-            if (SpellAltar.ReplacesPanel && Aim != null && !carrying)
+            PanelStandIn.NoLaser();
+            if (PanelStandIn.There && Aim != null && !carrying)
             {
                 Vector3 point, normal;
-                if (SpellAltar.PointAt(Aim, out point, out normal))
+                if (PanelStandIn.PointAt(Aim, out point, out normal))
                 {
-                    // Nothing of DFU's window is under the pointer: the altar's stones press its buttons themselves
+                    // Nothing of DFU's window is under the pointer: what stands there presses its buttons itself
                     Cursor = new Vector2(-5000f, -5000f);
                     HitPoint = point;
                     HitNormal = normal;
@@ -448,12 +449,12 @@ namespace DFUVR
         }
 
         // Grip held, and not to carry a menu or the automap's hologram
-        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand) && !AutomapVR.HandOn(hand) && !SpellAltar.HandOn(hand); }
+        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand) && !AutomapVR.HandOn(hand) && !PanelStandIn.HandOn(hand); }
 
         // The panel while it shows a window (null while the automap's hologram or the spell maker's altar is there instead)
         static Collider PanelIfUsable()
         {
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming && !AutomapVR.ReplacesPanel && !SpellAltar.ReplacesPanel ? GetPanelCollider() : null;
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming && !AutomapVR.ReplacesPanel && !PanelStandIn.There ? GetPanelCollider() : null;
             return col != null && col.enabled && col.gameObject.activeInHierarchy ? col : null;
         }
 

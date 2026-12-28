@@ -23,6 +23,7 @@ namespace DFUVR
     //   Toggle(section, "Name", () => on, on => set it)
     //   Action(section, "Name", what it does)
     //   Group(section, "Heading")
+    //   AddTopic(section, "Name", "what's there"): a page of its own, opened by a button (the Debug section's)
     // A choice is its name and value as text, with Daggerfall's red scroll arrows (INVE07I0.IMG, turned
     // on their side) to step it; they save through Var.SaveOptions.
     // A page longer than the content area scrolls a row at a time, with a scroll bar like the inventory's
@@ -100,11 +101,13 @@ namespace DFUVR
         // The dark bevels drawn round flat stone buttons; in 3D the chamfer does that
         readonly List<GameObject> bevels = new List<GameObject>();
         // Label sizes: buttons, headings, the title
-        const float TextScale = 1.5f, TitleScale = 2f;
+        const float TextScale = 1.5f, TitleScale = 2f, TopicScale = 1.25f;
 
         class Section
         {
             public string name;
+            // The section whose page lists this one, for a page without a tab of its own (AddTopic)
+            public Section parent;
             public RectTransform page;
             public int columns;
             public int column;
@@ -155,12 +158,15 @@ namespace DFUVR
         int stoneIndex;
         // Text that lies on the surface, lifted onto the plate
         readonly List<RectTransform> onSurface = new List<RectTransform>();
-        readonly List<Section> sections = new List<Section>();
+        // The sections with a tab, and every page
+        readonly List<Section> sections = new List<Section>(), pages = new List<Section>();
         readonly List<LiveLabel> choices = new List<LiveLabel>();
         // Items shown only while a condition holds (ShownWhen), and the rows below move up while they're hidden
         readonly Dictionary<RectTransform, Func<bool>> conditions = new Dictionary<RectTransform, Func<bool>>();
         Section shown, player, welcome;
         readonly List<GameObject> tabs = new List<GameObject>();
+        // Out of a topic's page to the list it's in: where the title starts, over the tabs
+        GameObject back;
         PixelText title;
         // The scroll bar, always there like the inventory's: its arrows green while the page can scroll that
         // way (red otherwise), and the white thumb only while it can scroll
@@ -209,12 +215,16 @@ namespace DFUVR
             Place(close.rect, Width - Margin - 64f, Margin, 64f, FooterHeight);
             AddCentredLabel(close, "Close");
 
+            Entry backButton = AddStoneTile(frame, "Back", () => { if (shown.parent != null) shown = shown.parent; }, null, true);
+            Place(backButton.rect, Margin, Height - Margin - TitleHeight, TabWidth, TitleHeight);
+            AddCentredLabel(backButton, "Back");
+            back = backButton.rect.gameObject;
+
             BuildScrollBar(frame);
             BuildSections();
             BuildWelcome();
-            foreach (Section section in sections)
-                FinishLayout(section);
-            FinishLayout(welcome);
+            foreach (Section page in pages)
+                FinishLayout(page);
             shown = sections[0];
             SetShown(false);
         }
@@ -313,39 +323,7 @@ namespace DFUVR
             // Resetting undoes adjustments, so it needs a second press
             Action(weapons, "Reset Weapon Fit", Confirmed("reset the held weapons' fit", WeaponFit.Reset));
 
-            // Gives and equips any weapon in the chosen material
-            // Two columns, so the labels are readable; the page scrolls
-            Section debug = AddSection("Debug", 2);
-            foreach (Weapons weapon in DebugWeapons.All)
-            {
-                Weapons w = weapon;
-                Action(debug, DebugWeapons.Label(w), () => DebugWeapons.Give(w));
-            }
-            Action(debug, "Give Shield", DebugWeapons.GiveShield);
-            Action(debug, "Give Gauntlets", DebugWeapons.GiveGauntlets);
-            Value(debug, () => HandSkeleton.SkinLabel, HandSkeleton.NextSkinPreview);
-            Value(debug, () => "Material: " + DebugWeapons.Material, DebugWeapons.NextMaterial);
-            Value(debug, () => DebugWeapons.OffHand ? "Into: Off Hand" : "Into: Both Hands", DebugWeapons.ToggleHand);
-            Action(debug, "Give Random Spell", DebugWeapons.GiveRandomSpell);
-            Value(debug, () => DebugWeapons.CheapSpellsLabel, DebugWeapons.ToggleCheapSpells);
-            Action(debug, "Join Mages Guild", DebugWeapons.ToggleMagesGuild);
-            Action(debug, "Open Spell Maker", DebugWeapons.OpenSpellMaker, keepOpen: false);
-            Action(debug, "Give Gold", DebugWeapons.GiveGold);
-            Action(debug, "Remove Given", DebugWeapons.RemoveGiven);
-            Value(debug, () => Dlss.JitterName, Dlss.NextJitter);
-            Value(debug, () => Dlss.MotionName, Dlss.ToggleMotion);
-            Value(debug, () => Panel3D.GlassStyleName, Panel3D.NextGlassStyle);
-            Value(debug, () => Panel3D.IconsName, Panel3D.ToggleIcons);
-            Value(debug, () => Panel3D.IconBoostName, Panel3D.NextIconBoost);
-            Value(debug, () => Panel3D.SlotStyleName, Panel3D.ToggleSlotStyle);
-            Value(debug, () => AutomapVR.LookName, AutomapVR.NextLook);
-            Value(debug, () => AutomapVR.StyleName, AutomapVR.NextStyle);
-            Value(debug, () => Panel3D.SpellMakerLookName, Panel3D.NextSpellMakerLook);
-            Value(debug, () => SpellAltar.MotionName, SpellAltar.NextMotion);
-            Value(debug, () => PanelGrip.SmoothingName, PanelGrip.ToggleSmoothing);
-            Action(debug, "Log Shaders", VRShaders.LogShaders);
-            Action(debug, "Export Pixel Art", DebugWeapons.ExportArt);
-            Action(debug, "Reload Pixel Art", DebugWeapons.ReloadArt);
+            BuildDebug(AddSection("Debug"));
 
             // The tabs, top down, as tall as RowHeight but no taller than lets them all fit beside the page's box
             float tabGap = Gap;
@@ -353,11 +331,79 @@ namespace DFUVR
             for (int i = 0; i < sections.Count; i++)
             {
                 Section section = sections[i];
-                Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section, true);
+                Entry tab = AddStoneTile(panel, section.name, () => shown = section, () => shown == section || shown.parent == section, true);
                 Place(tab.rect, Margin, BoxTop - (i + 1) * tabHeight - i * tabGap, TabWidth, tabHeight);
                 AddCentredLabel(tab, section.name);
                 tabs.Add(tab.rect.gameObject);
             }
+        }
+
+        // The debug tools, by topic: the tab lists them, each opens a page of its own with a Back button. Settings are Choices, as
+        // everywhere (none of them saved, most of them temporary), buttons do something at once.
+        void BuildDebug(Section debug)
+        {
+            // Each is equipped as it's given (the material and the hand are the weapons')
+            Section gear = AddTopic(debug, "Gear", "Weapons, shields, gauntlets");
+            Choice(gear, "Material", () => DebugWeapons.Material.ToString(), DebugWeapons.StepMaterial);
+            Choice(gear, "Put Into", () => DebugWeapons.OffHand ? "Off Hand" : "Both Hands", step => DebugWeapons.ToggleHand());
+            gear.columns = 3;
+            foreach (Weapons weapon in DebugWeapons.All)
+            {
+                Weapons w = weapon;
+                Action(gear, DebugWeapons.Label(w), () => DebugWeapons.Give(w));
+            }
+            Action(gear, "Next Shield", DebugWeapons.GiveShield);
+            Action(gear, "Gauntlets", DebugWeapons.GiveGauntlets);
+            Action(gear, "Remove Given", DebugWeapons.RemoveGear);
+
+            Section magic = AddTopic(debug, "Magic", "Spells and the spell maker");
+            magic.columns = 2;
+            Action(magic, "Give Random Spell", DebugWeapons.GiveRandomSpell);
+            Action(magic, "Open Spell Maker", DebugWeapons.OpenSpellMaker, keepOpen: false);
+            Value(magic, () => DebugWeapons.InMagesGuild ? "Leave Mages Guild" : "Join Mages Guild", DebugWeapons.ToggleMagesGuild);
+            Action(magic, "Remove Given", DebugWeapons.RemoveSpells);
+            magic.columns = 1;
+            Choice(magic, "Spells Cost 1 Point", () => OnOff(DebugWeapons.CheapSpells), step => DebugWeapons.ToggleCheapSpells());
+            Choice(magic, "Spell Maker", () => Panel3D.SpellMakerLookName, Panel3D.StepSpellMakerLook);
+            Choice(magic, "Altar Effects", () => SpellAltar.MotionName, SpellAltar.StepMotion);
+
+            Section potions = AddTopic(debug, "Potions", "Recipes and ingredients");
+            Choice(potions, "Potion Maker", () => Panel3D.PotionMakerLookName, Panel3D.StepPotionMakerLook);
+            Choice(potions, "Potion's Name", () => PotionCauldron.NameEffectName, PotionCauldron.StepNameEffect);
+            Choice(potions, "Name's Speed", () => PotionCauldron.NameSpeedName, PotionCauldron.StepNameSpeed, repeat: true);
+            Choice(potions, "Book Nearer", () => PotionCauldron.BookNearerName, PotionCauldron.StepBookNearer, repeat: true);
+            potions.columns = 2;
+            Action(potions, "Give Recipe", DebugWeapons.GiveRecipe);
+            Action(potions, "Give Ingredients", DebugWeapons.GiveIngredients);
+            Action(potions, "Open Potion Maker", DebugWeapons.OpenPotionMaker, keepOpen: false);
+            Action(potions, "Remove Given", DebugWeapons.RemovePotionItems);
+            potions.columns = 1;
+            Line(potions, "Ingredients: for your recipes, and others.");
+
+            Section character = AddTopic(debug, "Character", "Gold and skin colour");
+            Choice(character, "Skin", () => HandSkeleton.SkinLabel, HandSkeleton.StepSkinPreview);
+            character.columns = 2;
+            Action(character, "Give Gold", DebugWeapons.GiveGold);
+
+            Section menus = AddTopic(debug, "3D Menus", "Glass, slots and icons");
+            Choice(menus, "Glass", () => Panel3D.GlassStyleName, Panel3D.StepGlassStyle);
+            Choice(menus, "Item Slots", () => Panel3D.SlotStyleName, step => Panel3D.ToggleSlotStyle());
+            Choice(menus, "Spell Icons", () => Panel3D.IconsName, step => Panel3D.ToggleIcons());
+            Choice(menus, "Icon Boost", () => Panel3D.IconBoostName, Panel3D.StepIconBoost);
+            Choice(menus, "Panel Smoothing", () => OnOff(PanelGrip.Smoothing), step => PanelGrip.Smoothing = !PanelGrip.Smoothing);
+
+            Section map = AddTopic(debug, "Map", "Globe or stone tablet");
+            Choice(map, "Automap", () => AutomapVR.LookName, step => AutomapVR.ToggleLook());
+            Choice(map, "Hologram", () => AutomapVR.StyleName, AutomapVR.StepStyle);
+
+            Section drawing = AddTopic(debug, "Technical", "DLSS, shaders and pixel art");
+            Choice(drawing, "DLSS Jitter", () => Dlss.JitterName, Dlss.StepJitter);
+            Choice(drawing, "DLSS Motion", () => Dlss.MotionName, step => Dlss.ToggleMotion());
+            drawing.columns = 2;
+            Action(drawing, "Log Shaders", VRShaders.LogShaders);
+            NewRow(drawing);
+            Action(drawing, "Export Pixel Art", DebugWeapons.ExportArt);
+            Action(drawing, "Reload Pixel Art", DebugWeapons.ReloadArt);
         }
 
         // The first-start welcome: the few choices that matter before playing, all live and saved straight away.
@@ -848,8 +894,28 @@ namespace DFUVR
         {
             Section section = new Section { name = name, columns = columns };
             section.page = AddPage(name);
+            pages.Add(section);
             return section;
         }
+
+        // A page opened from a button on a section's page, with what's there in a few words beside it, instead of from a
+        // tab; Back or the section's tab goes back to the list
+        Section AddTopic(Section section, string name, string about)
+        {
+            Section topic = NewSection(name, 1);
+            topic.parent = section;
+            Entry entry = AddStoneTile(section.page, name, () => shown = topic, null, true);
+            Rect cell = NextCell(section, ButtonHeight);
+            Place(entry.rect, cell.x, cell.y, TabWidth, cell.height);
+            AddCentredLabel(entry, name);
+            float x = cell.x + TabWidth + ButtonGap, width = cell.xMax - x;
+            RectTransform area = AddArea(section.page, name + " About", x, cell.y, width, cell.height);
+            Fixed(AddPixelText(area, 0f, 0f, width, cell.height - 4f, TopicScale), about);
+            return topic;
+        }
+
+        // The next of count values either way round (a Choice's step)
+        internal static int Cycle(int at, int step, int count) { return ((at + step) % count + count) % count; }
 
         // The next free cell of a section's grid, in Daggerfall pixels
         Rect NextCell(Section section, float height)
@@ -945,7 +1011,7 @@ namespace DFUVR
             art.localEulerAngles = new Vector3(0f, 0f, 90f);
         }
 
-        // A button whose whole label changes (debug toggles)
+        // A button whose label changes with what it would do
         void Value(Section section, Func<string> current, System.Action next)
         {
             Entry entry = AddStoneTile(section.page, "Value", next, null, true);
@@ -1145,7 +1211,7 @@ namespace DFUVR
         static void StepTurn(int step)
         {
             int current = Var.noTurn ? 2 : Var.smoothTurn ? 1 : 0;
-            int next = ((current + step) % 3 + 3) % 3;
+            int next = Cycle(current, step, 3);
             Var.smoothTurn = next == 1;
             Var.noTurn = next == 2;
             Var.SaveOptions();
@@ -1421,9 +1487,9 @@ namespace DFUVR
 
             bool welcoming = Var.fStartMenu;
             Section current = welcoming ? welcome : shown;
-            foreach (Section section in sections)
-                section.page.gameObject.SetActive(section == current);
-            welcome.page.gameObject.SetActive(current == welcome);
+            foreach (Section page in pages)
+                page.page.gameObject.SetActive(page == current);
+            if (back.activeSelf != (current.parent != null)) back.SetActive(current.parent != null);
             if (drag != Drag.None && dragSection != current) drag = Drag.None;
             UpdateDrag(current);
             dragSection = current;
@@ -1431,7 +1497,7 @@ namespace DFUVR
             ApplyScroll(current);
             foreach (GameObject tab in tabs)
                 if (tab.activeSelf == Var.fStartMenu) tab.SetActive(!Var.fStartMenu);
-            SetText(title, welcoming ? "Welcome to Daggerfall Unity VR" : "VR Settings: " + current.name);
+            SetText(title, welcoming ? "Welcome to Daggerfall Unity VR" : current.parent != null ? current.parent.name + ": " + current.name : "VR Settings: " + current.name);
             UpdateBlock();
 
             foreach (LiveLabel choice in choices)

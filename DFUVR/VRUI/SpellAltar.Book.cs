@@ -19,11 +19,7 @@ namespace DFUVR
         // The circle over the book's middle: how far down the pages its own is, and how far it reaches
         const int CircleDown = 41;
         const float CircleRadius = 0.0535f;
-        // How far a card, a slip and a seal stand out, and go in
-        const float CardDepth = 0.0022f, SlipRise = 0.0018f, SlipTravel = 0.0016f, SealRise = 0.0042f, SealTravel = 0.0032f;
-        const int SealWidth = 40;
-        static readonly Color Gilt = new Color(2.25f, 1.55f, 0.42f), Brass = new Color(1.95f, 1.35f, 0.5f), Leather = new Color(0.78f, 0.28f, 0.17f), Vellum = new Color(2f, 1.62f, 1.08f);
-        static readonly Color GoldWax = new Color(1.85f, 1.12f, 0.2f), BlueWax = new Color(0.5f, 0.75f, 1.25f), RedWax = new Color(1.5f, 0.24f, 0.14f), GreenWax = new Color(0.55f, 1.05f, 0.42f);
+        static readonly Color Leather = new Color(0.78f, 0.28f, 0.17f), Vellum = new Color(2f, 1.62f, 1.08f);
 
         Material ringMaterial, shineMaterial;
         Transform circle;
@@ -34,31 +30,6 @@ namespace DFUVR
         {
             float u = Mathf.Abs(from) / PageWide;
             return 0.008f - 0.014f * Mathf.Sin(Mathf.Clamp01(u * 2.1f) * Mathf.PI / 2f) + 0.005f * Mathf.Max(0f, u - 0.35f) / 0.65f;
-        }
-
-        // A name's own number, the same each time: what's torn off its card
-        static int Seed(string name)
-        {
-            int h = 7;
-            foreach (char c in name) h = (h * 31 + c) % 997;
-            return h;
-        }
-
-        // A card bends towards the player at its ends
-        static System.Func<float, float> Curl(int w, int seed)
-        {
-            float half = w * Pixel / 2f, much = 0.0026f + 0.0016f * (seed % 7) / 7f;
-            return x => -much * Mathf.Pow(Mathf.Abs(x) / half, 2.4f);
-        }
-
-        Stone Card(string name, int w, int h, System.Func<PixelCanvas> paint)
-        {
-            int seed = Seed(name);
-            System.Func<float, float> curl = Curl(w, seed);
-            Stone s = Make(name, altar, w, h, AltarModel.Sheet(w, h, Pixel, CardDepth, BookArt.Depths(w, h, seed), curl), paint);
-            s.surface = curl;
-            s.inked = true;
-            return s;
         }
 
         // ---- Pages ----
@@ -98,84 +69,6 @@ namespace DFUVR
         const int Spreads = 5;
         readonly Stone[,] pages = new Stone[Spreads, 2];
         static PixelCanvas blank;
-
-        // A page's picture as DFArt.SmoothCopy makes one, but on the graphics card: a page is large, and written anew while
-        // the laser goes from one choice to the next
-        void Enlarge(Stone s, PixelCanvas c)
-        {
-            if (s.small == null) s.small = Keep(new Texture2D(c.width, c.height, TextureFormat.ARGB32, false) { name = "DFUVR Altar Page", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp });
-            s.small.SetPixels32(c.flat);
-            s.small.Apply(false, false);
-            s.material.mainTexture = s.small;
-            if (!DFArt.SmoothOn) return;
-            if (s.large == null)
-                s.large = Keep(new RenderTexture(c.width * DFArt.SmoothScale, c.height * DFArt.SmoothScale, 0, RenderTextureFormat.ARGB32)
-                {
-                    name = "DFUVR Altar Page (smooth)", useMipMap = true, autoGenerateMips = false, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, anisoLevel = 4,
-                });
-            RenderTexture before = RenderTexture.active;
-            Graphics.Blit(s.small, s.large);
-            RenderTexture.active = before;
-            s.large.GenerateMips();
-            s.material.mainTexture = s.large;
-        }
-
-        // Something on a page or a card
-        Stone On(Stone on, string name, RectInt r, float rise, Mesh mesh, System.Func<PixelCanvas> paint, System.Action press, bool later, float travel)
-        {
-            Stone s = Make(name, on.body, r.width, r.height, mesh, paint);
-            Vector3 at = On(on.w, on.h, r, 0f);
-            s.holder.localPosition = new Vector3(at.x, at.y, on.surface(at.x) - rise);
-            s.rise = rise;
-            s.travel = travel;
-            s.press = press;
-            s.later = later;
-            s.step = on.step;
-            s.on = on;
-            s.front = on.front;
-            return s;
-        }
-
-        readonly Dictionary<string, Mesh> slipMeshes = new Dictionary<string, Mesh>();
-
-        // A slip of parchment lying on it, bent as it is
-        Stone Slip(Stone on, string name, RectInt r, System.Action<PixelCanvas, RectInt> paint, System.Action press, bool later)
-        {
-            float middle = On(on.w, on.h, r, 0f).x;
-            System.Func<float, float> under = on.surface, bent = x => under(middle + x) - under(middle);
-            // (those of one size over each other on a page share it: all pages are bent alike)
-            string alike = on.front ? (on.holder.localPosition.x < 0f ? "left " : "right ") + r.x + " " + r.width + " " + r.height : null;
-            Mesh sheet;
-            if (alike == null || !slipMeshes.TryGetValue(alike, out sheet)) sheet = AltarModel.Sheet(r.width, r.height, Pixel, SlipRise + 0.001f, null, bent);
-            if (alike != null) slipMeshes[alike] = sheet;
-            Stone s = On(on, name, r, press != null ? SlipRise : SlipRise * 0.6f, sheet, () =>
-            {
-                var c = new PixelCanvas(r.width, r.height);
-                paint(c, new RectInt(0, 0, r.width, r.height));
-                return c;
-            }, press, later, SlipTravel);
-            s.surface = bent;
-            s.inked = true;
-            return s;
-        }
-
-        // A seal with a word pressed into it
-        void Seal(Stone page, string name, int x, int y, System.Func<string> word, Color wax, System.Action press, bool later)
-        {
-            var r = new RectInt(x - SealWidth / 2, y - SealWidth / 2, SealWidth, SealWidth);
-            Stone s = On(page, name, r, SealRise, AltarModel.Seal(SealWidth / 2f * Pixel, Seed(name)), () =>
-            {
-                var c = new PixelCanvas(SealWidth, 7);
-                c.WriteCentred(SealWidth / 2, 1, word(), PixelCanvas.Pale, PixelCanvas.Shadow);
-                return c;
-            }, press, later, SealTravel);
-            float at = On(page.w, page.h, r, 0f).x, slope = (page.surface(at + 0.01f) - page.surface(at - 0.01f)) / 0.02f;
-            s.holder.localRotation = Quaternion.LookRotation(new Vector3(-slope, 0f, 1f), Vector3.up);
-            s.material.mainTexture = stoneMaterial.mainTexture;
-            s.material.color = wax;
-            s.round = s.plain = true;
-            s.key = () => word().GetHashCode() | 1;
-        }
 
         // How wide the writing can be at a line of a page: beside the circle, and under it
         static Vector2Int LeftLine(int y) { return new Vector2Int(12, y < CircleDown + 38 ? 97 : 126); }

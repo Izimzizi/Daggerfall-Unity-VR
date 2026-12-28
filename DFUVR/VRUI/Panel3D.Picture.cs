@@ -80,6 +80,8 @@ namespace DFUVR
             public bool ownSides;
             // A key that's a raised platform while DFU has no button there (a spinner this effect hasn't)
             public bool platformWhenOff;
+            // The platforms it is then, when they aren't just its rect (a framed button: its frame and itself)
+            public PicturePiece[] off;
             // A platform round the whole window: its holes are the window's middle, not windows of its own (ClearGlass)
             public bool frame;
             // A choice that's on: it stays part way down, like a latched switch
@@ -122,6 +124,10 @@ namespace DFUVR
             public bool fillGaps;
             // Its item slots are raised tiles (or trays, Panel3D.TraySlots), not wells
             public bool surfaceSlots;
+            // Its item lists' slots are painted in the picture, and pieces of it (else each is a tile at DFU's button)
+            public bool paintedSlots;
+            // Its scroll bar's painted track, when that isn't a pixel round DFU's bar (TrackRect)
+            public RectInt? track;
             // How FlatPicture reads it (alphaIndex, grey, glassIn there)
             public int alphaIndex;
             public RectInt[] grey;
@@ -169,13 +175,35 @@ namespace DFUVR
                 return true;
             }
 
-            // Whether a platform's top is at an art pixel (not one of its holes): of this frame's platforms, those
-            // of its key pieces that DFU has no button for included
+            // Whether a platform's top is at an art pixel (not one of its holes), of this frame's Platforms (asked for
+            // every label and bit of writing each frame, so without an iterator)
             public bool OnPlatform(int x, int y, HashSet<PicturePiece> live)
             {
                 foreach (PicturePiece p in pieces)
-                    if (IsPlatform(p, live) && InArt(p.art, x, y) && !p.InHoles(x, y)) return true;
+                {
+                    if (!InArt(p.art, x, y) || !IsPlatform(p, live)) continue;
+                    if (!p.key || p.off == null)
+                    {
+                        if (!p.InHoles(x, y)) return true;
+                        continue;
+                    }
+                    foreach (PicturePiece part in p.off)
+                        if (InArt(part.art, x, y) && !part.InHoles(x, y)) return true;
+                }
                 return false;
+            }
+
+            // This frame's platforms, those of its key pieces that DFU has no button for included
+            public IEnumerable<PicturePiece> Platforms(HashSet<PicturePiece> live)
+            {
+                foreach (PicturePiece p in pieces)
+                {
+                    if (!IsPlatform(p, live)) continue;
+                    if (p.key && p.off != null)
+                        foreach (PicturePiece part in p.off) yield return part;
+                    else
+                        yield return p;
+                }
             }
 
             public static bool IsPlatform(PicturePiece p, HashSet<PicturePiece> live)
@@ -236,6 +264,9 @@ namespace DFUVR
             public System.Func<UserInterfaceWindow, PictureLayout> layout;
             public System.Func<UserInterfaceWindow, List<TextLabel>> labels;
             public System.Func<UserInterfaceWindow, TextLabel, bool> centred;
+            // The part of the picture a label is to stay in (art pixels), and the x it's centred on there (may be null, or give
+            // none: where DFU has it)
+            public System.Func<UserInterfaceWindow, TextLabel, KeyValuePair<RectInt, int>?> room;
             // A box DFU adds on the bare stone with a picture of its own, painted as sunken (may be null), and that
             // picture's size in pixels: sunk into the plate, its painted bevel the slope (PictureInset)
             public System.Func<UserInterfaceWindow, Panel> inset;
@@ -264,13 +295,26 @@ namespace DFUVR
         // A press on a greyed button (PictureWindow.dead) of the window that's shown: two knocks in the hand
         internal static void Refused(Vector2 cursor, VRHand hand)
         {
-            if (instance == null || !Shown || instance.picWindow == null || instance.picDef == null || instance.picDef.dead == null) return;
+            if (instance == null || !Shown || instance.picWindow == null || instance.picDef == null) return;
+            if (instance.OnOffKey(cursor)) { ButtonPressEffect.Refuse(hand); return; }
+            if (instance.picDef.dead == null) return;
             foreach (Button button in instance.picDead.Keys)
             {
                 if (!button.Enabled || !button.Rectangle.Contains(cursor) || !instance.picDef.dead(instance.picWindow, button)) continue;
                 if (instance.picDef.greyed == null || instance.picDef.greyed(instance.picWindow, button)) ButtonPressEffect.Refuse(hand);
                 return;
             }
+        }
+
+        // On a framed button DFU has turned off, which stands there as stone (PicturePiece.off)
+        bool OnOffKey(Vector2 cursor)
+        {
+            if (!picturePopup || picPanel == null || picLayout == null) return false;
+            Rect panel = picPanel.Rectangle;
+            float px = panel.width / picLayout.width, py = panel.height / picLayout.height;
+            foreach (PicturePiece p in picLayout.pieces)
+                if (p.off != null && !livePieces.Contains(p) && ArtRect(panel, px, py, p.art).Contains(cursor)) return true;
+            return false;
         }
 
         static bool Overlaps(RectInt a, RectInt b)
@@ -661,6 +705,9 @@ namespace DFUVR
                         MakeAutomapWindow(typeof(DaggerfallExteriorAutomapWindow), automap, "panelCaption"),
                         MakeQuestLogWindow(), MakeHistoryWindow(), MakeSpellMakerWindow(), MakeEffectEditorWindow(), MakeEffectPickerWindow(), MakeIconPickerWindow(),
                     };
+                    made.Add(MakePotionMakerWindow());
+                    made.Add(MakeBankWindow());
+                    made.Add(MakeBankPurchaseWindow());
                     made.AddRange(MakePopupWindows());
                     pictureWindowsMade = made.ToArray();
                 }
@@ -737,7 +784,7 @@ namespace DFUVR
         // the panel's face (IconOnFace, so the panel's own drawing there stays hidden behind it)
         const float IconOnFace = 0.0005f;
         public static bool IconsNearFront = true;
-        public static string IconsName { get { return IconsNearFront ? "Icons: Behind Front" : "Icons: Middle"; } }
+        public static string IconsName { get { return IconsNearFront ? "Behind Front" : "Middle"; } }
         public static void ToggleIcons() { IconsNearFront = !IconsNearFront; }
         // The spellbook's icons (the spell's, its target's and its element's) are drawn from their own pictures
         // rather than the UI texture (SpellIcons), their black ground cut out so the glass shows round them.
@@ -745,8 +792,8 @@ namespace DFUVR
         // brighter (a temporary Debug switch, not saved)
         static readonly float[] IconBoosts = { 1f, 1.25f, 1.5f, 1.75f, 2f };
         public static int IconBoost = 2;
-        public static string IconBoostName { get { return IconBoost == 0 ? "Icon Boost: Off" : "Icon Boost: x" + IconBoosts[IconBoost]; } }
-        public static void NextIconBoost() { IconBoost = (IconBoost + 1) % IconBoosts.Length; }
+        public static string IconBoostName { get { return IconBoost == 0 ? "Off" : "x" + IconBoosts[IconBoost].ToString(System.Globalization.CultureInfo.InvariantCulture); } }
+        public static void StepIconBoost(int step) { IconBoost = VRSettingsWindow.Cycle(IconBoost, step, IconBoosts.Length); }
         // A pixel this dark in every channel is the icon's ground
         const float IconBlack = 0.06f;
         static readonly string[] ClassicIconLists = { "spellIcons", "spellTargetIcons", "spellElementIcons" };
@@ -766,8 +813,8 @@ namespace DFUVR
         // like gems: Ruby, Sapphire, Amethyst and Amber
         public static int GlassStyle = 1;
         static readonly string[] GlassStyles = { "Streaks", "Smoky", "Clear", "Emerald", "Ruby", "Sapphire", "Amethyst", "Amber" };
-        public static string GlassStyleName { get { return "Glass: " + GlassStyles[GlassStyle]; } }
-        public static void NextGlassStyle() { GlassStyle = (GlassStyle + 1) % GlassStyles.Length; }
+        public static string GlassStyleName { get { return GlassStyles[GlassStyle]; } }
+        public static void StepGlassStyle(int step) { GlassStyle = VRSettingsWindow.Cycle(GlassStyle, step, GlassStyles.Length); }
 
         // The window's block's glass sides (StoneBlock.GlassMaterial), in the panes' texture (UpdateGlass)
         static Material GlassMaterial
@@ -1656,7 +1703,7 @@ namespace DFUVR
         // to the raised level, then its middle down to the plate again behind a slope a frame wide, lit as sunken,
         // so the item lies in it. Items stand on the slot's surface and are pressed there
         public static bool TraySlots;
-        public static string SlotStyleName { get { return TraySlots ? "Item Slots: Tray" : "Item Slots: Raised"; } }
+        public static string SlotStyleName { get { return TraySlots ? "Tray" : "Raised"; } }
         public static void ToggleSlotStyle() { TraySlots = !TraySlots; }
         // How far a slot's surface is in front of the panel's face
         static float SlotSurface { get { return Surface3D.PlateHeight + (TraySlots ? 0f : PicturePlatformHeight); } }
@@ -1672,7 +1719,7 @@ namespace DFUVR
         {
             if (!picturePopup || picLayout == null || !picLayout.surfaceSlots) return false;
             surfaceSlotRects.Add(button.Rectangle);
-            if (items.ListButtons.Contains(button)) raisedListRects.Add(button.Rectangle);
+            if (!picLayout.paintedSlots && items.ListButtons.Contains(button)) raisedListRects.Add(button.Rectangle);
             return true;
         }
 
@@ -1866,9 +1913,9 @@ namespace DFUVR
             picLiftAreas.Clear();
             int k = 0;
             foreach (PicturePiece p in picLayout.pieces)
-            {
                 if (p.lifted) picLiftAreas.Add(RootRect(ArtRect(panel, px, py, p.art)));
-                if (!PictureLayout.IsPlatform(p, livePieces)) continue;
+            foreach (PicturePiece p in picLayout.Platforms(livePieces))
+            {
                 if (k >= picPlatforms.Count)
                 {
                     Key key = new Key();
@@ -2038,11 +2085,21 @@ namespace DFUVR
         // (a drained or raised stat)
         void PictureLabel(TextLabel label, Rect panel, float px, float py, float top, float back, string signature, FlatPicture art, bool centred)
         {
-            if (!label.Enabled || string.IsNullOrEmpty(label.Text)) return;
+            // (not made yet for the frame a window is on top before DFU sets it up)
+            if (label == null || !label.Enabled || string.IsNullOrEmpty(label.Text)) return;
             pictureHidden.Add(label);
             Rect r = label.Rectangle;
             // The label's middle in art pixels
             int ax = Mathf.FloorToInt((r.center.x - panel.x) / px), ay = Mathf.FloorToInt((r.yMin + 1f - panel.y) / py);
+            LabelSpace? space = null;
+            KeyValuePair<RectInt, int>? room = picDef.room != null ? picDef.room(picWindow, label) : null;
+            if (room.HasValue)
+            {
+                RectInt a = room.Value.Key;
+                space = new LabelSpace { rect = ArtRect(panel, px, py, a), centre = panel.x + room.Value.Value * px };
+                ax = a.x + a.width / 2;
+                ay = a.y + a.height / 2;
+            }
             PicturePiece on = null;
             foreach (PicturePiece p in picLayout.pieces)
                 if (InArt(p.art, ax, ay) && (on == null || p.key || !on.key && p.art.width * p.art.height < on.art.width * on.art.height)) on = p;
@@ -2077,7 +2134,7 @@ namespace DFUVR
             Voxels voxels = v[0];
             Rect? centre = centred && label.Parent != null && label.Parent.Rectangle.width < 60f * px ? label.Parent.Rectangle : (Rect?)null;
             LabelVoxels(voxels, label, z, signature + "|" + (key != null ? "key" : "flat"),
-                h => own ? Banded(SolidRows(colour, h), 1, h, voxels.material.mainTexture as Texture2D) : art.RowColours(area, h, voxels.material.mainTexture as Texture2D), v[1], centre, picLayout.labelShadow, picLayout.labelDown);
+                h => own ? Banded(SolidRows(colour, h), 1, h, voxels.material.mainTexture as Texture2D) : art.RowColours(area, h, voxels.material.mainTexture as Texture2D), v[1], centre, picLayout.labelShadow, picLayout.labelDown, space);
         }
 
         const int LargeGlyph = 10;

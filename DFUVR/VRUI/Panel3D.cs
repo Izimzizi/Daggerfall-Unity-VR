@@ -706,6 +706,12 @@ namespace DFUVR
         {
             Rect r = bar.Rectangle;
             if (fullWidthBars) return r;
+            Panel3D p = instance;
+            if (p != null && p.picturePopup && p.picLayout.track.HasValue && bar.Parent == p.picPanel)
+            {
+                Rect panel = p.picPanel.Rectangle;
+                return ArtRect(panel, panel.width / p.picLayout.width, panel.height / p.picLayout.height, p.picLayout.track.Value);
+            }
             if (bar.Parent is ItemListScroller)
                 return Rect.MinMaxRect(r.xMin - pixel, r.yMin - 2f * pixel, r.xMax + 2f * pixel, r.yMax + pixel);
             return Rect.MinMaxRect(r.xMin - pixel, r.yMin - pixel, r.xMax + pixel, r.yMax + pixel);

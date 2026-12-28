@@ -252,17 +252,40 @@ namespace DFUVR
             vb.Apply(letters, travelTextColours);
         }
 
+        // Where a label may be, when that isn't where DFU has it (layout pixels): its room, and the x it's centred on if
+        // that leaves it in there
+        struct LabelSpace
+        {
+            public Rect rect;
+            public float centre;
+        }
+
+        // The rows a font's capitals have ink in, from top up to bottom
+        static void CapitalRows(DaggerfallFont font, ref int top, ref int bottom)
+        {
+            if (!font.HasGlyph('H')) return;
+            DaggerfallFont.GlyphInfo glyph = font.GetGlyph('H');
+            int height = font.GlyphHeight, first = -1, last = -1;
+            if (glyph.colors == null || glyph.colors.Length < glyph.width * height) return;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < glyph.width; x++)
+                    if (GlyphPixel(glyph.colors, glyph.width, height, x, y)) { if (first < 0) first = y; last = y; }
+            if (first < 0) return;
+            top = first;
+            bottom = last + 1;
+        }
+
         // A label's text as voxels, from DFU's classic font, laid out as DFU lays that out whichever font it draws the
         // label in: its smooth (SDF) one is narrower, and the classic letters put at its places run into each other
         // colours: the glyph rows' colour texture (VoxelBuilder's bands) for the font's height. With a shadow
         // (Voxels to draw it in), a label DFU draws with a drop shadow gets one: flat on the surface, offset by
         // the label's ShadowPosition, in its ShadowColor
-        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null, Rect? centreIn = null, Color32? painted = null, int down = 0)
+        void LabelVoxels(Voxels voxels, TextLabel label, float z, string signature, System.Func<int, Texture2D> colours, Voxels shadow = null, Rect? centreIn = null, Color32? painted = null, int down = 0, LabelSpace? space = null)
         {
             DaggerfallFont font = label.Font;
             string text = label.Text ?? string.Empty;
             Rect r = label.Rectangle;
-            string sig = signature + "|" + text + "|" + r + "|" + label.TextColor + "|" + centreIn;
+            string sig = signature + "|" + text + "|" + r + "|" + label.TextColor + "|" + centreIn + (space.HasValue ? "|" + space.Value.rect + space.Value.centre : "");
             if (voxels.signature == sig || font == null) return;
             voxels.signature = sig;
             float sx = label.LocalScale.x * label.TextScale, sy = label.LocalScale.y * label.TextScale;
@@ -332,6 +355,25 @@ namespace DFUVR
                 foreach (Vector2Int c in ink) { minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x); }
                 Rect c_ = centreIn.Value;
                 r.x = c_.x + Mathf.Round((c_.width / sx - (maxX - minX + 1)) / 2f) * sx - minX * sx;
+            }
+
+            // Within a space of its own: smaller when it's too wide for it, under its centre as far as it can be, and
+            // its capitals halfway down it
+            if (space.HasValue && ink.Count > 0 && sx > 0f)
+            {
+                int minX = int.MaxValue, maxX = int.MinValue;
+                foreach (Vector2Int c in ink) { minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x); }
+                int top = 0, bottom = height;
+                CapitalRows(font, ref top, ref bottom);
+                Rect room = space.Value.rect;
+                float wide = (maxX - minX + 1) * sx, scale = Mathf.Min(1f, room.width / wide);
+                float left = Mathf.Clamp(space.Value.centre - wide * scale / 2f, room.xMin, room.xMax - wide * scale), above = room.center.y - (top + bottom) / 2f * sy * scale;
+                // (whole ones lie on the picture's pixels)
+                if (scale == 1f) { left = room.xMin + Mathf.Round((left - room.xMin) / sx) * sx; above = room.yMin + Mathf.Floor((above - room.yMin) / sy) * sy; }
+                sx *= scale;
+                sy *= scale;
+                r.x = left - minX * sx;
+                r.y = above;
             }
 
             // The letters (DFU draws these numbers without a shadow)

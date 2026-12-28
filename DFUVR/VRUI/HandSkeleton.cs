@@ -167,6 +167,13 @@ namespace DFUVR
             return true;
         }
 
+        // What the hand model is like in one of its poses, whatever it shows now (its own space, TryGetGlove). Null without it
+        public static HandShape ShapeOf(VRHand hand, string pose)
+        {
+            HandSkeleton skeleton = instances[(int)hand];
+            return skeleton != null && skeleton.model != null ? skeleton.model.shapes[skeleton.model.Pose(pose)] : null;
+        }
+
         // Where the hand model is relative to its controller, whatever the pose, and whether it's a right hand. False
         // (and at the controller) without the hand model or SteamVR's wrist.
         public static bool TryGetGlove(VRHand hand, out Vector3 position, out Quaternion rotation, out bool right)
@@ -312,9 +319,12 @@ namespace DFUVR
                 return "fist";
             if (HeldWeapons.HoldingShown(hand))
                 return "grab";
+            // An ingredient, the ladle or a ring of the potion maker's
+            if (PotionCauldron.HandOn(hand))
+                return PotionCauldron.PoseOf(hand);
             // Near the keyboard the hand points on its own (WorldMenu.AutoPoint); last frame's fingertip
             if (!VRControls.Grip(hand))
-                return valid && (WorldMenu.AutoPointing(hand, indexTipWorld) || SpellAltar.AutoPoints(hand, indexTipWorld)) ? "point" : "open";
+                return valid && (WorldMenu.AutoPointing(hand, indexTipWorld) || PanelStandIn.AutoPoints(hand, indexTipWorld)) ? "point" : "open";
             if (!VRControls.IndexOnTrigger(hand))
                 return "point";
             if (!VRControls.ThumbResting(hand))
@@ -397,15 +407,17 @@ namespace DFUVR
             Races.Breton, Races.Redguard, Races.Nord, Races.DarkElf, Races.HighElf, Races.WoodElf, Races.Khajiit, Races.Argonian, Races.Vampire,
         };
 
-        public static void NextSkinPreview()
+        public static void StepSkinPreview(int step)
         {
-            int at = SkinPreview.HasValue ? System.Array.IndexOf(SkinRaces, SkinPreview.Value) : -1;
-            SkinPreview = at + 1 < SkinRaces.Length ? SkinRaces[at + 1] : (Races?)null;
+            // The character's own, then each race's
+            int at = SkinPreview.HasValue ? System.Array.IndexOf(SkinRaces, SkinPreview.Value) + 1 : 0;
+            at = VRSettingsWindow.Cycle(at, step, SkinRaces.Length + 1);
+            SkinPreview = at > 0 ? SkinRaces[at - 1] : (Races?)null;
         }
 
         public static string SkinLabel
         {
-            get { return SkinPreview.HasValue ? "Skin: " + SkinPreview.Value : "Skin: Character (" + SkinRace() + ")"; }
+            get { return SkinPreview.HasValue ? SkinPreview.Value.ToString() : "Own (" + SkinRace() + ")"; }
         }
 
         static Races SkinRace()

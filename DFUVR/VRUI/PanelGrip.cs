@@ -587,14 +587,12 @@ namespace DFUVR
 
         // TEMPORARY: switched on the settings window's Debug page, to compare (not saved)
         public static bool Smoothing = true;
-        public static string SmoothingName { get { return "Panel Smoothing: " + (Smoothing ? "On" : "Off"); } }
-        public static void ToggleSmoothing() { Smoothing = !Smoothing; }
 
         // Takes a hand's trembling out of where it holds a menu, like the laser's (SPC.SmoothAim): a low pass on the
         // place and on the rotation (1-euro filters), each opening up as that one moves on purpose, so a menu held
         // still is still and one that's moved stays within a few millimetres of the hand. In the player's own space,
-        // so walking and turning don't count as moving it.
-        class Steady
+        // so walking and turning don't count as moving it. (The potion maker's pot has one too)
+        internal class Steady
         {
             const float Still = 0.9f;                      // Hz, held still
             const float PerMetre = 40f, PerDegree = 0.35f; // Hz more per metre and degree a second

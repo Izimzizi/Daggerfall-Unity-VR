@@ -59,6 +59,35 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 - Fingertips come first: everything is made to be reached and pressed by hand. The laser is for the rest, and only
   there once a trigger is pulled, so ask `MenuLaser` for it and its trigger, never `VRControls.TriggerDown` directly,
   and tell it when a fingertip is at something (`MenuLaser.AtFinger`).
+- A window that's about doing something can be the thing itself instead of a tablet: the spell maker is a floating
+  spellbook, the potion maker a cauldron. Build it on `FloatingStones` (torn cards, slips and wax seals, pressed by
+  fingertip or laser), let `PanelStandIn` tell the rest of the mod that it's in the panel's place, give every
+  gesture a quick way too (dropping an ingredient in, or just poking it), and keep to what it's made of: the spellbook
+  is parchment, ink and wax; the cauldron is wood, iron and slate, written on in chalk. DFU's window stays open underneath
+  and does the work, so its rules stay the game's. Chalk is written with a `ChalkSheet` on the canvas, in Daggerfall's
+  small font but not bound to its pixels; what it's written on and the pictures beside it are.
+- Such a window needs no buttons: look for what a hand would do to the thing itself. At the cauldron the slate is
+  wiped to empty the pot, a line on it is touched to take that ingredient out, a recipe in the book is touched to choose
+  it and its ingredients to put them in, the ladle is stirred, the book is taken off its shelf and opened, B leaves. What
+  there is to know (how many recipes, which one this is) is written where it's looked for, and each gesture also has a
+  plain press of a finger or the laser for it. A gesture has to work the first time however it's done (a flat hand, a fist, only fingertips, a hand
+  that has gone through the thing because nothing stopped it), and once it's enough the rest goes by itself.
+- What a hand takes hold of it takes with any part of it, the fingertips first: measure from the hand's skin to the
+  thing's surface, not from a point in the palm to its middle (`PotionCauldron.Nearer`), and light up what it would take.
+  Something an open hand moves along doesn't start until the hand clearly goes along it, and stands still under a hand
+  that reaches in (`PotionCauldron.Strokes`).
+- What's held is its own thing: it keeps its place and angle in the fist's hollow and follows the hand rigidly; only what
+  it bumps into turns it (`PotionCauldron.AgainstPot`). What's built of wood and iron hangs from or stands on something
+  (the cauldron's slate hangs by a rope over a nail, like a picture, and swings when it's knocked); only what's magic
+  floats. Something flat, a bottle, is held by its side with the hand closed round it as thick as it is
+  (`PotionCauldron.CloseHand`, `Seated`), like a menu's side, not through the middle of a fist. An open book lies on the
+  open hand, its spine along the palm and fingers (`PotionCauldron.InHand`), and stays where the hand took it: fingers
+  wrapped round it and a thumb on the page looked wrong. What's held to be read turns to the eyes by itself as it opens,
+  and the drawn hand with it (`PotionCauldron.TurnToEyes`, `TryTurn`), so nobody has to twist their wrist to read it; after
+  that it stays as it is in the hand. What the other hand has to touch on it lies in front of the real hand that holds it
+  (`bookNearer`), controller and all, or the two real hands bump into each other.
+- What tells the player something (the potion's name) stays until they've answered it, here by taking the bottle, and then
+  goes at once.
 - A choice that's on is gold and stays half pushed in (`PicturePiece.latched`).
 - A button says what it does on its own key: its picture and its words together. Where Daggerfall's picture has them
   apart, or names a button only while it's pointed at (the spell maker), lay the window out anew: paint the picture on a
@@ -72,7 +101,10 @@ Every tablet is the same thickness: block plus plate, 22 mm. Never give a tablet
 Where a window's picture draws stone pieces on a background (the fast travel window's strips, the rest window's
 slab), each piece is a platform `PlatformHeight` (3 mm) above the plate, with its painted bevel turned into a real
 chamfer. Buttons in a platform's holes stand on it the same way (`KeyLift`): a chamfer above the platform's top;
-buttons on the plate (the travel window's Begin and Exit) stand only their chamfer above it. A hole in a platform
+buttons on the plate (the travel window's Begin and Exit) stand only their chamfer above it. A key standing on a
+platform (`PicturePiece.lifted`) always has a hole of its own in it, or it sinks under the platform when pressed. A
+button the game turns off for a while stays there as platforms of the same shape (`PicturePiece.off`), and a press on it
+knocks. A hole in a platform
 (a button, a sunken box) has straight walls down to the plate, unless its painted bevel is sunken (the character
 sheet's skills box, the portrait's frame), which then slopes down. The 3D window must look exactly like the 2D
 picture, painted shading included (`Panel3D.KeepShading`): the shapes follow the painting, and `FlatPicture` covers

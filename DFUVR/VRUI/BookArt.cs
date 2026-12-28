@@ -205,6 +205,36 @@ namespace DFUVR
 
         public static void Rule(PixelCanvas c, int x, int y, int length, Color32 ink) { for (int i = 0; i < length; i++) c.Set(x + i, y, ink); }
 
+        static readonly string[] inkArrow = { ".........#.....", "..........##...", "#..........###.", ".#############.", "...........###.", "..........##...", ".........#....." };
+        public const int InkArrowWide = 14;
+
+        // An arrow drawn with a pen
+        public static void InkArrow(PixelCanvas c, int x, int y, bool left, Color32 ink)
+        {
+            for (int j = 0; j < inkArrow.Length; j++)
+                for (int i = 0; i < InkArrowWide; i++)
+                    if (inkArrow[j][i] == '#') c.Set(x + (left ? InkArrowWide - 1 - i : i), y + j, ink);
+        }
+
+        // A line under words, drawn in one go: thicker in its middle, curling up at both ends. As wide as that with the
+        // curls, 6 high, its lowest at y + 2
+        public static void Flourish(PixelCanvas c, int x, int y, int wide, Color32 ink)
+        {
+            int from = x + 2, length = wide - 4;
+            for (int i = 0; i < length; i++)
+            {
+                int bend = Mathf.RoundToInt(Mathf.Sin(i / (float)length * Mathf.PI * 2f) * 0.9f);
+                c.Set(from + i, y + bend, ink);
+                if (i > length / 4 && i < length * 3 / 4) c.Set(from + i, y + bend + 1, ink);
+            }
+            c.Set(from - 1, y - 1, ink);
+            c.Set(from - 2, y - 2, ink);
+            c.Set(from - 1, y - 3, ink);
+            c.Set(from + length, y + 1, ink);
+            c.Set(from + length + 1, y, ink);
+            c.Set(from + length, y - 1, ink);
+        }
+
         public static void Frame(PixelCanvas c, RectInt r, Color32 ink)
         {
             Rule(c, r.xMin, r.yMin, r.width, ink);

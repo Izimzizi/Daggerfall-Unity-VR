@@ -18,10 +18,10 @@ namespace DFUVR
         int stepHash;
         const float EmergeTime = 0.3f, ReturnTime = 0.16f;
 
-        bool Here(Stone s) { return s.step == (s.front ? spread : step); }
+        protected override bool Here(Stone s) { return s.step == (s.front ? spread : step); }
 
         // It can be pointed at and pressed now
-        bool Usable(Stone s)
+        protected override bool Usable(Stone s)
         {
             if (!s.there || !Here(s) || s.home != null && s.emerged < 1f) return false;
             if (s.front && (frontShown != s.step || frontAngle != 0f)) return false;
@@ -322,7 +322,7 @@ namespace DFUVR
                         else write(72 - PixelCanvas.Width("to") / 2, rows[row], "to");
                     return c;
                 };
-                d.board = Card(SpellEffects.PartNames[part], BoardWidth, BoardHeight, paint);
+                d.board = Card(altar, SpellEffects.PartNames[part], BoardWidth, BoardHeight, paint);
                 Fly(d.board);
                 d.board.key = () => !SpellEffects.has[part] ? 0 : 1 + (SpellEffects.values[first] == 1 ? 1 : 0) + (SpellEffects.values[first + 1] == 1 ? 2 : 0) + (SpellEffects.values[first + (part == 2 ? 4 : 2)] == 1 ? 4 : 0);
                 d.board.chosen = () => true;

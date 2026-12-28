@@ -188,6 +188,7 @@ namespace DFUVR
                 {
                     if (!off && menus && HoldPanel((VRHand)h)) continue;
                     carrying[h] = false;
+                    if (!off && menus && TurnHand((VRHand)h)) continue;
                     turns[h] = Quaternion.RotateTowards(turns[h], Quaternion.identity, TurnBack * Time.unscaledDeltaTime);
                     if (!off && menus) SolvePanels((VRHand)h);
                     else Solve((VRHand)h, off);
@@ -412,10 +413,11 @@ namespace DFUVR
 
             // From last frame's offset, back towards the tracked hand
             Vector3 offset = Vector3.MoveTowards(space.TransformVector(drawn[h]), Vector3.zero, CatchUp * scale * dt);
-            // A finger on one of the spell maker's floating cards stops there: they aren't solid to the rest of the hand
+            // A finger on one of the spell maker's floating cards stops there: they aren't solid to the rest of the hand. The
+            // potion maker's iron pot is
             Vector3 front;
             float past;
-            if (pointing && SpellAltar.TryRest(hand, out front, out past))
+            if (PanelStandIn.TryRest(hand, pointing, out front, out past))
             {
                 float back = Vector3.Dot(offset, front);
                 if (back < past) offset += front * (past - back);
@@ -515,6 +517,25 @@ namespace DFUVR
             foreach (MenuBox m in shown)
                 if (m.menu == menu)
                     m.hands[h].Carry(shape, InBox(pose, m.box), m.box.Axes(point + outward * 0.03f * Var.worldScale - m.box.corner), Time.frameCount);
+            return true;
+        }
+
+        // A hand with the potion maker's open book on it is turned and drawn nearer with that, and nothing is solid to it.
+        // False when it hasn't
+        static bool TurnHand(VRHand hand)
+        {
+            int h = (int)hand;
+            Quaternion turn;
+            Vector3 at;
+            GameObject handObject = hand == VRHand.Left ? Var.leftHand : Var.rightHand;
+            if (anchors[h] == null || handObject == null || !PanelStandIn.TryTurn(hand, out turn, out at)) return false;
+            Transform tracked = handObject.transform, space = Var.VRParent.transform;
+            blocked[h] = false;
+            hasLast[h] = false;
+            depth[h] = 0f;
+            turns[h] = turn;
+            // (from wherever something held it back before)
+            Draw(h, tracked, space, Vector3.MoveTowards(space.TransformVector(drawn[h]), tracked.TransformVector(at), 4f * CatchUp * Mathf.Max(0.01f, Var.worldScale) * Time.unscaledDeltaTime));
             return true;
         }
 

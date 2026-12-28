@@ -282,7 +282,7 @@ namespace DFUVR
 
             // A hand carrying a menu, or with its fist, fingertip or open hand on the automap's hologram, has no laser, nor has
             // one whose trigger hasn't brought it out
-            bool carrying = PanelGrip.Holding(hand) || AutomapVR.HandOn(hand) || AutomapVR.FingerIn(hand) || SpellAltar.HandOn(hand) || !MenuLaser.Out(hand);
+            bool carrying = PanelGrip.Holding(hand) || AutomapVR.HandOn(hand) || AutomapVR.FingerIn(hand) || PanelStandIn.HandOn(hand) || !MenuLaser.Out(hand);
 
             // Press edges only, so held buttons don't repeat every frame
             bool clicked = MenuLaser.PressDown(hand);

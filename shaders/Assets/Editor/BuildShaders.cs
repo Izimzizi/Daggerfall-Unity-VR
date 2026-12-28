@@ -26,6 +26,7 @@ public static class BuildShaders
             "Assets/DFUVR/DFUVR_HologramGlow.shader",
             "Assets/DFUVR/DFUVR_HologramShell.shader",
             "Assets/DFUVR/DFUVR_ConsoleStone.shader",
+            "Assets/DFUVR/DFUVR_Chalk.shader",
         };
         string temp = Path.Combine(Path.GetTempPath(), "DFUVRShaderBundle");
         Directory.CreateDirectory(temp);
