@@ -61,6 +61,8 @@ namespace DFUVR
 
         // The next letter is typed in capitals (one letter, like a phone keyboard's shift)
         bool shift;
+        // It's up for a spell's name (SpellName)
+        bool named;
 
         public static void Create()
         {
@@ -164,6 +166,13 @@ namespace DFUVR
         void Type(string key)
         {
             if (key == null) return;
+            if (SpellName.On)
+            {
+                SpellName.Shift = shift;
+                SpellName.Type(key);
+                shift = SpellName.Shift;
+                return;
+            }
             if (!VRKeyboardInput.Enqueue(key, shift))
                 Plugin.LoggerInstance.LogWarning("Keyboard: unknown key " + key);
             else if (key.Length == 1 && char.IsLetter(key[0]))
@@ -177,15 +186,19 @@ namespace DFUVR
             Vector3 position = Vector3.zero;
             Quaternion rotation = Quaternion.identity;
             TextBox textBox = windowOpen ? FocusedTextBox() : null;
-            bool show = textBox != null && grab != null && grab.KeyboardPose(out position, out rotation);
+            // (or for the spell's name, typed on the spell maker's tablet itself; the altar has letters of its own)
+            bool naming = textBox == null && windowOpen && SpellName.On && !SpellAltar.ReplacesPanel;
+            bool show = (textBox != null || naming) && grab != null && grab.KeyboardPose(out position, out rotation);
             SetShown(show);
             if (!show)
             {
-                shift = false;
+                shift = named = false;
                 return;
             }
-            SetSize(textBox.Numeric);
-            if (textBox.Numeric)
+            if (naming && !named) shift = SpellName.Shift;
+            named = naming;
+            SetSize(textBox != null && textBox.Numeric);
+            if (textBox != null && textBox.Numeric)
             {
                 bool minus = textBox.NumericMode != NumericMode.Natural;
                 bool point = textBox.NumericMode == NumericMode.Float;

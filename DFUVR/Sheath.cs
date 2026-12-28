@@ -88,7 +88,11 @@ namespace DFUVR
             if ((gripFlag && (SheathCollision.flag || atBack))&&!alreadyGripped)
             {
                 alreadyGripped = true;
-                GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>().ToggleSheath();
+                WeaponManager weaponManager = GameObject.Find("PlayerAdvanced").GetComponent<WeaponManager>();
+                weaponManager.ToggleSheath();
+                // With nothing to draw it's the fists that are ready or not, which can't be seen
+                if (Var.currentWeaponName == null)
+                    VRToast.Show(weaponManager.Sheathed ? "Fists down" : "Fists up", 1f);
                 
                 
             }

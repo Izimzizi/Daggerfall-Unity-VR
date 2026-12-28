@@ -30,7 +30,8 @@ namespace DFUVR
         {
             VRUIInput.Poll();
             // While a touch drag scrolls (or coasts), the cursor stays where it started so the wheel ticks reach that list
-            __instance.CustomMousePosition = VRUIInput.Active || VRUIInput.Scrolling ? VRUIInput.Cursor : (Vector2?)null;
+            __instance.CustomMousePosition = VRUIInput.Active || VRUIInput.Scrolling ? VRUIInput.Cursor :
+                VRUIInput.IsUIOpen() && !VRUIInput.MouseUsed ? VRUIInput.Nowhere : (Vector2?)null;
         }
     }
 
@@ -111,6 +112,8 @@ namespace DFUVR
             VRUIInput.Poll();
             if (VRUIInput.Active)
                 __result = new Vector3(VRUIInput.Cursor.x, Screen.height - VRUIInput.Cursor.y, 0);
+            else if (VRUIInput.IsUIOpen() && !VRUIInput.MouseUsed)
+                __result = new Vector3(VRUIInput.Nowhere.x, Screen.height - VRUIInput.Nowhere.y, 0);
         }
     }
 

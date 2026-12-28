@@ -60,7 +60,7 @@
 <p>The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.</p>
 <h3 id="fighting-and-using-things">Fighting and using things</h3>
 <ul>
-<li><strong>Weapons</strong>: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand.</li>
+<li><strong>Weapons</strong>: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand. With no weapon equipped, grip at your hip to put your fists up, then punch with your hand closed.</li>
 <li><strong>Bows</strong>: the bow is in your off hand. Pull the trigger with your other hand near the string, draw back and let go.</li>
 <li><strong>Touch to use</strong>: grip a door, lever, person, body, treasure pile, bulletin board or ladder with an empty hand to use it, as if you clicked it. A quick push with an open hand also opens doors and works levers. Gripping in the air with your main hand uses whatever you're looking at, as before.</li>
 <li><strong>Solid hands</strong>: your hands and weapons stop at walls and other solid things.</li>
@@ -68,12 +68,13 @@
 </ul>
 <h3 id="menus">Menus</h3>
 <ul>
-<li><strong>Laser</strong>: point at a menu and pull the trigger to click. Pull the trigger on your other hand to switch the laser to it.</li>
 <li><strong>Finger poke</strong>: hold grip to point, then press buttons with your fingertip. Near the keyboard your hand points on its own.</li>
+<li><strong>Laser</strong>: for what's out of reach. Pull a trigger with a menu open and a laser comes out of that hand; pull again to click. It goes away as soon as you point with a finger, or after a few seconds without use. To have it there all the time, set <strong>Laser</strong> to <strong>Always On</strong> on the VR settings window's <strong>Player</strong> page.</li>
 <li><strong>Moving the panel</strong>: hold a hand beside one of the menu panel's sides (not in front of it), palm towards it and at least your fingertips past its front, and grip to carry it; your hand closes round its edge until you let go. You can use both hands. The <strong>Recenter</strong> button above the panel puts it back in front of you.</li>
+<li><strong>Automap</strong>: a stone console comes out in front of you, with the map in a glass globe floating over it. Spin the globe with your open hand, a fist or the laser's trigger: sideways turns the map, up and down zooms it. Grip the console by its sides like a handheld game: that hand's thumbstick moves you along the map, and clicking it puts you back in the middle; with both hands on it, the right thumbstick turns and zooms. The map inside the globe always faces you, wherever you hold it. The VR settings window's <strong>Automap</strong> page sets how steeply you look down on it, where the globe stands and where the console comes out: open it with the map open to see each change. If only one of your sticks does it, set DFUVR's binding in SteamVR back to its default.</li>
 <li><strong>Keyboard</strong>: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.</li>
 <li><strong>Quick menu</strong>: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.</li>
-<li><strong>VR settings window</strong>: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip one of its sides to move it, like the menu panel.</li>
+<li><strong>VR settings window</strong>: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, the automap's console, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip one of its sides to move it, like the menu panel.</li>
 <li><strong>Lookout compass</strong>: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.</li>
 </ul>
 <h2 id="height-laser-and-sheath">Height, laser and sheath</h2>
@@ -83,6 +84,7 @@
 <li><strong>Match World Scale</strong> (standing; <strong>World Scale</strong> on the welcome page): stand straight and press it. You're scaled to your character, with your eyes at its eye height and your feet on the game's floor. The <strong>World Scale</strong> arrows fine-tune it.</li>
 <li><strong>Auto Height</strong> (seated or standing): your eyes at your character's eye height, at your own size (world scale back to 1).</li>
 <li><strong>Floor</strong>: moves the floor up or down a centimetre at a time.</li>
+<li><strong>Laser</strong>: <strong>Pull Trigger</strong> (a trigger brings the laser out) or <strong>Always On</strong>.</li>
 <li><strong>Laser Tilt</strong>: tilts the laser up or down a degree at a time.</li>
 <li><strong>Place Sheath</strong>: the window closes. Grip the sheath (the scabbard or belt loop at your hip) with either hand and move it where you want it; it only moves while you hold it. Press Quick Menu to keep it there, or B to put it back. <strong>Reset Sheath</strong> puts it back at the hip.</li>
 </ul>
@@ -119,6 +121,9 @@
 <tr><td>16</td><td>MSAA: 1 (off), 2, 4 or 8 samples (default 4)</td></tr>
 <tr><td>17</td><td>The Graphics section's other anti-aliasing choices: <code>mipmaps</code>, <code>smooth</code>, <code>sprites</code>, `render=auto\</td><td>forward\</td><td>deferred<code>, </code>post=game\</td><td>none\</td><td>fxaa\</td><td>smaa\</td><td>taa\</td><td>dlaa\</td><td>off<code>, </code>dlss=default\</td><td>k\</td><td>j\</td><td>l\</td><td>m\</td><td>f` (DLAA's preset)</td></tr>
 <tr><td>18</td><td>Sprites face you (Sprites Face You)</td></tr>
+<tr><td>19</td><td>Laser smoothing (Laser Smoothing)</td></tr>
+<tr><td>20</td><td>The automap's console and globe (the Automap page)</td></tr>
+<tr><td>21</td><td>Laser always on (Laser)</td></tr>
 </table>
 <h1 id="building-dfuvr-from-source">Building DFUVR from source</h1>
 <p>You don't need to build the mod to play it. See <code>CONTRIBUTING.md</code> for how to build, test and contribute. In short:</p>

@@ -246,11 +246,11 @@ namespace DFUVR
         }
 
         // Closes the hold pose round a menu's edge (HandGrasp.Fit)
-        public void CloseRound(ref Quaternion hand, float thickness, out Vector3 at)
+        public void CloseRound(ref Quaternion hand, float thickness, out Vector3 at, bool console = false)
         {
             Mesh hold = poses[Pose("hold")];
             if (grasp != null)
-                hold.vertices = grasp.Fit(ref hand, thickness, out at);
+                hold.vertices = grasp.Fit(ref hand, thickness, out at, console);
             else
             {
                 hand = Quaternion.identity;   // the grab pose only has room for it held square
@@ -258,6 +258,18 @@ namespace DFUVR
             }
             hold.RecalculateNormals();
             hold.RecalculateBounds();
+        }
+
+        // Where a thumbstick is along the edge from the hand's middle when its thumb reaches it (HandGrasp.StickAlong)
+        public float StickAlong(float inset, float height) { return grasp != null ? grasp.StickAlong(inset, height) : 0.05f; }
+
+        // Lays the hold pose's thumb on a thumbstick (HandGrasp.Thumb)
+        public void LayThumb(Vector3 on, Vector3 up)
+        {
+            if (grasp == null) return;
+            Mesh hold = poses[Pose("hold")];
+            hold.vertices = grasp.Thumb(on, up);
+            hold.RecalculateNormals();
         }
 
         // The baked tip is the pointing finger's furthest vertex, a corner of its low-poly end, off to one

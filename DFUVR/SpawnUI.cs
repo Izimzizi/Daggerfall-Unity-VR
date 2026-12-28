@@ -129,9 +129,14 @@ namespace DFUVR
                 Var.VRCamera.gameObject.AddComponent<AudioListener>().enabled = true;
 
                 int automapLayer = LayerMask.NameToLayer("Automap");
-                Var.VRCamera.cullingMask = ~(1 << automapLayer);
+                // The house or ship shown while buying one is a model in the scene, which only its window's camera is to
+                // draw (12 is what DaggerfallBankPurchasePopUp takes without the layer)
+                int purchaseLayer = LayerMask.NameToLayer("BankPurchase");
+                if (purchaseLayer < 0) purchaseLayer = 12;
+                Var.VRCamera.cullingMask = ~((1 << automapLayer) | (1 << purchaseLayer));
 
                 Var.VRCamera.farClipPlane = Camera.main.farClipPlane;
+                FlatCamera.Rest(Camera.main, (1 << automapLayer) | (1 << purchaseLayer));
 
                 vrparent.transform.localPosition = new Vector3(0, (float)Var.heightOffset, 0);
                 vrparent.transform.localScale = Vector3.one * Var.worldScale;

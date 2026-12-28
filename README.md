@@ -57,19 +57,20 @@ Every VR action can be rebound in SteamVR's controller binding screen (SteamVR s
 The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.
 
 ### Fighting and using things
-- **Weapons**: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand.
+- **Weapons**: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand. With no weapon equipped, grip at your hip to put your fists up, then punch with your hand closed.
 - **Bows**: the bow is in your off hand. Pull the trigger with your other hand near the string, draw back and let go.
 - **Touch to use**: grip a door, lever, person, body, treasure pile, bulletin board or ladder with an empty hand to use it, as if you clicked it. A quick push with an open hand also opens doors and works levers. Gripping in the air with your main hand uses whatever you're looking at, as before.
 - **Solid hands**: your hands and weapons stop at walls and other solid things.
 - **Climbing**: grip a wall or ledge with an empty hand and pull yourself up, hand over hand. Pull until the hand on a ledge is at chest height to climb over it.
 
 ### Menus
-- **Laser**: point at a menu and pull the trigger to click. Pull the trigger on your other hand to switch the laser to it.
 - **Finger poke**: hold grip to point, then press buttons with your fingertip. Near the keyboard your hand points on its own.
+- **Laser**: for what's out of reach. Pull a trigger with a menu open and a laser comes out of that hand; pull again to click. It goes away as soon as you point with a finger, or after a few seconds without use. To have it there all the time, set **Laser** to **Always On** on the VR settings window's **Player** page.
 - **Moving the panel**: hold a hand beside one of the menu panel's sides (not in front of it), palm towards it and at least your fingertips past its front, and grip to carry it; your hand closes round its edge until you let go. You can use both hands. The **Recenter** button above the panel puts it back in front of you.
+- **Automap**: a stone console comes out in front of you, with the map in a glass globe floating over it. Spin the globe with your open hand, a fist or the laser's trigger: sideways turns the map, up and down zooms it. Grip the console by its sides like a handheld game: that hand's thumbstick moves you along the map, and clicking it puts you back in the middle; with both hands on it, the right thumbstick turns and zooms. The map inside the globe always faces you, wherever you hold it. The VR settings window's **Automap** page sets how steeply you look down on it, where the globe stands and where the console comes out: open it with the map open to see each change. If only one of your sticks does it, set DFUVR's binding in SteamVR back to its default.
 - **Keyboard**: a stone keyboard appears below the menu when there's something to type into, or a numpad for amounts.
 - **Quick menu**: hold Pause (or press Quick Menu) for the wrist menu above your off hand: character sheet, spellbook, inventory, maps, rest, interaction modes, journal, quick save and quick load.
-- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip one of its sides to move it, like the menu panel.
+- **VR settings window**: hold the VR settings buttons (see the table) for half a second. It has turning, run, your height and size, laser tilt, the sheath, 3D menus, the automap's console, weapon fit and more. A page with more than fits scrolls: use its scroll bar's arrows (green where there's more, red where there isn't), or point at it and push the right stick up or down. Grip one of its sides to move it, like the menu panel.
 - **Lookout compass**: hold a hand flat in front of your forehead, like shading your eyes, to see the compass. Health, fatigue and magicka are on your left forearm.
 
 ## Height, laser and sheath
@@ -79,6 +80,7 @@ All of it but recentring is on the VR settings window's **Player** page, and eve
 - **Match World Scale** (standing; **World Scale** on the welcome page): stand straight and press it. You're scaled to your character, with your eyes at its eye height and your feet on the game's floor. The **World Scale** arrows fine-tune it.
 - **Auto Height** (seated or standing): your eyes at your character's eye height, at your own size (world scale back to 1).
 - **Floor**: moves the floor up or down a centimetre at a time.
+- **Laser**: **Pull Trigger** (a trigger brings the laser out) or **Always On**.
 - **Laser Tilt**: tilts the laser up or down a degree at a time.
 - **Place Sheath**: the window closes. Grip the sheath (the scabbard or belt loop at your hip) with either hand and move it where you want it; it only moves while you hold it. Press Quick Menu to keep it there, or B to put it back. **Reset Sheath** puts it back at the hip.
 
@@ -119,6 +121,9 @@ The weapon in your hand is built from Daggerfall's own pixel art, as blocks of p
 | 16 | MSAA: 1 (off), 2, 4 or 8 samples (default 4) |
 | 17 | The Graphics section's other anti-aliasing choices: `mipmaps`, `smooth`, `sprites`, `render=auto\|forward\|deferred`, `post=game\|none\|fxaa\|smaa\|taa\|dlaa\|off`, `dlss=default\|k\|j\|l\|m\|f` (DLAA's preset) |
 | 18 | Sprites face you (Sprites Face You) |
+| 19 | Laser smoothing (Laser Smoothing) |
+| 20 | The automap's console and globe (the Automap page) |
+| 21 | Laser always on (Laser) |
 
 # Building DFUVR from source
 You don't need to build the mod to play it. See `CONTRIBUTING.md` for how to build, test and contribute. In short:

@@ -531,7 +531,7 @@ namespace DFUVR
             Entry offCurrent = offMenu == this ? offEntry : null;
             float now = Time.unscaledTime;
             // Held down on a button (trigger, or the fingertip through the surface) shows it pressed too
-            bool holding = current != null && (poking ? lastPokeDepth <= 0f : VRControls.TriggerHeld(VRControls.Dominant));
+            bool holding = current != null && (poking ? lastPokeDepth <= 0f : MenuLaser.Held(VRControls.Dominant));
             bool solid = Panel3D.On;
             float metresPerUnit = Mathf.Max(1e-6f, unitScale);
             foreach (Entry entry in entries)
@@ -610,7 +610,7 @@ namespace DFUVR
                 return false;
             }
 
-            if (pendingClick == null && current != null && (VRControls.TriggerDown(VRControls.Dominant) || pokeClicked))
+            if (pendingClick == null && current != null && (MenuLaser.Down(VRControls.Dominant) || pokeClicked))
             {
                 VRControls.Haptic(VRControls.Dominant, 0.04f, 0.6f);
                 current.pressedUntil = now + PressedSeconds;
@@ -792,7 +792,9 @@ namespace DFUVR
             hovered = null;
             pokeClicked = false;
 
-            Transform pointer = PanelGrip.Holding(VRControls.Dominant) ? null : VRUIInput.AimOf(VRControls.Dominant);
+            // Without the laser (MenuLaser) the scroll stick still scrolls what the hand points at
+            bool laser = MenuLaser.Out(VRControls.Dominant);
+            Transform pointer = PanelGrip.Holding(VRControls.Dominant) || !laser && !MenuLaser.Scrolls ? null : VRUIInput.AimOf(VRControls.Dominant);
             Vector3 tip = Vector3.zero;
             // Only a pointing hand (grip held) pokes
             bool haveTip = Pointing(VRControls.Dominant, out tip);
@@ -812,6 +814,7 @@ namespace DFUVR
                     pokeClicked = slide.Step(lastPokeDepth > 0f && depth <= 0f, depth, menu, point);
                     lastPokeDepth = depth;
                     poking = true;
+                    MenuLaser.AtFinger(VRControls.Dominant);
                     Hit(menu, point);
                     break;
                 }
@@ -822,34 +825,49 @@ namespace DFUVR
                 lastPokeDepth = float.MaxValue;
                 if (pointer != null)
                 {
-                    Ray ray = new Ray(pointer.position, pointer.forward);
-                    float nearest = LaserRange;
-                    WorldMenu nearestMenu = null;
-                    Vector3 nearestPoint = Vector3.zero;
-                    foreach (WorldMenu menu in all)
-                    {
-                        if (menu == null || !menu.gameObject.activeSelf) continue;
-                        // Where the laser meets the surface that's seen (the 3D plate, SurfaceLift toward the viewer),
-                        // and what's under that point on the menu: the dot and the button pressed are one place
-                        Vector3 lift = -menu.transform.forward * menu.SurfaceLift * Var.worldScale;
-                        Plane plane = new Plane(menu.transform.forward, menu.transform.position + lift);
-                        float distance;
-                        if (!plane.Raycast(ray, out distance) || distance > nearest) continue;
-                        Vector3 point = ray.GetPoint(distance) - lift;
-                        if (!menu.Contains(point)) continue;
-                        nearest = distance;
-                        nearestMenu = menu;
-                        nearestPoint = point;
-                    }
-                    if (nearestMenu != null)
-                        Hit(nearestMenu, nearestPoint);
+                    Vector3 point;
+                    WorldMenu menu = Along(pointer, out point);
+                    if (menu != null)
+                        Hit(menu, point);
                 }
             }
 
-            if (hovered != null && (hovered != previous || hoveredMenu != previousMenu))
+            if (hovered != null && (poking || laser) && (hovered != previous || hoveredMenu != previousMenu))
                 VRControls.Haptic(VRControls.Dominant, 0.015f, 0.25f);
 
             PollOffHand();
+        }
+
+        // The nearest open menu a laser meets, and what's under that point on it
+        static WorldMenu Along(Transform pointer, out Vector3 at)
+        {
+            at = Vector3.zero;
+            Ray ray = new Ray(pointer.position, pointer.forward);
+            float nearest = LaserRange;
+            WorldMenu found = null;
+            foreach (WorldMenu menu in all)
+            {
+                if (menu == null || !menu.gameObject.activeSelf) continue;
+                // Where the laser meets the surface that's seen (the 3D plate, SurfaceLift toward the viewer),
+                // and what's under that point on the menu: the dot and the button pressed are one place
+                Vector3 lift = -menu.transform.forward * menu.SurfaceLift * Var.worldScale;
+                Plane plane = new Plane(menu.transform.forward, menu.transform.position + lift);
+                float distance;
+                if (!plane.Raycast(ray, out distance) || distance > nearest) continue;
+                Vector3 point = ray.GetPoint(distance) - lift;
+                if (!menu.Contains(point)) continue;
+                nearest = distance;
+                found = menu;
+                at = point;
+            }
+            return found;
+        }
+
+        // A laser along this would be on an open menu (MenuLaser)
+        internal static bool LaserMeets(Transform pointer)
+        {
+            Vector3 point;
+            return Along(pointer, out point) != null;
         }
 
         // The off hand's fingertip on a menu that takes both hands; it clicks as it crosses the surface
@@ -872,6 +890,7 @@ namespace DFUVR
                     if (depth > PokeReach || depth < -Behind(lastOffDepth) || !menu.Contains(point)) continue;
                     offClicked = offSlide.Step(lastOffDepth > 0f && depth <= 0f, depth, menu, point);
                     lastOffDepth = depth;
+                    MenuLaser.AtFinger(off);
                     offMenu = menu;
                     offEntry = menu.EntryAt(point);
                     return;
@@ -906,8 +925,9 @@ namespace DFUVR
                 if (pressedMenu == null) pressedMenu = menu;
                 // A press that opened or switched menus doesn't press what's under it there
                 if (menu != pressedMenu || !pressedMenu.gameObject.activeSelf) return false;
-                // ... or that rebuilt its page (a settings tab, the keyboard's numpad)
-                if (pressed != null && !menu.entries.Contains(pressed)) return false;
+                // ... or that rebuilt its page (the keyboard's numpad) or turned to another one (the settings window's
+                // topics, whose buttons are all there and only hidden)
+                if (pressed != null && (!menu.entries.Contains(pressed) || !pressed.rect.gameObject.activeInHierarchy)) return false;
                 // Whatever the finger pushes all the way down is pressed, wherever it came from
                 bool raisedHere = menu.SurfaceAt(point) > 0f;
                 if (raisedHere || entry != pressed) lifted = true;

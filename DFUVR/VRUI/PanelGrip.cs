@@ -13,6 +13,10 @@ namespace DFUVR
     //     whatever the fingers do. HandContact draws it where TryGetHand says;
     //   - the hands' trembling is taken out (Steady), without the menu trailing behind a hand that moves.
     // A hand that carries a menu doesn't point: no pokes and no laser.
+    // The automap's console (AutomapConsole) is carried like this too, with "console" set: each hand takes its own short
+    // side of it whichever part it reaches for, about where its thumb lies on the stick. It isn't turned to fit a hand that
+    // can hold it naturally as it is; one that's turned further has it come round by the rest (SitsIn), so the hand is always
+    // drawn as it's held. Both hands close round it anew as a second one comes to it or lets go.
     public class PanelGrip
     {
         public delegate bool BoxOf(out HandContact.SolidBox box);
@@ -84,6 +88,9 @@ namespace DFUVR
             this.boxOf = boxOf;
         }
 
+        // It's the automap's console: a hand has its own side of it, the thumb on the stick there
+        public bool console;
+
         // It's being carried
         public bool Held { get { return holds[0].on || holds[1].on; } }
 
@@ -94,34 +101,51 @@ namespace DFUVR
             return grip != null && grip.menu != null;
         }
 
+        // What this hand is carrying is the automap's console
+        public static bool HoldsConsole(VRHand hand) { return Holding(hand) && held[(int)hand].console; }
+
         // Once a frame while the menu is shown: takes it, carries it or lets it go. True when a hand has just taken it.
         public bool Update()
         {
             bool taken = false, changed = false;
+            float reach = console ? ConsoleReachTime : ReachTime;
             for (int h = 0; h < 2; h++)
                 if (holds[h].on && (HandSkeleton.Tracked((VRHand)h) == null || !VRControls.Grip((VRHand)h)))
                 {
                     LetGo(h);
                     changed = true;
+                    // The other hand closes round the console as it has it now
+                    refit = console;
                 }
             for (int h = 0; h < 2; h++)
             {
-                if (VRControls.GripDown((VRHand)h)) reaching[h] = ReachTime;
+                if (VRControls.GripDown((VRHand)h)) reaching[h] = reach;
                 else if (!VRControls.Grip((VRHand)h)) reaching[h] = 0f;
                 if (reaching[h] <= 0f || Holding((VRHand)h)) continue;
-                bool first = reaching[h] == ReachTime;
+                bool first = reaching[h] == reach;
                 reaching[h] -= Time.unscaledDeltaTime;
                 if (!Take((VRHand)h, first)) continue;
                 reaching[h] = 0f;
                 VRControls.Haptic((VRHand)h, 0.03f, 0.6f);
                 taken = changed = true;
             }
+            HandContact.SolidBox box;
+            if (refit && Held && boxOf(out box))
+            {
+                CloseHands(box);
+                changed = true;
+            }
+            refit = false;
             if (!Held) return false;
             foreach (Hold hold in holds) hold.since += Time.unscaledDeltaTime;
             easing += Time.unscaledDeltaTime;
             Carry(changed);
+            LogHeld();
             return taken;
         }
+
+        // The console: the hands on it have to close round it anew
+        bool refit;
 
         public void Release()
         {
@@ -137,7 +161,10 @@ namespace DFUVR
             HandSkeleton.RefreshPose((VRHand)h);
         }
 
-        static float Settled(float since) { return Mathf.SmoothStep(0f, 1f, since / SnapTime); }
+        // Seconds this menu and the hands take to come together: longer when the console turns to a hand
+        float settling = SnapTime;
+
+        float Settled(float since) { return Mathf.SmoothStep(0f, 1f, since / settling); }
 
         #region Taking it
 
@@ -155,6 +182,7 @@ namespace DFUVR
             Vector3 wrist = local;
             if (model) local += turn * Palm(right);
             Vector3 facing = drawn.rotation * turn * (right ? Vector3.right : Vector3.left);
+            if (console) return TakeConsole(h, first, box, tracked, drawn, local, turn, right, model, facing);
 
             Vector3 palm = box.Axes(drawn.TransformPoint(local) - box.corner) / scale;
             float width = box.width / scale, height = box.height / scale;
@@ -223,6 +251,182 @@ namespace DFUVR
             held[(int)h] = this;
             HandSkeleton.RefreshPose(h);
             return true;
+        }
+
+        // The console is taken near its own side of it by each hand; by the first one anywhere near it, too (it comes to the
+        // hand). It can't come to the second one, whose palm has to be at its side: a grip further out takes hold as the
+        // hand gets there. The palm has to be towards it, less so close to it (a hand that points at its keys, or past it,
+        // doesn't take it). The player's metres, seconds, and cosines
+        const float SideReach = 0.12f, ConsoleReach = 0.08f, SecondReach = 0.055f, OverFace = 0.055f, Close = 0.045f;
+        const float ConsoleReachTime = 1.2f, Towards = 0.05f, TowardsClose = -0.3f;
+
+        bool TakeConsole(VRHand h, bool first, HandContact.SolidBox box, Transform tracked, Transform drawn, Vector3 local, Quaternion turn, bool right, bool model, Vector3 facing)
+        {
+            if (AutomapVR.HandOn(h))
+            {
+                // It has the globe
+                reaching[(int)h] = 0f;
+                return false;
+            }
+            float scale = Var.worldScale, own = h == VRHand.Right ? 1f : -1f;
+            Vector3 half = new Vector3(box.width, box.height, box.depth) * 0.5f / scale;
+            Vector3 centre = box.corner + box.right * box.width * 0.5f + box.up * box.height * 0.5f - box.normal * box.depth * 0.5f;
+            Vector3 palm = box.Axes(drawn.TransformPoint(local) - centre) / scale;
+            float toSide = (palm - new Vector3(half.x * own, Mathf.Clamp(palm.y, -half.y, half.y), 0f)).magnitude;
+            float away = (palm - new Vector3(Mathf.Clamp(palm.x, -half.x, half.x), Mathf.Clamp(palm.y, -half.y, half.y), Mathf.Clamp(palm.z, -half.z, half.z))).magnitude;
+            float towards = model ? Vector3.Dot(box.Axes(facing), (new Vector3(half.x * own * 0.4f, 0f, 0f) - palm).normalized) : 1f;
+            bool second = Held, near = second ? toSide < SecondReach : toSide < SideReach || away < ConsoleReach;
+            // (one over its face, with the index finger out or the other hand holding it, is after the keys)
+            if (!near || (palm.z > OverFace && (second || !VRControls.IndexOnTrigger(h))) || towards < (toSide < Close ? TowardsClose : Towards))
+            {
+                if (first && away < 0.25f)
+                    Plugin.LoggerInstance.LogInfo(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Console grip ({0}): not taken{4}: palm {1:0.0} cm from its side, {2:0.0} from the console; towards it {3:0.00}", h, toSide * 100f, away * 100f, towards, second ? " yet" : ""));
+                return false;
+            }
+            Hold hold = holds[(int)h];
+            hold.side = h == VRHand.Right ? Side.Right : Side.Left;
+            hold.along = 0f;
+            hold.at = Vector3.zero;
+            hold.handTurn = Quaternion.identity;
+            hold.on = true;
+            held[(int)h] = this;
+            string angles = Angles(h, box, false);
+            CloseHands(box);
+            HandSkeleton.RefreshPose(h);
+            Plugin.LoggerInstance.LogInfo(string.Format(System.Globalization.CultureInfo.InvariantCulture, "Console grip ({0}): taken{1}, palm {2:0.0} cm from its side{3}; it turns {4:0} degrees",
+                h, second ? " too" : "", toSide * 100f, angles, Quaternion.Angle(menu.rotation, stands)));
+            return true;
+        }
+
+        // How the console will be turned (world) in the hands that hold it now
+        Quaternion stands;
+
+        // Closes the hands that hold the console round it, each at its own angle to it as it'll be turned: as it sits in one,
+        // or between both midway and along the line from one to the other
+        void CloseHands(HandContact.SolidBox box)
+        {
+            stands = SitsIn(holds[0].on ? VRHand.Left : VRHand.Right, box);
+            if (holds[0].on && holds[1].on)
+            {
+                stands = Quaternion.Slerp(stands, SitsIn(VRHand.Right, box), 0.5f);
+                stands = Between(stands * Vector3.right, PalmAt(VRHand.Right) - PalmAt(VRHand.Left)) * stands;
+            }
+            settling = SnapTime * (1f + Quaternion.Angle(menu.rotation, stands) / TurnShare);
+            for (int h = 0; h < 2; h++)
+            {
+                if (!holds[h].on) continue;
+                CloseOnConsole((VRHand)h, box);
+                holds[h].since = 0f;
+                HandContact.Retake((VRHand)h);
+            }
+            settledFor = 0f;
+        }
+
+        // Turning to a hand by this much (degrees) takes the console SnapTime longer
+        const float TurnShare = 45f;
+
+        // How the console is turned (world) for this hand to hold it naturally as that is now: as it is, or turned no further
+        // than it has to be
+        Quaternion SitsIn(VRHand h, HandContact.SolidBox box)
+        {
+            Vector3 local;
+            Quaternion glove;
+            bool right;
+            if (!HandSkeleton.TryGetGlove(h, out local, out glove, out right)) return menu.rotation;
+            Quaternion real = HandSkeleton.Tracked(h).rotation * glove, square = SquareTo(h, box, right);
+            return real * Quaternion.Inverse(square * HandGrasp.Easy(Quaternion.Inverse(menu.rotation * square) * real, right));
+        }
+
+        // The hand model's rotation square to its side of the console, in the console's space
+        Quaternion SquareTo(VRHand h, HandContact.SolidBox box, bool right) { return Quaternion.Inverse(menu.rotation) * Square(holds[(int)h].side, box, false, right); }
+
+        static Vector3 PalmAt(VRHand h)
+        {
+            Transform tracked = HandSkeleton.Tracked(h);
+            Vector3 local;
+            Quaternion turn;
+            bool right;
+            if (HandSkeleton.TryGetGlove(h, out local, out turn, out right)) local += turn * Palm(right);
+            return tracked.TransformPoint(local);
+        }
+
+        // Turns the line between the console's sides to that between the hands; not when they're too near each other
+        static Quaternion Between(Vector3 own, Vector3 line)
+        {
+            return Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(own, line), line.magnitude / Var.worldScale / NearHands - 1f);
+        }
+
+        // The console slides this far less along a hand than would bring the stick to where its thumb has it most
+        // comfortably, further out or nearer to it (the player's metres)
+        const float ThumbOut = 0.008f, ThumbIn = 0.014f;
+
+        void CloseOnConsole(VRHand h, HandContact.SolidBox box)
+        {
+            Vector3 local;
+            Quaternion glove;
+            bool right;
+            if (!HandSkeleton.TryGetGlove(h, out local, out glove, out right)) return;
+            Hold hold = holds[(int)h];
+            Transform tracked = HandSkeleton.Tracked(h);
+            Quaternion square = SquareTo(h, box, right), off = Quaternion.Inverse(stands * square) * tracked.rotation * glove;
+            HandSkeleton.CloseRound(h, ref off, box.depth / Var.worldScale, out hold.at, true);
+            hold.handTurn = square * off;
+            // On its side where the hand is, as far as its thumb has the stick there
+            float room = box.height * 0.5f / Var.worldScale - 0.03f;
+            float here = Vector3.Dot(InHand(hold, h, tracked) - box.corner, box.up) / Var.worldScale - box.height * 0.5f / Var.worldScale;
+            float best = ConsoleModel.StickUp - HandSkeleton.StickAlong(h, ConsoleModel.StickInset, ConsoleModel.StickPivot + ConsoleModel.StickTop);
+            hold.along = Mathf.Clamp(Mathf.Clamp(here, best - ThumbOut, best + ThumbIn), -room, room);
+        }
+
+        // ---- For the log ----
+
+        // How a hand is turned from square to its side of the console as that is now, and how far off it's drawn from that
+        string Angles(VRHand h, HandContact.SolidBox box, bool drawn = true)
+        {
+            Vector3 local;
+            Quaternion glove;
+            bool right;
+            if (!HandSkeleton.TryGetGlove(h, out local, out glove, out right)) return "";
+            Quaternion real = HandSkeleton.Tracked(h).rotation * glove;
+            Vector3 a = HandGrasp.Angles(Quaternion.Inverse(menu.rotation * SquareTo(h, box, right)) * real);
+            string s = string.Format(System.Globalization.CultureInfo.InvariantCulture, "; {3} hand pitched {0:0}, turned {1:0}, rolled {2:0}", a.x, a.y, a.z, h);
+            return drawn ? s + ", drawn " + Mathf.RoundToInt(Quaternion.Angle(menu.rotation * holds[(int)h].handTurn, real)) + " degrees off" : s;
+        }
+
+        // How it's held once that has settled
+        float settledFor;
+
+        void LogHeld()
+        {
+            if (!console) return;
+            float before = settledFor;
+            settledFor += Time.unscaledDeltaTime;
+            HandContact.SolidBox box;
+            if (before >= 1f || settledFor < 1f || !boxOf(out box)) return;
+            Transform space = Var.VRParent.transform;
+            Vector3 normal = space.InverseTransformDirection(menu.up);
+            string s = "Console held: it leans " + Mathf.RoundToInt(Vector3.Angle(normal, Vector3.up)) + " degrees, faces "
+                + Mathf.RoundToInt(Mathf.DeltaAngle(ConsolePose.Yaw(space.InverseTransformDirection(Var.VRCamera.transform.forward), space.InverseTransformDirection(Var.VRCamera.transform.up)),
+                    ConsolePose.Heading(Quaternion.Inverse(space.rotation) * menu.rotation))) + " to the side";
+            for (int h = 0; h < 2; h++) if (holds[h].on) s += Angles((VRHand)h, box);
+            if (holds[0].on && holds[1].on)
+                s += string.Format(System.Globalization.CultureInfo.InvariantCulture, "; hands {0:0.0} cm apart, its sides {1:0.0}",
+                    (InHand(holds[1], VRHand.Right, HandSkeleton.Tracked(VRHand.Right)) - InHand(holds[0], VRHand.Left, HandSkeleton.Tracked(VRHand.Left))).magnitude / Var.worldScale * 100f,
+                    (Point(holds[1], box) - Point(holds[0], box)).magnitude / Var.worldScale * 100f);
+            Plugin.LoggerInstance.LogInfo(s);
+        }
+
+        // Lays a holding hand's thumb on its stick: where the stick's top is and which way that faces (world)
+        public static void Thumb(VRHand hand, Vector3 top, Vector3 up)
+        {
+            Vector3 point, at, outward;
+            Quaternion rotation;
+            float settled;
+            WorldMenu menu;
+            if (!TryGetHand(hand, out point, out at, out rotation, out settled, out outward, out menu)) return;
+            Quaternion back = Quaternion.Inverse(rotation);
+            HandSkeleton.LayThumb(hand, at + back * (top - point) / Var.worldScale, back * up);
         }
 
         // A part of the drawn hand in front of the menu whose real one is past its front counts as just past it: one finger
@@ -298,6 +502,10 @@ namespace DFUVR
             return tracked.TransformPoint(local + turn * hold.at);
         }
 
+        // Two hands further apart than the console is wide are drawn this far out from its sides (the player's metres)
+        const float MostSpread = 0.012f;
+        float spread;
+
         // Puts the menu where the hands have it. changed: a hand has just taken it or let go.
         void Carry(bool changed)
         {
@@ -314,7 +522,7 @@ namespace DFUVR
                 Hold hold = holds[h];
                 if (!hold.on) continue;
                 Transform tracked = HandSkeleton.Tracked((VRHand)h);
-                if (changed) hold.menuTurn = Quaternion.Inverse(tracked.rotation) * menu.rotation;
+                if (changed) hold.menuTurn = Quaternion.Inverse(tracked.rotation) * (console ? stands : menu.rotation);
                 Vector3 ownPoint = toMenu * (Point(hold, box) - menu.position), point = InHand(hold, (VRHand)h, tracked);
                 Quaternion byHand = tracked.rotation * hold.menuTurn;
                 own += ownPoint;
@@ -332,6 +540,8 @@ namespace DFUVR
                 Quaternion swing = Quaternion.FromToRotation(rotation * ownLine, line);
                 rotation = Quaternion.Slerp(Quaternion.identity, swing, apart / NearHands - 1f) * rotation;
             }
+            float wide = count == 2 && console ? Mathf.Clamp((line.magnitude - ownLine.magnitude) * 0.5f / Var.worldScale, 0f, MostSpread) : 0f;
+            spread = Mathf.MoveTowards(spread, wide, 0.08f * Time.unscaledDeltaTime);
 
             if (changed)
             {
@@ -364,8 +574,9 @@ namespace DFUVR
             point = Point(hold, box);
             at = hold.at;
             rotation = grip.menu.rotation * hold.handTurn;
-            settled = Settled(hold.since);
+            settled = grip.Settled(hold.since);
             outward = Outward(hold.side, box);
+            point += outward * grip.spread * Var.worldScale;
             menu = grip.menu.GetComponent<WorldMenu>();
             return true;
         }
@@ -376,14 +587,12 @@ namespace DFUVR
 
         // TEMPORARY: switched on the settings window's Debug page, to compare (not saved)
         public static bool Smoothing = true;
-        public static string SmoothingName { get { return "Panel Smoothing: " + (Smoothing ? "On" : "Off"); } }
-        public static void ToggleSmoothing() { Smoothing = !Smoothing; }
 
         // Takes a hand's trembling out of where it holds a menu, like the laser's (SPC.SmoothAim): a low pass on the
         // place and on the rotation (1-euro filters), each opening up as that one moves on purpose, so a menu held
         // still is still and one that's moved stays within a few millimetres of the hand. In the player's own space,
-        // so walking and turning don't count as moving it.
-        class Steady
+        // so walking and turning don't count as moving it. (The potion maker's pot has one too)
+        internal class Steady
         {
             const float Still = 0.9f;                      // Hz, held still
             const float PerMetre = 40f, PerDegree = 0.35f; // Hz more per metre and degree a second

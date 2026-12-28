@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.SpatialTracking;
 using UnityEngine.UI;
 
@@ -6,7 +6,7 @@ namespace DFUVR
 {
     // Laser pointer for both hands. VRUIInput decides which hand is active on DFU windows
     // (the last one whose trigger was pressed); the quick menu and VR settings window always use the dominant hand.
-    // Only the active laser is drawn: a soft beam that ends at what it hits, with a dot there.
+    // Only the active laser is drawn, while it's out (MenuLaser): a soft beam that ends at what it hits, with a dot there.
     // DFU windows get their input from VRUIInput/UIInputPatches; this class handles the uGUI
     // objects (first-start setup menu) through their colliders.
     public class SPC : MonoBehaviour
@@ -280,11 +280,13 @@ namespace DFUVR
             VRHand hand = quickMenu || keyboard ? VRControls.Dominant : VRUIInput.ActiveHand;
             Transform pointer = aims[(int)hand] != null ? aims[(int)hand] : tips[(int)hand];
 
-            bool carrying = PanelGrip.Holding(hand);   // a hand carrying a menu has no laser
+            // A hand carrying a menu, or with its fist, fingertip or open hand on the automap's hologram, has no laser, nor has
+            // one whose trigger hasn't brought it out
+            bool carrying = PanelGrip.Holding(hand) || AutomapVR.HandOn(hand) || AutomapVR.FingerIn(hand) || PanelStandIn.HandOn(hand) || !MenuLaser.Out(hand);
 
             // Press edges only, so held buttons don't repeat every frame
-            bool clicked = VRControls.TriggerDown(hand) || VRControls.Down(VRAction.MenuSelect);
-            bool pressed = VRControls.TriggerHeld(hand);
+            bool clicked = MenuLaser.PressDown(hand);
+            bool pressed = MenuLaser.Held(hand);
 
             Vector3 origin = pointer.position;
             Vector3 direction = pointer.forward;
@@ -328,6 +330,7 @@ namespace DFUVR
             if (visible)
                 PokeUGUIButtons();
             drawn = visible && !poking && !carrying;
+            if (drawn && hit) MenuLaser.OnMenu();
             lineRenderer.enabled = drawn;
             if (!drawn)
             {

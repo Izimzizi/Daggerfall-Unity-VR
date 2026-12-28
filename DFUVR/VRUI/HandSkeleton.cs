@@ -7,7 +7,8 @@ namespace DFUVR
 {
     // The player's hand: a low-poly hand in one of its premade poses (HandModel), placed on the wrist SteamVR
     // tracks for the controller. The pose follows the controller's buttons, not finger tracking:
-    //   carrying a menu by its edge (PanelGrip)    hold, closed round it (HandGrasp), until it lets go
+    //   carrying a menu by its edge (PanelGrip)    hold, closed round it (HandGrasp), until it lets go; its thumb goes
+    //                                              along with the stick of the automap's console
     //   holding a weapon                          grab
     //   grip held, index finger off the trigger    point
     //   grip held, thumb off the controller        thumbs up
@@ -166,6 +167,13 @@ namespace DFUVR
             return true;
         }
 
+        // What the hand model is like in one of its poses, whatever it shows now (its own space, TryGetGlove). Null without it
+        public static HandShape ShapeOf(VRHand hand, string pose)
+        {
+            HandSkeleton skeleton = instances[(int)hand];
+            return skeleton != null && skeleton.model != null ? skeleton.model.shapes[skeleton.model.Pose(pose)] : null;
+        }
+
         // Where the hand model is relative to its controller, whatever the pose, and whether it's a right hand. False
         // (and at the controller) without the hand model or SteamVR's wrist.
         public static bool TryGetGlove(VRHand hand, out Vector3 position, out Quaternion rotation, out bool right)
@@ -185,11 +193,34 @@ namespace DFUVR
 
         // Shapes the hand's pose for carrying a menu to one this thick (the player's metres). hand: its rotation from
         // square to the side it holds, brought within what it can hold; at: where the menu's edge is in the model.
-        public static void CloseRound(VRHand which, ref Quaternion hand, float thickness, out Vector3 at)
+        // console: it's the automap's
+        public static void CloseRound(VRHand which, ref Quaternion hand, float thickness, out Vector3 at, bool console = false)
         {
             at = Vector3.zero;
             HandSkeleton skeleton = instances[(int)which];
-            if (skeleton != null && skeleton.model != null) skeleton.model.CloseRound(ref hand, thickness, out at);
+            if (skeleton == null || skeleton.model == null) return;
+            skeleton.model.CloseRound(ref hand, thickness, out at, console);
+            skeleton.thumbOn = Vector3.zero;
+        }
+
+        // After CloseRound, for the automap's console: how far along its side from the hand's middle a thumbstick is when
+        // the thumb reaches it, and the thumb laid on it (the model's space; up: out of the stick's top)
+        Vector3 thumbOn, thumbUp;
+        public static float StickAlong(VRHand which, float inset, float height)
+        {
+            HandSkeleton skeleton = instances[(int)which];
+            return skeleton != null && skeleton.model != null ? skeleton.model.StickAlong(inset, height) : 0f;
+        }
+
+        public static void LayThumb(VRHand which, Vector3 on, Vector3 up)
+        {
+            HandSkeleton skeleton = instances[(int)which];
+            if (skeleton == null || skeleton.model == null) return;
+            // Only when the stick has moved
+            if ((on - skeleton.thumbOn).magnitude < 0.0001f && (up - skeleton.thumbUp).magnitude < 0.005f) return;
+            skeleton.thumbOn = on;
+            skeleton.thumbUp = up;
+            skeleton.model.LayThumb(on, up);
         }
 
         // The tracked controller, and what the hand is drawn under (moved from it by HandContact)
@@ -288,9 +319,12 @@ namespace DFUVR
                 return "fist";
             if (HeldWeapons.HoldingShown(hand))
                 return "grab";
+            // An ingredient, the ladle or a ring of the potion maker's
+            if (PotionCauldron.HandOn(hand))
+                return PotionCauldron.PoseOf(hand);
             // Near the keyboard the hand points on its own (WorldMenu.AutoPoint); last frame's fingertip
             if (!VRControls.Grip(hand))
-                return valid && WorldMenu.AutoPointing(hand, indexTipWorld) ? "point" : "open";
+                return valid && (WorldMenu.AutoPointing(hand, indexTipWorld) || PanelStandIn.AutoPoints(hand, indexTipWorld)) ? "point" : "open";
             if (!VRControls.IndexOnTrigger(hand))
                 return "point";
             if (!VRControls.ThumbResting(hand))
@@ -373,15 +407,17 @@ namespace DFUVR
             Races.Breton, Races.Redguard, Races.Nord, Races.DarkElf, Races.HighElf, Races.WoodElf, Races.Khajiit, Races.Argonian, Races.Vampire,
         };
 
-        public static void NextSkinPreview()
+        public static void StepSkinPreview(int step)
         {
-            int at = SkinPreview.HasValue ? System.Array.IndexOf(SkinRaces, SkinPreview.Value) : -1;
-            SkinPreview = at + 1 < SkinRaces.Length ? SkinRaces[at + 1] : (Races?)null;
+            // The character's own, then each race's
+            int at = SkinPreview.HasValue ? System.Array.IndexOf(SkinRaces, SkinPreview.Value) + 1 : 0;
+            at = VRSettingsWindow.Cycle(at, step, SkinRaces.Length + 1);
+            SkinPreview = at > 0 ? SkinRaces[at - 1] : (Races?)null;
         }
 
         public static string SkinLabel
         {
-            get { return SkinPreview.HasValue ? "Skin: " + SkinPreview.Value : "Skin: Character (" + SkinRace() + ")"; }
+            get { return SkinPreview.HasValue ? SkinPreview.Value.ToString() : "Own (" + SkinRace() + ")"; }
         }
 
         static Races SkinRace()

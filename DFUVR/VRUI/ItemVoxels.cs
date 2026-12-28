@@ -106,6 +106,8 @@ namespace DFUVR
         // The ItemListScrollers' slots: their buttons cover their whole cell, the slot picture's bevelled
         // frame included (the accessory slots' buttons sit inside theirs)
         public readonly HashSet<Button> ListButtons = new HashSet<Button>();
+        // How far an item picture stands out from the panel's face (metres): its slot's surface
+        public System.Func<Panel, float> Lift;
 
         public ItemVoxels(Transform root)
         {
@@ -228,7 +230,7 @@ namespace DFUVR
             float size = Mathf.Max(Mathf.Abs(width), Mathf.Abs(height));
             float pixel = Mathf.Abs(width) / texture.width;
             float depth = Mathf.Clamp(pixel * DepthPixels, MinDepth, MaxDepth);
-            Vector3 centre = new Vector3((topLeft.x + bottomRight.x) / 2f, (topLeft.y + bottomRight.y) / 2f, topLeft.z);
+            Vector3 centre = new Vector3((topLeft.x + bottomRight.x) / 2f, (topLeft.y + bottomRight.y) / 2f, topLeft.z - (Lift != null ? Lift(picture) : 0f));
 
             // Pointed at: the laser's or fingertip's cursor is on its slot
             Rect slot = picture.Parent is Button ? picture.Parent.Rectangle : r;

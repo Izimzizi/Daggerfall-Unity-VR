@@ -155,10 +155,20 @@ namespace DFUVR
             PlaceInFront(transform, head, DefaultDistance);
         }
 
+        bool mapShown;
+
         void Update()
         {
             bool uiOpen = Var.isCalibrated && VRUIInput.IsUIOpen() && panelCollider != null && !VRSettingsWindow.Welcoming;
             HideWeaponWhile((uiOpen || VRSettingsWindow.Blocking) && Var.VRCamera != null);
+            // The automap's console and hologram stand for its window (AutomapConsole); a dialog over it comes up in front
+            if (uiOpen) AutomapConsole.Ensure();
+            // So does the spell maker's altar
+            if (uiOpen) PanelStandIn.Ensure();
+            bool map = uiOpen && (AutomapVR.ReplacesPanel || PanelStandIn.There);
+            if (uiOpen && !map && mapShown && Head() != null) PlaceInFront(transform, Head(), DefaultDistance);
+            mapShown = map;
+            uiOpen &= !map;
             if (uiOpen) Show();
             else Hide();
             if (uiOpen) grip.Update();
@@ -177,6 +187,7 @@ namespace DFUVR
                 shown = true;
                 hiddenScale = transform.localScale;
             }
+            if (panelCollider != null) panelCollider.enabled = true;
             SetPanelVisible(true);
             UseTransparentMaterial(true);
             ClearBlackBackground();
@@ -203,6 +214,8 @@ namespace DFUVR
             // Nothing needs to see the parked panel (the wrist HUD reads the texture itself). Only the
             // renderer goes: the UserInterfaceRenderTarget on this object keeps DFU drawing the texture.
             SetPanelVisible(false);
+            // It waits at the player's feet, where spells and arrows would go off on it and DFU's rays would hit it
+            if (panelCollider != null) panelCollider.enabled = false;
             if (!shown) return;
             shown = false;
             transform.localScale = hiddenScale;
@@ -249,7 +262,9 @@ namespace DFUVR
         // (the pause menu's box, the spellbook's page): their bounds, relative to the native panel.
         static Rect ContentOf(Panel native, Rect nativeRect)
         {
-            Rect whole = new Rect(0, 0, 1, 1);
+            Rect whole = new Rect(0, 0, 1, 1), part;
+            if (Panel3D.TryGetContent(VRUIInput.TrackedUI.UserInterfaceManager.TopWindow as UserInterfaceWindow, out part))
+                return new Rect(part.x, 1f - part.yMax, part.width, part.height);
             if (native.BackgroundTexture != null || native.BackgroundColor.a > 0.01f)
                 return whole;
             bool any = false;

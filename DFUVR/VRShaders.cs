@@ -120,6 +120,19 @@ namespace DFUVR
         // The 3D menus' raised parts use it so nothing behind them shows through; null without the bundle.
         public static Shader SolidUI { get { Load(); return solidUI; } }
 
+        // The automaps' hologram (AutomapHologram): its models and markers, the town's ground, its beams of light; the
+        // light it stands in, its globe's glass and the stone of the console that makes it (AutomapConsole). Null without the bundle, and the
+        // maps stay flat then
+        static Shader hologram, hologramGround, hologramGlow, hologramBeam, hologramShell, consoleStone, chalk;
+        public static Shader Hologram { get { Load(); return hologram; } }
+        public static Shader HologramGround { get { Load(); return hologramGround; } }
+        public static Shader HologramGlow { get { Load(); return hologramGlow; } }
+        public static Shader HologramBeam { get { Load(); return hologramBeam; } }
+        public static Shader HologramShell { get { Load(); return hologramShell; } }
+        public static Shader ConsoleStone { get { Load(); return consoleStone; } }
+        // What's written in chalk (ChalkSheet)
+        public static Shader Chalk { get { Load(); return chalk; } }
+
         // A material with it (renderQueue as given), or with fallback when it's missing
         public static Material SolidMaterial(string name, int queue, float cutoff, string fallback)
         {
@@ -181,10 +194,18 @@ namespace DFUVR
                 {
                     if (s.name == "DFUVR/UIDepth" && s.isSupported) uiDepth = s;
                     if (s.name == "DFUVR/SolidUI" && s.isSupported) solidUI = s;
+                    if (s.name == "DFUVR/Hologram" && s.isSupported) hologram = s;
+                    if (s.name == "DFUVR/HologramGround" && s.isSupported) hologramGround = s;
+                    if (s.name == "DFUVR/HologramBeam" && s.isSupported) hologramBeam = s;
+                    if (s.name == "DFUVR/HologramShell" && s.isSupported) hologramShell = s;
+                    if (s.name == "DFUVR/ConsoleStone" && s.isSupported) consoleStone = s;
+                    if (s.name == "DFUVR/Chalk" && s.isSupported) chalk = s;
+                    if (s.name == "DFUVR/HologramGlow" && s.isSupported) hologramGlow = s;
                 }
                 Plugin.LoggerInstance.LogInfo("Sprite shaders loaded: " + toVR.Count + " of " + Names.Length
                     + (uiDepth != null ? ", menu depth shader too" : ", no menu depth shader (the laser shows through menus)")
-                    + (solidUI != null ? ", solid menu shader too" : ", no solid menu shader (menus' raised parts may show through)"));
+                    + (solidUI != null ? ", solid menu shader too" : ", no solid menu shader (menus' raised parts may show through)")
+                    + (hologram != null ? ", hologram shaders too" : ", no hologram shaders (the automaps stay flat)"));
             }
             catch (System.Exception e)
             {

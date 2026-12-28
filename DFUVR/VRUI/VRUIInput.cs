@@ -1,4 +1,4 @@
-﻿using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 using System.Reflection;
 using HarmonyLib;
@@ -43,7 +43,7 @@ namespace DFUVR
         // grabbing and holding use Pointers, which follow the controller exactly
         public static readonly Transform[] Aims = new Transform[2];
 
-        // Hand that drives DFU windows: the last one whose trigger was pressed while a window was open
+        // Hand that drives DFU windows: the one the laser is out in (MenuLaser), or the last one it was out in
         public static VRHand ActiveHand { get { return activeHandChosen ? activeHand : VRControls.Dominant; } }
         static VRHand activeHand;
         static bool activeHandChosen;
@@ -143,8 +143,8 @@ namespace DFUVR
         const float DoubleTapTime = 0.6f;
         const float DoubleTapDistance = 0.025f;
 
-        // Scroll bar thumbs: with 3D menus a thumb stands Surface3D.ButtonHeight out of the panel and doesn't
-        // sink, so a fingertip takes it as it touches its top (ThumbTouchDepth into it) rather than at the face,
+        // Scroll bar thumbs: with 3D menus a thumb stands Panel3D.ThumbHeight out of the panel on its raised
+        // track (Surface3D.ButtonHeight) and neither sinks, so a fingertip takes it as it touches its top (ThumbTouchDepth into it) rather than at the face,
         // and lets go PokeRelease back out of that. Any press on a scroll bar (finger or laser) ticks the
         // controller each time the bar's ScrollIndex changes.
         const float ThumbTouchDepth = 0.0015f;
@@ -171,9 +171,17 @@ namespace DFUVR
             ScrollTick = 0;
             tapNow = false;
 
-            // Pulling the other hand's trigger hands the laser over (not in the middle of a drag)
+            // The laser comes out in the hand whose trigger is pulled (MenuLaser). While it's always there, pulling the
+            // other hand's trigger hands it over (not in the middle of a drag)
+            ButtonPressEffect.Tick();
+            VRHand? laserIn = MenuLaser.OutIn;
             VRHand other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
-            if (!wasButton && Pointers[(int)other] != null && VRControls.TriggerDown(other) && !PanelGrip.Holding(other) && IsUIOpen())
+            if (laserIn.HasValue)
+            {
+                activeHand = laserIn.Value;
+                activeHandChosen = true;
+            }
+            else if (MenuLaser.Always && !wasButton && Pointers[(int)other] != null && VRControls.TriggerDown(other) && !PanelGrip.Holding(other) && IsUIOpen())
             {
                 activeHand = other;
                 activeHandChosen = true;
@@ -181,21 +189,67 @@ namespace DFUVR
 
             bool wasPoking = PokeActive;
             PokeActive = false;
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
-            bool panelUsable = col != null && col.enabled && col.gameObject.activeInHierarchy;
+            Collider col = PanelIfUsable();
+            bool panelUsable = col != null;
+            // The automap's console and hologram are there in the panel's place. The hand that carries the console points at
+            // nothing, so the other one's laser has the map (and so with the altar's book)
+            bool map = AutomapVR.ReplacesPanel;
+            other = ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
+            if ((map || PanelStandIn.There) && PanelGrip.Holding(ActiveHand) && !PanelGrip.Holding(other))
+            {
+                activeHand = other;
+                activeHandChosen = true;
+            }
+
+            // Hands that take hold of the automap's hologram, before they could poke or click
+            AutomapVR.PollHands();
 
             if (panelUsable)
                 UpdatePoke(col, wasPoking);
             else
                 ResetPoke();
+            if (PokeActive) MenuLaser.AtFinger(PokeHand);
 
-            bool carrying = PanelGrip.Holding(ActiveHand);   // a hand carrying a menu has no laser
-            if (!PokeActive && panelUsable && Aim != null && !carrying)
+            // A hand carrying a menu, or with a fistful of the automap's hologram, a dial of the altar's or an ingredient, has no
+            // laser
+            bool carrying = PanelGrip.Holding(ActiveHand) || AutomapVR.HandOn(ActiveHand) || PanelStandIn.HandOn(ActiveHand) || !MenuLaser.Out(ActiveHand);
+            // (away, the scroll stick still scrolls what a hand points at: it's looked for only meanwhile)
+            bool scrolls = carrying && MenuLaser.Scrolls;
+            if (!PokeActive && panelUsable && (!carrying || scrolls))
             {
                 Vector3 point, normal;
-                if (LaserHit(col, Aim, out point, out normal))
+                for (int i = 0; i < (scrolls ? 2 : 1) && !Active; i++)
                 {
+                    VRHand hand = i == 0 ? ActiveHand : ActiveHand == VRHand.Left ? VRHand.Right : VRHand.Left;
+                    Transform aim = i == 0 && !scrolls ? Aim : AimOf(hand);
+                    if (aim == null || scrolls && PanelGrip.Holding(hand) || !LaserHit(col, aim, out point, out normal)) continue;
                     Cursor = ToCursor(HitToUV(point));
+                    HitPoint = point;
+                    HitNormal = normal;
+                    Active = true;
+                }
+            }
+            PanelStandIn.NoLaser();
+            if (PanelStandIn.There && Aim != null && !carrying)
+            {
+                Vector3 point, normal;
+                if (PanelStandIn.PointAt(Aim, out point, out normal))
+                {
+                    // Nothing of DFU's window is under the pointer: what stands there presses its buttons itself
+                    Cursor = new Vector2(-5000f, -5000f);
+                    HitPoint = point;
+                    HitNormal = normal;
+                    Active = true;
+                }
+            }
+            AutomapConsole.NoLaser();
+            if (map && Aim != null && !carrying && !AutomapVR.FingerIn(ActiveHand))
+            {
+                Vector3 point, normal;
+                Vector2 cursor;
+                if (AutomapConsole.PointAt(Aim, out point, out normal, out cursor))
+                {
+                    Cursor = cursor;
                     HitPoint = point;
                     HitNormal = normal;
                     Active = true;
@@ -203,13 +257,15 @@ namespace DFUVR
             }
 
             bool pokeButton = PokeActive && ((pokePressed && !pokeHeldBack) || tapNow);
-            bool pressed = pokeButton || (VRControls.TriggerHeld(ActiveHand) && !carrying) || VRControls.Get(VRAction.MenuSelect);
-            bool pressed1 = VRControls.Get(VRAction.MenuInfo);
+            // (with a fingertip over the panel the select and info buttons work without the laser)
+            bool pressed = pokeButton || (MenuLaser.Held(ActiveHand) && !carrying) || (PokeActive ? VRControls.Get(VRAction.MenuSelect) : MenuLaser.PressHeld(ActiveHand));
+            bool pressed1 = PokeActive ? VRControls.Get(VRAction.MenuInfo) : MenuLaser.InfoHeld(ActiveHand);
 
             // A press only starts while pointing at the panel, but a held press
             // survives sliding off it so drags (scrollbars, sliders) end cleanly.
             Button = pressed && (Active || wasButton);
             ButtonDown = Button && !wasButton;
+            if (ButtonDown) Panel3D.Refused(Cursor, PokeActive ? PokeHand : ActiveHand);
             ButtonUp = !Button && wasButton;
             Button1 = pressed1 && (Active || wasButton1);
             Button1Down = Button1 && !wasButton1;
@@ -226,7 +282,8 @@ namespace DFUVR
                 lastPokeClickPoint = pressPoint;
             }
 
-            if (Active)
+            // (on the map the sticks move it, AutomapConsole)
+            if (Active && !map)
             {
                 Vector2 stick = VRControls.MenuScroll;
                 if (Mathf.Abs(stick.y) > ScrollDeadzone)
@@ -257,6 +314,8 @@ namespace DFUVR
         static VerticalScrollBar heldArrowBar;
         static int heldArrowDirection;
         static float arrowRepeatAt;
+        // How often the button held now has clicked again
+        internal static int HeldRepeats { get; private set; }
         static MethodInfo triggerMouseClick;
         static bool triggerLooked;
 
@@ -264,20 +323,24 @@ namespace DFUVR
         {
             if (ButtonDown)
             {
-                heldArrow = TouchScroll.ScrollArrowAt(Cursor, out heldArrowBar, out heldArrowDirection);
+                // (the mod's own keys that go on are Panel3D's: an effect's numbers in the spell maker)
+                heldArrow = TouchScroll.ScrollArrowAt(Cursor, out heldArrowBar, out heldArrowDirection) ?? Panel3D.RepeatingKeyAt(Cursor);
+                HeldRepeats = 0;
                 arrowRepeatAt = Time.unscaledTime + ArrowRepeatDelay;
             }
             if (!Button || heldArrow == null || !heldArrow.Enabled || !heldArrow.Rectangle.Contains(Cursor))
             {
                 heldArrow = null;
+                HeldRepeats = 0;
                 return;
             }
             if (Time.unscaledTime < arrowRepeatAt) return;
             arrowRepeatAt = Time.unscaledTime + ArrowRepeatInterval;
+            HeldRepeats++;
             // The arrow's own click: some step the bar, the list pickers' move the selection
             if (ClickArrow(heldArrow))
                 VRControls.Haptic(activeHand, 0.01f, 0.25f);
-            else
+            else if (heldArrowBar != null)
                 heldArrowBar.ScrollIndex += heldArrowDirection;
         }
 
@@ -301,34 +364,47 @@ namespace DFUVR
         }
 
         // Where a laser meets the shown part of the panel. With 3D menus the window's surface stands in front of
-        // the panel: aim at it there, so the dot and the click are where the surface is seen
         // the panel: aim at it there (the plate, or a raised platform's top), so the dot and the click are where the
-        // surface is seen
+        // surface is seen. That's worked out from the face's plane, not where the ray meets the panel's collider: a
+        // ray at a slant onto the plate's edge meets the plate inside the window but the face beyond the panel, and
+        // went through
         static bool LaserHit(Collider col, Transform pointer, out Vector3 point, out Vector3 normal)
         {
             point = Vector3.zero;
             normal = Vector3.zero;
-            RaycastHit hit;
             Ray ray = new Ray(pointer.position, pointer.forward);
-            if (!col.Raycast(ray, out hit, RaycastDistance))
-                return false;
-            point = hit.point;
-            normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
             float lift = Panel3D.SurfaceLift;
-            if (lift > 0f)
+            Transform panel = col.transform;
+            Vector3 front = -panel.forward;
+            Vector3 face = panel.TransformPoint(new Vector3(panelBounds.center.x, panelBounds.center.y, panelBounds.min.z));
+            if (lift > 0f && Vector3.Dot(ray.origin - face, front) > 0f && Vector3.Dot(ray.direction, front) < 0f)
             {
-                // The plate first, then the height of what's seen there (a second pass settles a platform's edge)
+                normal = front;
+                // The plate first, then the height of what's seen there (a second pass settles a platform's edge, a few
+                // more the quest log's rolls)
                 float height = lift * Var.worldScale;
-                for (int i = 0; i < 3; i++)
+                bool met = false;
+                for (int i = 0; i < 6; i++)
                 {
                     float distance;
-                    if (!new Plane(normal, hit.point + normal * height).Raycast(ray, out distance)) break;
+                    if (!new Plane(normal, face + normal * height).Raycast(ray, out distance) || distance > RaycastDistance) break;
                     point = ray.GetPoint(distance);
+                    met = true;
                     float seen = Panel3D.LaserSurfaceAt(point);
                     if (Mathf.Abs(seen - height) < 0.0001f) break;
                     height = seen;
                 }
+                // Not clamped to the board: a point past its edge is off the window, and so is one past the quest
+                // log's torn paper
+                if (!met || !InContent(UnclampedUV(point), 0f) || Panel3D.OffScroll(point)) return false;
+                normal = Panel3D.LaserNormalAt(point, normal);
+                return true;
             }
+            RaycastHit hit;
+            if (!col.Raycast(ray, out hit, RaycastDistance))
+                return false;
+            point = hit.point;
+            normal = Vector3.Dot(hit.normal, ray.direction) < 0f ? hit.normal : -hit.normal;
             return InContent(HitToUV(point), 0f);
         }
 
@@ -336,7 +412,7 @@ namespace DFUVR
         internal static bool TryLaser(VRHand hand, out Vector2 cursor)
         {
             cursor = Vector2.zero;
-            if (PanelGrip.Holding(hand)) return false;   // a hand carrying a menu has no laser
+            if (PanelGrip.Holding(hand) || !MenuLaser.Gripping) return false;   // a hand carrying a menu has no laser
             Collider col = PanelIfUsable();
             Transform pointer = AimOf(hand);
             Vector3 point, normal;
@@ -372,12 +448,13 @@ namespace DFUVR
             return true;
         }
 
-        // Grip held, and not to carry a menu
-        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand); }
+        // Grip held, and not to carry a menu or the automap's hologram
+        internal static bool Pointing(VRHand hand) { return VRControls.Grip(hand) && !PanelGrip.Holding(hand) && !AutomapVR.HandOn(hand) && !PanelStandIn.HandOn(hand); }
 
+        // The panel while it shows a window (null while the automap's hologram or the spell maker's altar is there instead)
         static Collider PanelIfUsable()
         {
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
+            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming && !AutomapVR.ReplacesPanel && !PanelStandIn.There ? GetPanelCollider() : null;
             return col != null && col.enabled && col.gameObject.activeInHierarchy ? col : null;
         }
 
@@ -537,10 +614,17 @@ namespace DFUVR
 
             Vector2 cursor = ToCursor(new Vector2(Mathf.Clamp01(bestUV.x), Mathf.Clamp01(bestUV.y)));
             float thumbHere = ThumbSurface(cursor);
-            float surface = pokePressed ? pokeSurface : thumbHere;
+            // The inventory's item slots, raised or sunken, are pressed at their surface, the cursor held still for
+            // the click
+            float slotHere = thumbHere > 0f ? 0f : Mathf.Max(0f, Panel3D.SlotSurfaceAt(cursor) - ThumbTouchDepth);
+            // A list's rows (the talk window's topics and conversation, a save list) are pressed as the finger
+            // touches the stone they're drawn on, not pushed through it to the face; the cursor held still too
+            if (!pokePressed && thumbHere <= 0f && slotHere <= 0f && Panel3D.SurfaceLift > 0f && TouchScroll.ListAt(cursor))
+                slotHere = Mathf.Max(0f, Panel3D.SurfaceAt(bestPoint) / Var.worldScale - ThumbTouchDepth);
+            float surface = pokePressed ? pokeSurface : thumbHere > 0f ? thumbHere : slotHere;
             bool raised = Panel3D.SurfaceAt(bestPoint) > 0f;
             // A slide goes on while the finger stays near the surface: up to a key's top and a little more
-            if (bestDepth > Surface3D.ButtonHeight + PokeRelease)
+            if (bestDepth > Panel3D.ThumbHeight + PokeRelease)
             {
                 pokeLifted = false;
                 // Out in front: what's on top now is the window this finger works on
@@ -575,7 +659,7 @@ namespace DFUVR
                 pressCursor = cursor;
                 pressPoint = bestPoint;
                 // A thumb follows the finger at once; elsewhere the cursor holds still for the click
-                cursorFrozen = surface <= 0f;
+                cursorFrozen = surface <= 0f || slotHere > 0f;
                 VRControls.Haptic(best, 0.02f, 0.5f);
                 coasting = false;
                 pokeHeldBack = TouchScroll.TryFind(cursor, out scrollStep);
@@ -649,8 +733,13 @@ namespace DFUVR
         static float ThumbSurface(Vector2 cursor)
         {
             if (Panel3D.SurfaceLift <= 0f) return 0f;
+            // A pause menu slider's trough: pressed as the finger touches its floor, and the bar follows it (Panel3D.Pause)
+            float trough = Panel3D.TrackSurfaceAt(cursor);
+            if (trough > 0f) return Mathf.Max(0f, trough - ThumbTouchDepth);
             bool onThumb;
-            return TouchScroll.ScrollBarAt(cursor, out onThumb) != null && onThumb ? Mathf.Max(0f, Surface3D.ButtonHeight - ThumbTouchDepth) : 0f;
+            if (TouchScroll.ScrollBarAt(cursor, out onThumb) == null) return 0f;
+            // The thumb's top, or the raised track's round it
+            return Mathf.Max(0f, (onThumb ? Panel3D.ThumbHeight : Surface3D.ButtonHeight) - ThumbTouchDepth);
         }
 
         // A press that started on a DFU scroll bar ticks the controller as the bar moves (dragging the thumb)
@@ -672,6 +761,32 @@ namespace DFUVR
             {
                 pressBarIndex = index;
                 VRControls.Haptic(PokeActive ? PokeHand : ActiveHand, 0.01f, 0.15f);
+            }
+        }
+
+        // Off everything: where the pointer is for DFU while neither a laser nor a fingertip is on the panel, or the PC's
+        // mouse lying somewhere over the window would light up, and explain, whatever is there. Moved or clicked, the mouse
+        // works for a while (for testing at the desk)
+        internal static readonly Vector2 Nowhere = new Vector2(-5000f, -5000f);
+        static Vector3 mouseWas;
+        static float mouseMovedAt = -10f, mouseTurnedAt = -10f;
+        static int mouseFrame = -1;
+
+        internal static bool MouseUsed
+        {
+            get
+            {
+                if (mouseFrame != Time.frameCount)
+                {
+                    // (moved in two frames soon after each other: DFU locking or freeing the cursor makes it jump once)
+                    float now = Time.unscaledTime;
+                    bool moved = mouseFrame >= 0 && (Input.mousePosition - mouseWas).sqrMagnitude > 4f;
+                    if (moved && now - mouseTurnedAt < 0.2f || Input.GetMouseButton(0) || Input.GetMouseButton(1)) mouseMovedAt = now;
+                    if (moved) mouseTurnedAt = now;
+                    mouseFrame = Time.frameCount;
+                    mouseWas = Input.mousePosition;
+                }
+                return Time.unscaledTime - mouseMovedAt < 3f;
             }
         }
 
@@ -709,8 +824,8 @@ namespace DFUVR
         public static bool TryGetSolidFace(out Vector3 origin, out Vector3 normal)
         {
             origin = normal = Vector3.zero;
-            Collider col = Var.isCalibrated && IsUIOpen() && !VRSettingsWindow.Welcoming ? GetPanelCollider() : null;
-            if (col == null || !col.enabled || !col.gameObject.activeInHierarchy)
+            Collider col = PanelIfUsable();
+            if (col == null)
                 return false;
             Transform panel = col.transform;
             normal = -panel.forward;
@@ -729,6 +844,9 @@ namespace DFUVR
             if (!TryGetSolidFace(out origin, out normal)) return false;
             Transform panel = panelCollider.transform;
             Rect c = PanelGrab.Content;
+            // (the quest log's paper is narrower than its picture)
+            Vector4 inset = Panel3D.SolidInset;
+            c = Rect.MinMaxRect(c.xMin + inset.x * c.width, c.yMin + inset.y * c.height, c.xMax - inset.z * c.width, c.yMax - inset.w * c.height);
             float z = panelBounds.min.z;
             Vector3 c00 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMin), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
             Vector3 c10 = panel.TransformPoint(new Vector3(Mathf.Lerp(panelBounds.min.x, panelBounds.max.x, c.xMax), Mathf.Lerp(panelBounds.min.y, panelBounds.max.y, c.yMin), z));
@@ -740,7 +858,7 @@ namespace DFUVR
             box.right = (c10 - c00) / box.width;
             box.up = (c01 - c00) / box.height;
             box.normal = normal;
-            box.depth = (Panel3D.On ? Surface3D.SlabDepth : 0.002f) * Var.worldScale;
+            box.depth = (Panel3D.On ? Panel3D.BackDepth : 0.002f) * Var.worldScale;
             box.rim = Panel3D.SurfaceLift * Var.worldScale;
             box.highest = Panel3D.SurfaceLift > 0f ? Surface3D.Highest * Var.worldScale : 0f;
             return true;
@@ -754,6 +872,14 @@ namespace DFUVR
             float u = Mathf.InverseLerp(panelBounds.min.x, panelBounds.max.x, local.x);
             float v = Mathf.InverseLerp(panelBounds.min.y, panelBounds.max.y, local.y);
             return new Vector2(u, v);
+        }
+
+        // HitToUV without clamping to the board
+        static Vector2 UnclampedUV(Vector3 worldPoint)
+        {
+            Vector3 local = panelCollider.transform.InverseTransformPoint(worldPoint);
+            Vector3 size = panelBounds.size;
+            return new Vector2(size.x > 0f ? (local.x - panelBounds.min.x) / size.x : 0f, size.y > 0f ? (local.y - panelBounds.min.y) / size.y : 0f);
         }
 
         // Whether a panel UV falls on the shown part of the window (PanelGrab.Content), with some slack

@@ -188,6 +188,7 @@ namespace DFUVR
                 {
                     if (!off && menus && HoldPanel((VRHand)h)) continue;
                     carrying[h] = false;
+                    if (!off && menus && TurnHand((VRHand)h)) continue;
                     turns[h] = Quaternion.RotateTowards(turns[h], Quaternion.identity, TurnBack * Time.unscaledDeltaTime);
                     if (!off && menus) SolvePanels((VRHand)h);
                     else Solve((VRHand)h, off);
@@ -340,13 +341,14 @@ namespace DFUVR
         // One of a menu's boxes, with each hand's contact with it
         class MenuBox : IPanelSurface
         {
-            public WorldMenu menu;   // null: the game panel
+            public WorldMenu menu;   // null: the game panel, or what's there in its place:
+            public bool book;        // the spell maker's (SpellAltar)
             public SolidBox box;
             public readonly PanelContact[] hands = { new PanelContact(), new PanelContact() };
 
             public float Surface(Vector3 world, bool keys)
             {
-                return menu != null ? menu.SurfaceAt(world, keys) : Panel3D.SurfaceAt(world, keys);
+                return book ? SpellAltar.SurfaceAt(world) : menu != null ? menu.SurfaceAt(world, keys) : Panel3D.SurfaceAt(world, keys);
             }
 
             public float HeightAt(float x, float y) { return Surface(box.corner + box.right * x + box.up * y, true); }
@@ -367,6 +369,12 @@ namespace DFUVR
                 parts.Add(box);
                 Show(VRUIInput.PanelCollider, null);
             }
+            if (SpellAltar.TryGetBox(out box))
+            {
+                parts.Clear();
+                parts.Add(box);
+                Show(SpellAltar.SolidKey, null, true);
+            }
             foreach (WorldMenu menu in WorldMenu.Shown())
             {
                 parts.Clear();
@@ -375,13 +383,13 @@ namespace DFUVR
             }
         }
 
-        static void Show(Object key, WorldMenu menu)
+        static void Show(Object key, WorldMenu menu, bool book = false)
         {
             List<MenuBox> boxes;
             if (!menuBoxes.TryGetValue(key, out boxes)) menuBoxes[key] = boxes = new List<MenuBox>();
             for (int i = 0; i < parts.Count; i++)
             {
-                if (i == boxes.Count) boxes.Add(new MenuBox { menu = menu });
+                if (i == boxes.Count) boxes.Add(new MenuBox { menu = menu, book = book });
                 boxes[i].box = parts[i];
                 shown.Add(boxes[i]);
             }
@@ -405,6 +413,16 @@ namespace DFUVR
 
             // From last frame's offset, back towards the tracked hand
             Vector3 offset = Vector3.MoveTowards(space.TransformVector(drawn[h]), Vector3.zero, CatchUp * scale * dt);
+            // A finger on one of the spell maker's floating cards stops there: they aren't solid to the rest of the hand. The
+            // potion maker's iron pot is
+            Vector3 front;
+            float past;
+            if (PanelStandIn.TryRest(hand, pointing, out front, out past))
+            {
+                float back = Vector3.Dot(offset, front);
+                if (back < past) offset += front * (past - back);
+                holds[h].Add(new KeyValuePair<Vector3, float>(front, past));
+            }
             // Twice round when there are several: a menu can push the hand into the one beside it
             for (int round = 0; round < 2; round++)
             {
@@ -445,6 +463,9 @@ namespace DFUVR
             }
             Draw(h, tracked, space, offset);
         }
+
+        // A hand that carries a menu closes round it anew: it's drawn there from how it's drawn now
+        public static void Retake(VRHand hand) { carrying[(int)hand] = false; }
 
         // A hand carrying a menu by its edge (PanelGrip) is drawn closed round that edge, wherever the menu is, and
         // nothing is solid to it. False when it isn't carrying one.
@@ -488,7 +509,8 @@ namespace DFUVR
             carriedAt[h] = anchors[h].position;
             carriedTurn[h] = anchors[h].rotation;
 
-            // For when it lets go: it's outside the side it holds
+            // For when it lets go: it's outside the side it holds (the automap's console isn't solid)
+            if (PanelGrip.HoldsConsole(hand)) return true;
             PanelPose pose;
             HandShape shape = ShapeOf(hand, tracked, out pose);
             pose.origin += anchors[h].position - tracked.position;
@@ -498,25 +520,52 @@ namespace DFUVR
             return true;
         }
 
+        // A hand with the potion maker's open book on it is turned and drawn nearer with that, and nothing is solid to it.
+        // False when it hasn't
+        static bool TurnHand(VRHand hand)
+        {
+            int h = (int)hand;
+            Quaternion turn;
+            Vector3 at;
+            GameObject handObject = hand == VRHand.Left ? Var.leftHand : Var.rightHand;
+            if (anchors[h] == null || handObject == null || !PanelStandIn.TryTurn(hand, out turn, out at)) return false;
+            Transform tracked = handObject.transform, space = Var.VRParent.transform;
+            blocked[h] = false;
+            hasLast[h] = false;
+            depth[h] = 0f;
+            turns[h] = turn;
+            // (from wherever something held it back before)
+            Draw(h, tracked, space, Vector3.MoveTowards(space.TransformVector(drawn[h]), tracked.TransformVector(at), 4f * CatchUp * Mathf.Max(0.01f, Var.worldScale) * Time.unscaledDeltaTime));
+            return true;
+        }
+
         static PanelPose InBox(PanelPose pose, SolidBox box)
         {
             return new PanelPose { origin = box.Axes(pose.origin - box.corner), x = box.Axes(pose.x), y = box.Axes(pose.y), z = box.Axes(pose.z) };
         }
 
         // A pointing finger over a key (or an item slot's well): it goes into the well, not held by the stone round it,
-        // and the curled fingers beside it may sink into the plate as far as it pushes the key down
+        // and the curled fingers beside it may sink into the plate as far as it pushes the key down. Over something
+        // else sunk into the stone (Panel3D.InTrough) it goes down to that.
         static void Finger(VRHand hand, MenuBox m, float scale, out float limit, out float sink)
         {
             limit = float.PositiveInfinity;
             sink = 0f;
+            if (m.book) return;   // (its pages have no wells: the finger rests on a slip and goes in with it)
             Vector3 tip;
             if (!HandSkeleton.TryGetPokePoint(hand, m.box.normal, out tip)) return;
             Vector3 at = m.box.Axes(tip - m.box.corner);
             if (at.x < 0f || at.x > m.box.width || at.y < 0f || at.y > m.box.height) return;
             Vector3 onFace = tip - m.box.normal * at.z;
-            if (m.Surface(onFace, false) > 0f) return;
+            float here = m.Surface(onFace, false);
+            if (here > 0f)
+            {
+                if (m.menu == null && Panel3D.InTrough(onFace)) limit = here;
+                return;
+            }
             limit = 0f;
-            float top = Mathf.Min(Surface3D.ButtonHeight * scale, m.box.highest);   // the quick menu's are lower
+            // The key's top at rest: higher on a game window's platform, lower on the quick menu
+            float top = Mathf.Min(m.menu == null ? Panel3D.LaserSurfaceAt(onFace) : Surface3D.ButtonHeight * scale, m.box.highest);
             sink = Mathf.Clamp(top - at.z, 0f, top);
         }
 

@@ -8,6 +8,7 @@ namespace DFUVR
     //   It bends the model's half-closed grab pose. Nothing of the model is in here: its fingers and thumb are found by
     // how its corners hang together (Create): rings of corners across the fingers at the knuckles, the two joints and
     // the tips, four corner pairs (outer and inner skin) to a ring, and across the thumb at its root, joint and tip.
+    //   On the automap's console (AutomapConsole) the thumb lies on a thumbstick instead, and goes along with it (Thumb).
     //   Everything is worked out as a right hand: fingers along -Z, thumb's side up (+Y), the palm facing +X. A left
     // hand is mirrored on the way in and out.
     public class HandGrasp
@@ -183,9 +184,11 @@ namespace DFUVR
         // The hand's vertices closed round a menu this thick (metres, like all the model's).
         //   hand: its rotation from square to the menu's edge (palm against it, thumb's side up along it, thumb in
         //   front), brought within what it can hold; at: where the edge's middle is in the hand, in the model's space
-        public Vector3[] Fit(ref Quaternion hand, float thickness, out Vector3 at)
+        //   console: the automap's console, whose sides can also lie along the fingers (OnConsole)
+        public Vector3[] Fit(ref Quaternion hand, float thickness, out Vector3 at, bool console = false)
         {
-            Quaternion turn = Within(right ? hand : Mirror(hand));
+            Quaternion turn = right ? hand : Mirror(hand);
+            turn = console ? OnConsole(turn) : Within(turn);
             hand = right ? turn : Mirror(turn);
             Quaternion back = Quaternion.Inverse(turn);
             into = back * Vector3.right;
@@ -195,6 +198,8 @@ namespace DFUVR
 
             // Out from the crease of the palm until the palm only gives a little
             edge = Crease;
+            // Along the fingers it lies on the index finger, under the thumb, not between the fingers
+            if (console) edge.y += UnderThumb * Mathf.InverseLerp(45f, 85f, Pitch(turn));
             float reach = float.NegativeInfinity;
             const int Steps = 10;
             for (int t = 0; t < palm.Count; t += 3)
@@ -228,6 +233,12 @@ namespace DFUVR
             LayThumb(moved);
 
             at = Mirror(edge, right);
+            closed = moved;
+            return Vertices(moved);
+        }
+
+        Vector3[] Vertices(Vector3[] moved)
+        {
             var vertices = new Vector3[corner.Length];
             for (int i = 0; i < vertices.Length; i++) vertices[i] = Mirror(moved[corner[i]], right);
             return vertices;
@@ -261,14 +272,74 @@ namespace DFUVR
             return Limited(q);
         }
 
-        static Quaternion Limited(Quaternion q)
+        // How far a hand's rotation from square points its fingers up along the edge (degrees; the same for both hands)
+        public static float Pitch(Quaternion q) { return Mathf.Atan2(2f * (q.y * q.z + q.w * q.x), 1f - 2f * (q.x * q.x + q.y * q.y)) * Mathf.Rad2Deg; }
+
+        // How a hand can hold the automap's console with its thumb on the stick (degrees): its fingers pointing up along the
+        // side from square to it, nearly along it at most, turned about the side, and turned in its plane
+        const float LeastPitch = 25f, MostPitch = 110f, MostTurn = 32f, MostRoll = 35f;
+        const float UnderThumb = 0.037f;
+
+        // The same, but as it lies in a hand naturally, all its fingers round it (the right hand's; the left mirrors them)
+        static readonly Vector3 leastEasy = new Vector3(45f, -15f, -28f), mostEasy = new Vector3(75f, 20f, 12f);
+
+        // The nearest to this that a hand can hold the console (the same for both hands)
+        public static Quaternion OnConsole(Quaternion q) { return Limited(q, LeastPitch, MostPitch, MostTurn, MostRoll); }
+
+        // The nearest to this that a hand holds the console naturally: the least turn from it, which taking its angles into
+        // their limits one by one isn't when it's far off
+        public static Quaternion Easy(Quaternion hand, bool right)
         {
-            float pitch = Mathf.Atan2(2f * (q.y * q.z + q.w * q.x), 1f - 2f * (q.x * q.x + q.y * q.y)) * Mathf.Rad2Deg;
+            Quaternion q = right ? hand : Mirror(hand);
+            Vector3 best = Vector3.Max(leastEasy, Vector3.Min(mostEasy, Angles(q))), room = mostEasy - leastEasy;
+            float off = Quaternion.Angle(q, Turned(best));
+            // From the best of a few places all over the limits
+            const int Places = 5;
+            for (int i = 0; i < Places * Places * Places; i++)
+            {
+                Vector3 at = leastEasy + Vector3.Scale(room, new Vector3(i % Places, i / Places % Places, i / (Places * Places))) / (Places - 1);
+                float angle = Quaternion.Angle(q, Turned(at));
+                if (angle >= off) continue;
+                off = angle;
+                best = at;
+            }
+            for (float step = 8f; step > 0.2f; )
+            {
+                Vector3 from = best;
+                for (int i = 0; i < 6; i++)
+                {
+                    Vector3 to = from;
+                    to[i / 2] = Mathf.Clamp(to[i / 2] + (i % 2 == 0 ? step : -step), leastEasy[i / 2], mostEasy[i / 2]);
+                    float angle = Quaternion.Angle(q, Turned(to));
+                    if (angle >= off - 0.01f) continue;
+                    off = angle;
+                    best = to;
+                }
+                if (best == from) step *= 0.5f;
+            }
+            q = Turned(best);
+            return right ? q : Mirror(q);
+        }
+
+        static Quaternion Limited(Quaternion q) { return Limited(q, -MaxPitch, MaxPitch, MaxTurn, MaxRoll); }
+
+        // Its pitch, turn and roll (degrees)
+        public static Vector3 Angles(Quaternion q)
+        {
             float turn = Mathf.Asin(Mathf.Clamp(2f * (q.w * q.y - q.x * q.z), -1f, 1f)) * Mathf.Rad2Deg;
             float roll = Mathf.Atan2(2f * (q.x * q.y + q.w * q.z), 1f - 2f * (q.y * q.y + q.z * q.z)) * Mathf.Rad2Deg;
-            return Quaternion.AngleAxis(Mathf.Clamp(roll, -MaxRoll, MaxRoll), Vector3.forward)
-                * Quaternion.AngleAxis(Mathf.Clamp(turn, -MaxTurn, MaxTurn), Vector3.up)
-                * Quaternion.AngleAxis(Mathf.Clamp(pitch, -MaxPitch, MaxPitch), Vector3.right);
+            return new Vector3(Pitch(q), turn, roll);
+        }
+
+        static Quaternion Limited(Quaternion q, float leastPitch, float mostPitch, float mostTurn, float mostRoll)
+        {
+            Vector3 a = Angles(q);
+            return Turned(new Vector3(Mathf.Clamp(a.x, leastPitch, mostPitch), Mathf.Clamp(a.y, -mostTurn, mostTurn), Mathf.Clamp(a.z, -mostRoll, mostRoll)));
+        }
+
+        static Quaternion Turned(Vector3 angles)
+        {
+            return Quaternion.AngleAxis(angles.z, Vector3.forward) * Quaternion.AngleAxis(angles.y, Vector3.up) * Quaternion.AngleAxis(angles.x, Vector3.right);
         }
 
         #region Fingers
@@ -373,6 +444,8 @@ namespace DFUVR
                 toRoot = ThumbBall + give * ball;
                 if (Above(toRoot) > RootHeight) break;
             }
+            laidRoot = toRoot;
+            laidGive = give;
             Vector3 toJoint, toTip;
             Quaternion first = Lay(toRoot, bone, give, lie, JointHeight, out toJoint);
             Quaternion second = Lay(toJoint, end, first, lie, TipHeight, out toTip);
@@ -390,6 +463,59 @@ namespace DFUVR
             Vector3 direction = lie * Mathf.Sqrt(1f - up * up) + face * up;
             to = from + direction * length;
             return Quaternion.FromToRotation(before * bone, direction) * before;
+        }
+
+        // The hand as Fit closed it last, and its thumb's root there
+        Vector3[] closed;
+        Vector3 laidRoot;
+        Quaternion laidGive = Quaternion.identity;
+
+        // The thumb lies on a thumbstick with its pad, this far before its end and this far under its middle; it bends
+        // a little at a comfortable reach, and stretches out by up to this much (its bones are a low-poly hand's)
+        const float PadBack = 0.007f, PadUnder = 0.0055f, Comfortable = 0.9f, MaxStretch = 1.3f;
+
+        // After Fit, for a thumbstick this far in from the menu's edge whose top is this high over its front: how far along
+        // the edge from the hand's middle (towards the thumb's side) it is when the thumb reaches it comfortably
+        public float StickAlong(float inset, float height)
+        {
+            float bones = ((Centre(joint) - Centre(root)).magnitude + (Centre(tip) - Centre(joint)).magnitude) * ThumbReach * Comfortable;
+            Vector3 from = laidRoot - edge;
+            float across = inset - Vector3.Dot(from, into), up = height + PadUnder - Above(laidRoot);
+            return Vector3.Dot(from, along) + Mathf.Sqrt(Mathf.Max(0f, bones * bones - across * across - up * up)) - PadBack;
+        }
+
+        // The hand as it was closed last, its thumb on the top of a thumbstick there (the model's space; up: out of it)
+        public Vector3[] Thumb(Vector3 on, Vector3 up)
+        {
+            on = Mirror(on, right);
+            up = Mirror(up, right);
+            var moved = (Vector3[])closed.Clone();
+            Vector3 fromRoot = Centre(root), fromJoint = Centre(joint), fromTip = Centre(tip);
+            Vector3 bone = fromJoint - fromRoot, end = fromTip - fromJoint;
+            Vector3 goal = on + up * PadUnder;
+            goal += Vector3.ProjectOnPlane(goal - laidRoot, up).normalized * PadBack;
+            Vector3 way = goal - laidRoot;
+            float a = bone.magnitude, b = end.magnitude, far = way.magnitude;
+            float stretch = Mathf.Clamp(far / ((a + b) * 0.97f), 1f, MaxStretch);
+            a *= stretch;
+            b *= stretch;
+            far = Mathf.Clamp(far, Mathf.Abs(a - b) * 1.1f, (a + b) * 0.997f);
+            way.Normalize();
+            // Its joint stands away from the stone
+            float part = (a * a - b * b + far * far) / (2f * far);
+            Vector3 bent = Vector3.ProjectOnPlane(face, way).normalized * Mathf.Sqrt(Mathf.Max(0f, a * a - part * part));
+            Vector3 toJoint = laidRoot + way * part + bent, toTip = laidRoot + way * far;
+            Quaternion first = Quaternion.FromToRotation(laidGive * bone, toJoint - laidRoot) * laidGive;
+            Quaternion second = Quaternion.FromToRotation(first * end, toTip - toJoint) * first;
+            Put(moved, root, fromRoot, laidRoot, Quaternion.Slerp(laidGive, first, 0.4f));
+            Put(moved, joint, fromJoint, toJoint, Quaternion.Slerp(first, second, 0.5f));
+            Put(moved, tip, fromTip, toTip, second);
+            return Vertices(moved);
+        }
+
+        void Put(Vector3[] moved, int[] ring, Vector3 from, Vector3 to, Quaternion turn)
+        {
+            foreach (int i in ring) moved[i] = to + turn * (places[i] - from);
         }
 
         // A ring turned and moved, then lifted until none of it over the menu is in it

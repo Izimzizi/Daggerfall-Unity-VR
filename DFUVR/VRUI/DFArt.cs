@@ -90,7 +90,7 @@ namespace DFUVR
         // between two of its pixels blends over a quarter of a pixel, still sharp but steady. The originals
         // keep their size for everything that measures or reads them. SmoothOn (Graphics section, line 16)
         // switches the copies to point filtering, which looks like the originals, for comparing.
-        public const int SmoothScale = 4;
+        internal const int SmoothScale = 4;
         static readonly Dictionary<Texture, Texture2D> smoothOf = new Dictionary<Texture, Texture2D>();
         static bool smoothOn = true;
 
@@ -222,6 +222,21 @@ namespace DFUVR
             if (cache.TryGetValue(key, out slab) && slab != null)
                 return slab;
 
+            Color32[] pixels = StonePixels(width, height, brightness);
+            slab = new Texture2D(width, height, TextureFormat.ARGB32, Mipmapped);
+            slab.SetPixels32(pixels);
+            slab.filterMode = FilterMode.Point;
+            slab.wrapMode = TextureWrapMode.Mirror;
+            slab.Apply(Mipmapped, true);
+            Register(slab);
+            MakeSmooth(slab, pixels);
+            cache[key] = slab;
+            return slab;
+        }
+
+        // The slab's pixels (bottom row first), for pictures painted on its stone (PixelCanvas)
+        public static Color32[] StonePixels(int width, int height, float brightness)
+        {
             // The stone's colours, darkest first
             Color32[] colours = null;
             Texture2D source = Img("MAIN02I0.IMG");
@@ -278,15 +293,7 @@ namespace DFUVR
                 Color32 c = colours[(int)((long)rank * colours.Length / count)];
                 pixels[order[rank]] = new Color32((byte)(c.r * brightness), (byte)(c.g * brightness), (byte)(c.b * brightness), 255);
             }
-            slab = new Texture2D(width, height, TextureFormat.ARGB32, Mipmapped);
-            slab.SetPixels32(pixels);
-            slab.filterMode = FilterMode.Point;
-            slab.wrapMode = TextureWrapMode.Mirror;
-            slab.Apply(Mipmapped, true);
-            Register(slab);
-            MakeSmooth(slab, pixels);
-            cache[key] = slab;
-            return slab;
+            return pixels;
         }
 
         // Plain stone inside MAIN02I0.IMG's frame (it has a light border and scroll arrows on the left)
