@@ -200,8 +200,13 @@ namespace DFUVR
             Release();
         }
 
+        static readonly System.Reflection.FieldInfo CameraFlies = AccessTools.Field(typeof(Automap), "iTweenCameraAnimationIsRunning");
+
         internal static void Closed(UserInterfaceWindow w)
         {
+            // Closed while the view flies to a teleporter's other end (the console's Exit doesn't wait for it): what would end
+            // the flight goes with DFU's camera, and until it ends DFU's maps take no input
+            if (w is DaggerfallAutomapWindow && Automap.instance != null && CameraFlies != null) CameraFlies.SetValue(Automap.instance, false);
             if (openWindow != w) return;
             ForgetFloors();
             openWindow = null;

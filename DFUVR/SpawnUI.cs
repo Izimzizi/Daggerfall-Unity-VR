@@ -136,6 +136,7 @@ namespace DFUVR
                 Var.VRCamera.cullingMask = ~((1 << automapLayer) | (1 << purchaseLayer));
 
                 Var.VRCamera.farClipPlane = Camera.main.farClipPlane;
+                FlatCamera.Rest(Camera.main, (1 << automapLayer) | (1 << purchaseLayer));
 
                 vrparent.transform.localPosition = new Vector3(0, (float)Var.heightOffset, 0);
                 vrparent.transform.localScale = Vector3.one * Var.worldScale;

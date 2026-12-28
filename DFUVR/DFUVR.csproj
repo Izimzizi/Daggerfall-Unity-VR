@@ -107,6 +107,7 @@
     <Compile Include="Antialiasing.cs" />
     <Compile Include="Dlss.cs" />
     <Compile Include="VRPostProcess.cs" />
+    <Compile Include="FlatCamera.cs" />
     <Compile Include="VRUI\UICamera.cs" />
     <Compile Include="SpritesFaceYou.cs" />
     <Compile Include="VRShaders.cs" />
@@ -165,6 +166,7 @@
     <Compile Include="VRUI\DFArt.cs" />
     <Compile Include="VRUI\QuickMenu.cs" />
     <Compile Include="VRUI\ItemVoxels.cs" />
+    <Compile Include="VRUI\LockedWindowPatches.cs" />
     <Compile Include="VRUI\MenuLaser.cs" />
     <Compile Include="VRUI\StoneKeyboard.cs" />
     <Compile Include="VRUI\TouchScroll.cs" />

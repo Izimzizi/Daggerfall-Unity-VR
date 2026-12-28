@@ -16,6 +16,8 @@ namespace DFUVR
         Vector3 ladleWasAt;
         Quaternion ladleWasTurned;
         float ladleEase = 1f, ladleHop, stirred, stirTick, selfStir = -1f;
+        // How much was in the pot as it was last stirred
+        int stirredWith;
         bool stirring;
         // In a hand: how far up its handle that is, how it's turned in it, how far the pot tips it there, and whether it does;
         // where its bowl was last (the pot's space), and whether that's in the pot
@@ -231,9 +233,12 @@ namespace DFUVR
                 stirTick = 0f;
                 VRControls.Haptic((VRHand)by, 0.012f, state.pot.Count > 0 ? 0.15f + 0.35f * Mathf.Clamp01(stirred / StirEnough) : 0.12f);
             }
-            if (stirred < StirEnough || !use) return;
+            // Only what's stirred once all of it is in counts: turns over an empty pot, or before the next ingredient has
+            // landed, would mix the first ones alone, and what's mixed is used up
+            if (state.pot.Count != stirredWith || loose.Exists(GoesIn)) stirred = 0f;
+            stirredWith = state.pot.Count;
+            if (state.pot.Count == 0 || stirred < StirEnough || !use) return;
             stirred = 0f;
-            if (state.pot.Count == 0) return;
             VRControls.Haptic((VRHand)by, 0.05f, 0.7f);
             Mix();
         }

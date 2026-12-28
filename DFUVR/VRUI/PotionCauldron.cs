@@ -207,7 +207,8 @@ namespace DFUVR
             clock = (clock + dt) % 3600f;
             grown = Mathf.MoveTowards(grown, top ? 1f : 0f, dt / (top ? RiseTime : SinkTime));
             Show(grown > 0f);
-            if (grown <= 0f) return;
+            // (sooner than what was let go of just now is back where it belongs)
+            if (grown <= 0f) { ClearLoose(); return; }
 
             bool use = top && grown >= 1f;
             ReadHands();
@@ -234,11 +235,9 @@ namespace DFUVR
         // As a window opens: nothing is left of the last time
         void Forget()
         {
-            foreach (Loose l in loose) if (l.t != null) Destroy(l.t.gameObject);
-            loose.Clear();
+            ClearLoose();
             foreach (Afloat f in floating) FreeAfloat(f);
             floating.Clear();
-            foreach (PotionState.Kind k in state.shelf) k.away = 0;
             bottle = Bottle.None;
             ForgetName();
             said = "";

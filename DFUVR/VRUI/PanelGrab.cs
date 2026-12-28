@@ -187,6 +187,7 @@ namespace DFUVR
                 shown = true;
                 hiddenScale = transform.localScale;
             }
+            if (panelCollider != null) panelCollider.enabled = true;
             SetPanelVisible(true);
             UseTransparentMaterial(true);
             ClearBlackBackground();
@@ -213,6 +214,8 @@ namespace DFUVR
             // Nothing needs to see the parked panel (the wrist HUD reads the texture itself). Only the
             // renderer goes: the UserInterfaceRenderTarget on this object keeps DFU drawing the texture.
             SetPanelVisible(false);
+            // It waits at the player's feet, where spells and arrows would go off on it and DFU's rays would hit it
+            if (panelCollider != null) panelCollider.enabled = false;
             if (!shown) return;
             shown = false;
             transform.localScale = hiddenScale;

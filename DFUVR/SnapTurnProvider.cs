@@ -10,6 +10,9 @@ namespace DFUVR
 {
     public class SnapTurnProvider
     {
+        // Degrees a second
+        const float SmoothSpeed = 144f;
+
         //positive
         public static bool SnapRight()
         {
@@ -125,48 +128,10 @@ namespace DFUVR
                 }
                 else
                 {
-                    Var.snapCooldown = 0.0005f;
-                    if (SnapRight())
-                    {
-                        if (!(Time.time - Var.lastSnapTime < Var.snapCooldown))
-                        {
-                            try
-                            {
-                                Var.characterController.gameObject.transform.Rotate(0, 2, 0);
-                                //GameObject.Find("VRParent").transform.Rotate(0, 45, 0);
-                                Var.lastSnapTime = Time.time;
-
-                                //experimental sheath fix:
-                                BodyRotationController bodyRotationController = Var.characterController.GetComponent<BodyRotationController>();
-                                if (bodyRotationController != null)
-                                {
-                                    bodyRotationController.ResetLastRotationY();
-                                }
-                            }
-                            catch (Exception e) { Debug.LogException(e); }
-                        }
-                    }
-                    if (SnapLeft())
-                    {
-                        if (!(Time.time - Var.lastSnapTime < Var.snapCooldown))
-                        {
-                            try
-                            {
-                                Var.characterController.gameObject.transform.Rotate(0, -2, 0);
-                                //GameObject.Find("VRParent").transform.Rotate(0, -45, 0);
-                                Var.lastSnapTime = Time.time;
-                                //experimental sheath fix:
-                                BodyRotationController bodyRotationController = Var.characterController.GetComponent<BodyRotationController>();
-                                if (bodyRotationController != null)
-                                {
-                                    bodyRotationController.ResetLastRotationY();
-                                }
-                            }
-                            catch (Exception e) { Debug.LogException(e); }
-                        }
-                    }
-
-
+                    // As fast whatever the headset's rate (it was 2 degrees a frame: this is that at 72 Hz)
+                    float inputX = VRControls.Turn.x;
+                    if (Mathf.Abs(inputX) >= 0.7f)
+                        Var.characterController.gameObject.transform.Rotate(0, Mathf.Sign(inputX) * SmoothSpeed * Time.deltaTime, 0);
                 }
             }
 

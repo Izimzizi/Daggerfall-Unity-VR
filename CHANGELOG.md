@@ -88,6 +88,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Physical climbing**: grip a wall, ledge or other surface with an empty hand and pull yourself up or along it, hand over hand. The hand that grabbed last leads; let go with both hands and you fall. On the ground a grip only starts a climb once you pull yourself up, so gripping to open a door or to point doesn't. Pull yourself up until the hand on a ledge is at chest height and you climb over it. Daggerfall's rules still apply: each grab is a climbing skill check (a missed one slips off, with a buzz), climbing costs fatigue, and climbing on can make your grip slip so you slide down until you catch yourself or let go. Turning works while you hang on. Grip no longer climbs as "move forward", and the turn stick no longer moves along the wall.
 
 ### Fixed
+- **Your spells and arrows reach what you aim at**: they could burst on your own hands, weapons, belt or the hidden menu panel as they were cast.
+- **Enemy archers can hit you**: every arrow passed through you, whoever shot it.
+- **Enemies' touch spells hit what they reach for**, not whatever your right hand pointed at; and yours come from your main hand and also hit someone your hand is already on.
+- **Traps and pressure plates in dungeons go off** when you walk on or into them.
+- **Swimming and levitating down**: hold crouch to go down. And stepping into water no longer throws you across it: every step you'd taken since the last swim was added up and spent at once.
+- **Townspeople no longer die from brushing a drawn weapon**: it takes a real swing. Walking past someone with your sword out could make you a murderer.
+- **Fists**: with no weapon equipped you can fight unarmed, in beast form too, which the mod had no way to do. Grip at your hip to put your fists up, then punch with your hand closed.
+- A flail's handle and head no longer hit twice in one swing.
+- **Bank**: typing an amount and pressing Enter now deposits, withdraws, borrows or repays it. Enter did nothing in the headset.
+- **Summoning a Daedra**: press once more on the last page of its offer and you're asked Yes or No. It waited for the Y or N key of a keyboard.
+- **Controls windows**: if you press an action's button to give it a new key and have no keyboard at hand, a trigger, a fingertip or B now takes it back. The window waited for a key for ever.
+- **Vanishing menus**: after a court fine, or a quest taken in a conversation, a window disappeared whenever a message or info box over it closed, until the game was restarted.
+- **Turning**: choosing Smooth and then Snap no longer makes snap turns run on wildly, and Smooth turns as fast at every refresh rate.
+- Looking up or down no longer slows your walking.
+- **Potion cauldron**: an ingredient or bottle in your hand as you leave no longer hangs in front of you afterwards, and stirring only counts from the last ingredient's splash: turns made before it no longer use it up at once. A turn and a half after it the pot mixes what's in it, so stop stirring while you fetch the next one.
+- Leaving the map while it flies to a teleporter's other end no longer leaves dungeon maps frozen until the game is restarted.
+- **Faster**: the world was drawn four times each frame, twice of them for flat views you don't see in the headset, at the size of the game's window on your PC. Now it's only drawn for your eyes. The PC's window shows what the headset shows, and the flat view is still drawn for the pictures of saves and for screenshots.
 - **3D menus**: lists such as the talk window's topics pick a line as soon as your fingertip touches the stone they're drawn on, rather than when it's pushed through to the panel; and the laser no longer goes through the top edge of a window's stone when it points there at a slant, so the top buttons take the laser.
 - On a headset that doesn't report its refresh rate, the game's physics step now follows the rate it actually runs at, measured from SteamVR's frames, instead of the fixed fallback in Settings.txt.
 - **Game windows crept nearer on every recenter**: recentring now puts an open game window back at its usual distance each time.

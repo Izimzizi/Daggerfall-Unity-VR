@@ -100,6 +100,14 @@ namespace DFUVR
                 Var.leftHand.GetComponent<HandLabel>().rightHand = true;
             }
             
+            // Fists: with no weapon equipped the hands hit with these same colliders
+            foreach (VRHand hand in new[] { VRHand.Left, VRHand.Right })
+            {
+                WeaponCollision fist = (hand == VRHand.Left ? Var.leftHand : Var.rightHand).AddComponent<WeaponCollision>();
+                fist.fist = true;
+                fist.hand = hand;
+            }
+
             //Rigidbody rHandBody=Var.rightHand.AddComponent<Rigidbody>();
             //Rigidbody lHandBody = Var.leftHand.AddComponent<Rigidbody>();
 
@@ -132,6 +140,8 @@ namespace DFUVR
             if (Var.leftHanded) { Var.handCam = Var.leftHand.AddComponent<Camera>(); }
             else { Var.handCam = Var.rightHand.AddComponent<Camera>(); }
             Var.handCam.stereoTargetEye=StereoTargetEyeMask.None;
+            // Only its place and direction are used (PlayerActivate); on, it drew the whole world once more each frame
+            Var.handCam.enabled = false;
             //Var.weaponObject = new GameObject("weapon");
             Var.body = new GameObject("Body");
             Var.body.AddComponent<BodyRotationController>();

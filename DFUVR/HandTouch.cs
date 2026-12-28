@@ -55,6 +55,9 @@ namespace DFUVR
         static RaycastHit pending;
         static int pendingFrame;
 
+        // This grip did something else (a punch), so letting it go doesn't activate anything
+        public static void UseGrip(VRHand hand) { gripUsed[(int)hand] = true; }
+
         // Called once a frame from the gameplay input patch (not while a window is open)
         public static void Tick(List<Actions> currentActions)
         {

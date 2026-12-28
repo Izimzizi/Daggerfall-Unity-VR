@@ -30,7 +30,6 @@ namespace DFUVR
         public static List<Actions> actionList = new List<Actions>();
         public static Slot slot1;
 
-        public static int activeWindowCount = 0;
         public static int debugInt2 = 0;
         public static bool isFirst = true;
         public static Camera VRCamera;
@@ -382,6 +381,7 @@ namespace DFUVR
                     if (handCam != null) UnityEngine.Object.Destroy(handCam);
                     handCam = main.AddComponent<Camera>();
                     handCam.stereoTargetEye = StereoTargetEyeMask.None;
+                    handCam.enabled = false;   // never draws, see SpawnHands
                 }
             }
             SaveOptions();

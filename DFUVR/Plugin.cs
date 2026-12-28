@@ -87,13 +87,49 @@ namespace DFUVR
         }
     }
 
-    //fixes arrow colliding with the Weapon models.
+    // Spells and arrows go off on the first collider they touch, and only what has an entity on that very object is
+    // hit. The mod's hands, weapons, body slots, sheath and menus have colliders flat Daggerfall Unity doesn't, so
+    // every missile, whoever sent it, flies through all of those. A missile also spends its first physics step at the
+    // world's origin (DFU puts it at the caster in its first Update), where the mod keeps its spare weapon models.
     [HarmonyPatch(typeof(DaggerfallMissile), "Start")]
     public class SpawnMissilePatch : MonoBehaviour
     {
+        static readonly List<Collider> own = new List<Collider>();
+
+        // Everything the mod adds round the player. The player's own body isn't in it: that's what enemies aim at.
+        static List<Collider> OwnColliders()
+        {
+            own.Clear();
+            AddFrom(Var.VRParent);
+            AddFrom(Var.body);
+            AddFrom(Var.weaponObject);
+            AddFrom(Var.offHandWeaponObject);
+            AddFrom(GameObject.Find("VRUI"));
+            foreach (HandObject handObject in Var.handObjects.Values)
+                AddFrom(handObject.gameObject);
+            foreach (HandObject handObject in Var.handObjectsByName.Values)
+                AddFrom(handObject.gameObject);
+            return own;
+        }
+
+        static void AddFrom(GameObject root)
+        {
+            if (root == null) return;
+            foreach (Collider collider in root.GetComponentsInChildren<Collider>())
+                if (collider.enabled && !(collider is CharacterController))
+                    own.Add(collider);
+        }
+
         [HarmonyPostfix]
         static void Postfix(DaggerfallMissile __instance)
         {
+            // The missile's own sphere, and an arrow's model
+            List<Collider> mine = OwnColliders();
+            foreach (Collider missile in __instance.GetComponentsInChildren<Collider>())
+                if (missile.enabled)
+                    foreach (Collider collider in mine)
+                        Physics.IgnoreCollision(collider, missile);
+
             GameObject goModel = (GameObject)AccessTools.Field(typeof(DaggerfallMissile), "goModel").GetValue(__instance);
             //Vector3 direction = (Vector3)AccessTools.Field(typeof(DaggerfallMissile), "direction").GetValue(__instance);
 
@@ -126,27 +162,11 @@ namespace DFUVR
                 align.centre = arrowMesh.sharedMesh.bounds.center;
             }
 
-            Collider handCollider = Var.rightHand.GetComponent<Collider>();
+            // The player's own arrows leave from the hand, so they mustn't hit the body behind it. Enemies' must be able to.
             Collider arrowCollider = goModel.GetComponent<Collider>();
-
-            //TODO: put all the colliders in a list and for through them instead of this massive block
-
-            Physics.IgnoreCollision(handCollider, arrowCollider);
-            Collider leftHandCollider = Var.leftHand != null ? Var.leftHand.GetComponent<Collider>() : null;
-            if (leftHandCollider != null)
-            {
-                Physics.IgnoreCollision(leftHandCollider, arrowCollider);
-                Physics.IgnoreCollision(leftHandCollider, __instance.GetComponent<Collider>());
-            }
-            Physics.IgnoreCollision(GameObject.Find("PlayerAdvanced").GetComponent<Collider>(),arrowCollider);
-            Physics.IgnoreCollision(handCollider, __instance.GetComponent<Collider>());
-
-            //no clue why this is necessary but for some reason it always collides with these objects if I don't specifically ignore them
-            Physics.IgnoreCollision(GameObject.Find("VRUI").GetComponent<Collider>(), arrowCollider);
-            foreach (var handObject in Var.handObjects)
-                Physics.IgnoreCollision(handObject.Value.gameObject.GetComponent<Collider>(), arrowCollider);
-            foreach (var handObject in Var.handObjectsByName)
-                Physics.IgnoreCollision(handObject.Value.gameObject.GetComponent<Collider>(), arrowCollider);
+            Collider playerCollider = GameManager.Instance.PlayerObject.GetComponent<Collider>();
+            if (arrowCollider != null && playerCollider != null && __instance.Caster == GameManager.Instance.PlayerEntityBehaviour)
+                Physics.IgnoreCollision(playerCollider, arrowCollider);
 
             //Plugin.LoggerInstance.LogInfo("Bowed");
             //Var.debugSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -293,8 +313,17 @@ namespace DFUVR
             __pInstance = this;
         }
 
+        // Whether this window is the first one over the HUD. Asked of DFU's own stack, not counted: DFU also closes
+        // windows that aren't there any more (a court's fine, a quest taken with a Talk button), which a count
+        // of pushes and pops takes for one more closed.
+        [HarmonyPrefix]
+        static void Prefix(UserInterfaceManager __instance, out bool __state)
+        {
+            __state = PopPatch.NoWindow(__instance);
+        }
+
         [HarmonyPostfix]
-        static void Postfix(UserInterfaceManager __instance)
+        static void Postfix(UserInterfaceManager __instance, bool __state)
         {
             //Plugin.LoggerInstance.LogInfo("Entered Window");
             GameObject vrui = GameObject.Find("VRUI");
@@ -305,10 +334,9 @@ namespace DFUVR
                 return;
             vrui.transform.SetParent(vrParent.transform);
             laserPointer.transform.SetParent(vrParent.transform);
-            if( Var.activeWindowCount < 2) {
-                CoroutineRunner.Instance.StartRoutine(Waiter1()); }
+            if (__state)
+                CoroutineRunner.Instance.StartRoutine(Waiter1());
             //laserPointer.transform.localPosition = Vector3.zero;
-            Var.activeWindowCount++;
 
         }
         //static IEnumerator Waiter1()
@@ -331,8 +359,10 @@ namespace DFUVR
             float giveUp = Time.realtimeSinceStartup + 10f;
             while (!Recenter.Done && Time.realtimeSinceStartup < giveUp)
                 yield return null;
-            // In front of the player, pulled in front of walls (triggers and the mod's own objects don't count)
-            PanelGrab.PlaceInFront(vrui.transform, Var.VRCamera.transform, PanelGrab.DefaultDistance);
+            // In front of the player, pulled in front of walls (triggers and the mod's own objects don't count).
+            // Not once the window has closed again meanwhile: the panel is parked then
+            if (VRUIInput.IsUIOpen())
+                PanelGrab.PlaceInFront(vrui.transform, Var.VRCamera.transform, PanelGrab.DefaultDistance);
             /*
             Transform vrCameraTransform = Var.VRCamera.transform;
             Vector3 forwardFlat = Vector3.ProjectOnPlane(vrCameraTransform.forward, Vector3.up).normalized;
@@ -487,16 +517,20 @@ namespace DFUVR
     [HarmonyPatch(typeof(UserInterfaceManager), "PopWindow")]
     public class PopPatch : MonoBehaviour
     {
+        // Nothing but the HUD is open
+        public static bool NoWindow(UserInterfaceManager manager)
+        {
+            return manager.TopWindow == null || manager.TopWindow is DaggerfallHUD;
+        }
+
         [HarmonyPostfix]
         static void Postfix(UserInterfaceManager __instance)
         {
-            // Title menu: no VR rig, and PushPatch doesn't count its windows either. Parking the panel
-            // here would hide the startup menu when a window over it (Mods, Settings) closes.
+            // Title menu: no VR rig. Parking the panel here would hide the startup menu when a window over
+            // it (Mods, Settings) closes.
             if (GameObject.Find("VRParent") == null)
                 return;
-            Var.activeWindowCount--;
-            //Plugin.LoggerInstance.LogInfo(Var.activeWindowCount);
-            if (Var.activeWindowCount < 2)
+            if (NoWindow(__instance))
             {
                 //Plugin.LoggerInstance.LogInfo("Exited Window");
                 GameObject vrui = GameObject.Find("VRUI");
@@ -680,6 +714,7 @@ namespace DFUVR
         }
 
         private static bool changedCam = false;
+        static float setupStarted = -10f;
         public static bool bindingCalibrated=false;
         [HarmonyPrefix]
         
@@ -712,8 +747,10 @@ namespace DFUVR
             }
             else if (!Var.charControllerCalibrated&&Var.characterController!=null)
             {
-                if (GameManager.Instance.IsPlayingGame())
+                // Once, not every frame until it's done (started again only if it never finished)
+                if (GameManager.Instance.IsPlayingGame() && Time.realtimeSinceStartup - setupStarted > 5f)
                 {
+                    setupStarted = Time.realtimeSinceStartup;
                     CoroutineRunner.Instance.StartCoroutine(Waiter2());
                     //GameObject.Find("PLayerAdvanced").AddComponent<MeshFilter>();
                     
@@ -763,11 +800,7 @@ namespace DFUVR
             vrparent.transform.localPosition = new Vector3(vrparent.transform.localPosition.x, (float)Var.heightOffset, vrparent.transform.localPosition.z);
             // VR controls are injected as DFU actions (VRGameplayActionsPatch); the player's key bindings are left alone
             GameManager.Instance.SpeedChanger.ToggleRun = Var.toggleRun;
-
-            foreach (var handObject in Var.handObjects)
-                handObject.Value.gameObject.SetActive(true);
-            foreach (var handObject in Var.handObjectsByName)
-                handObject.Value.gameObject.SetActive(true);
+            // (the spare weapon models stay off: they lie at the world's origin, and HeldWeapons turns its own copies on)
         }
     }
 
@@ -835,12 +868,39 @@ namespace DFUVR
         }
     }
 
+    // Plates and pads only go off when they're stepped on, which DFU tells by the contact being straight below the
+    // character's own place. In VR the capsule is under the head, up to a room's size off that, and what was stepped on
+    // counted as walked into: it's asked again from the capsule's middle.
+    [HarmonyPatch(typeof(DaggerfallActionCollision), nameof(DaggerfallActionCollision.OnCharacterCollided))]
+    public class StepOnPatch
+    {
+        [HarmonyPrefix]
+        static void Prefix(DaggerfallActionCollision __instance, out bool __state) { __state = __instance.Colliding; }
+
+        [HarmonyPostfix]
+        static void Postfix(DaggerfallActionCollision __instance, ControllerColliderHit hit, Transform other, bool __state)
+        {
+            // (DFU keeps the first contact until it has acted on it)
+            if (__state || hit.controller == null) return;
+            Vector3 middle = hit.controller.transform.TransformPoint(hit.controller.center);
+            middle.y = other.position.y;
+            if ((hit.point - middle).normalized.y < -0.9f)
+                __instance.CollisionType = DaggerfallAction.TriggerTypes.WalkOn;
+        }
+    }
+
     [HarmonyPatch(typeof(LevitateMotor), "Update")]
     public class LevitationPatch
     {
         [HarmonyPrefix]
         static void Prefix(LevitateMotor __instance) 
         {
+            // Only while DFU uses it up: it keeps adding to one sum, which is spent (and cleared) while levitating or
+            // swimming, so what's added on foot would throw the player across the map on the first stroke
+            PlayerEntity player = GameManager.Instance.PlayerEntity;
+            if (!(__instance.IsLevitating || __instance.IsSwimming) || player == null || player.IsParalyzed || Var.VRCamera == null)
+                return;
+
             //float inputX1 = Input.GetAxis("Axis1");
             //float inputY1 = Input.GetAxis("Axis2");
 
@@ -967,19 +1027,59 @@ namespace DFUVR
     [HarmonyPatch(typeof(DaggerfallMissile), "GetEntityTargetInTouchRange")]
     public class TouchSpellPatch
     {
+        const float Radius = DaggerfallMissile.SphereCastRadius, Back = 0.1f;
+        static readonly Collider[] near = new Collider[32];
+
+        // DFU casts from the caster's aim, whoever that is. The player's touch comes from the main hand: DFU asks
+        // with the flat camera's aim as it's cast (CastReadySpell), then with the hand's (MissilePositionPatch).
+        // Triggers aren't in the way (the mod's hands and slots are some, and hid the player from enemies' touch), but for
+        // those that are someone: townspeople's bodies are triggers.
         [HarmonyPrefix]
-        static bool Prefix(DaggerfallMissile __instance, ref DaggerfallEntityBehaviour __result)
+        static bool Prefix(Vector3 aimPosition, Vector3 aimDirection, ref DaggerfallEntityBehaviour __result)
         {
+            __result = null;
+            GameObject main = Var.leftHanded ? Var.leftHand : Var.rightHand;
+            Camera flat = GameManager.Instance.MainCamera;
+            bool players = main != null && (Same(aimPosition, main.transform.position) || flat != null && Same(aimPosition, flat.transform.position));
             RaycastHit hit;
+            if (!players)
+            {
+                if (Physics.SphereCast(new Ray(aimPosition - aimDirection * Back, aimDirection), Radius, out hit, DaggerfallMissile.TouchRange,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    __result = hit.transform.GetComponent<DaggerfallEntityBehaviour>();
+                return false;
+            }
 
-            Ray ray = new Ray(Var.rightHand.transform.position,Var.rightHand.transform.forward);
-            if (Physics.SphereCast(ray, 0.25f, out hit, 3.0f))
-                __result= hit.transform.GetComponent<DaggerfallEntityBehaviour>();
-            else
-                __result= null;
-
+            DaggerfallEntityBehaviour self = GameManager.Instance.PlayerEntityBehaviour;
+            Vector3 position = main.transform.position, forward = main.transform.forward;
+            // Whoever the hand is on: a cast leaves out what it starts in
+            float nearest = float.MaxValue;
+            int count = Physics.OverlapSphereNonAlloc(position, Radius, near, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < count; i++)
+            {
+                DaggerfallEntityBehaviour entity = near[i].GetComponent<DaggerfallEntityBehaviour>();
+                if (entity == null || entity == self) continue;
+                float distance = (near[i].bounds.ClosestPoint(position) - position).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                __result = entity;
+            }
+            if (__result != null) return false;
+            // Else the first thing the hand points at, but for the player's own body
+            nearest = float.MaxValue;
+            foreach (RaycastHit each in Physics.SphereCastAll(position - forward * Back, Radius, forward, DaggerfallMissile.TouchRange,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
+            {
+                if (each.collider.isTrigger && each.collider.GetComponent<DaggerfallEntityBehaviour>() == null) continue;
+                // (at no distance: it was in the cast's start)
+                if (each.distance <= 0f || each.distance >= nearest || each.transform.GetComponent<DaggerfallEntityBehaviour>() == self) continue;
+                nearest = each.distance;
+                __result = each.transform.GetComponent<DaggerfallEntityBehaviour>();
+            }
             return false;
         }
+
+        static bool Same(Vector3 a, Vector3 b) { return (a - b).sqrMagnitude < 1e-4f; }
     }
 
     //makes stuff like doors interacteable
@@ -1167,12 +1267,18 @@ namespace DFUVR
                     inputX = 0;
                     inputY = 0;
                 }
-                GameObject vrcamera = GameObject.Find("VRCamera");
                 //float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && playerMotor.limitDiagonalSpeed) ? .7071f : 1.0f;
                 //it's really disorienting in vr when the player moves faster in one direction than the other.
                 float inputModifyFactor = 1.0f;
                 moveDirection = new Vector3(inputX * inputModifyFactor, 0, inputY * inputModifyFactor);
-                moveDirection = vrcamera.transform.TransformDirection(moveDirection) * playerMotor.Speed;
+                // Where the head faces, whether it looks up or down: turned by its pitch as well, part of the push went
+                // into the floor, and walking slowed down
+                Transform head = Var.VRCamera.transform;
+                Vector3 facing = head.forward - head.up * head.forward.y;
+                facing.y = 0f;
+                if (facing.sqrMagnitude > 1e-6f)
+                    moveDirection = Quaternion.LookRotation(facing) * moveDirection;
+                moveDirection *= playerMotor.Speed;
                 AccessTools.Field(typeof(FrictionMotor), "playerControl").SetValue(__instance, true);
                 playerControl = true;
 

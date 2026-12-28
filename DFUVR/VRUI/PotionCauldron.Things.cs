@@ -51,7 +51,7 @@ namespace DFUVR
             get
             {
                 int on = state.pot.Count;
-                foreach (Loose l in loose) if (l.state == Loose.State.ToPot || l.state == Loose.State.Falls && l.lands) on++;
+                foreach (Loose l in loose) if (GoesIn(l)) on++;
                 return PotionState.Most - on;
             }
         }
@@ -172,6 +172,22 @@ namespace DFUVR
             l.speed = speed;
             l.falls = 0f;
             if (l.lands && (bottle == Bottle.There || bottle == Bottle.Rising)) TakeBottle();
+        }
+
+        // On its way into the pot
+        static bool GoesIn(Loose l) { return l.state == Loose.State.ToPot || l.state == Loose.State.Falls && l.lands; }
+
+        // Nothing's in the air any more: it and a taken bottle hang from the root, which stays with the player while the
+        // cauldron is away, so what's still on its way then would float before them. (DFU has the potion in the bag.)
+        void ClearLoose()
+        {
+            foreach (Loose l in loose) if (l.t != null) Destroy(l.t.gameObject);
+            loose.Clear();
+            foreach (PotionState.Kind k in state.shelf) k.away = 0;
+            if (bottle != Bottle.Taken) return;
+            bottle = Bottle.None;
+            bottleThing.SetParent(pot, false);
+            bottleThing.gameObject.SetActive(false);
         }
 
         void MoveThings(float dt)

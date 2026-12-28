@@ -57,7 +57,7 @@ Every VR action can be rebound in SteamVR's controller binding screen (SteamVR s
 The trigger clicks in menus and draws the bow. Grip grabs: drawing weapons, using things, climbing, pointing. In menus, A selects, B goes back and the right stick scrolls.
 
 ### Fighting and using things
-- **Weapons**: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand.
+- **Weapons**: swing the weapon in your hand to hit. Grip at your hip (the sheath) to draw or put away a one-handed weapon, or reach over your shoulder for a long weapon or bow on your back. With weapons in both hand slots you hold one in each hand. With no weapon equipped, grip at your hip to put your fists up, then punch with your hand closed.
 - **Bows**: the bow is in your off hand. Pull the trigger with your other hand near the string, draw back and let go.
 - **Touch to use**: grip a door, lever, person, body, treasure pile, bulletin board or ladder with an empty hand to use it, as if you clicked it. A quick push with an open hand also opens doors and works levers. Gripping in the air with your main hand uses whatever you're looking at, as before.
 - **Solid hands**: your hands and weapons stop at walls and other solid things.

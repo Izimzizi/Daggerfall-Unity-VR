@@ -163,6 +163,7 @@ namespace DFUVR
                 typeof(DaggerfallUnitySaveGameWindow),
                 typeof(CreateCharClassQuestions),
                 typeof(DaggerfallTravelMapWindow),
+                typeof(DaggerfallWorkshop.Game.UserInterface.DaggerfallBankingWindow),
             };
             foreach (System.Type window in windows)
             {

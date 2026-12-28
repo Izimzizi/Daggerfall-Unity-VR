@@ -54,6 +54,16 @@ namespace DFUVR
             // DFU toggles crouch on every frame the action is present, so only send the press
             if (VRControls.Down(VRAction.Crouch))
                 currentActions.Add(Actions.Crouch);
+            // Down through water or the air for as long as it's held, like Jump is up
+            PlayerMotor motor = GameManager.Instance.PlayerMotor;
+            if (motor != null && (motor.IsSwimming || motor.IsLevitating) && VRControls.Get(VRAction.Crouch))
+                currentActions.Add(Actions.FloatDown);
+
+            // The stick moves the player by itself (GroundedMovementPatch), but dungeons' traps, plates and switches that
+            // go off as they're walked on or into want to see one of DFU's walking actions. Only its name is needed:
+            // DFU's own push comes from its keys, not from this list. (Not MoveBackwards, which ends DFU's autorun.)
+            if (VRControls.Move.sqrMagnitude > 0.01f)
+                currentActions.Add(Actions.MoveForwards);
 
             if (VRControls.Down(VRAction.CycleInteractionMode) && GameManager.Instance.PlayerActivate != null)
                 GameManager.Instance.PlayerActivate.NextInteractionMode();
